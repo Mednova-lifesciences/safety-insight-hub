@@ -421,7 +421,7 @@ export function CodingWorkspace({ caseDetail }: { caseDetail: CaseDetail }) {
             }}
           >
             <option value="MedDRA">MedDRA (reactions)</option>
-            <option value="WHODrug">Products (sample list)</option>
+            <option value="WHODrug">Products (WHODrug unavailable)</option>
           </select>
           <Button type="submit" variant="outline" size="sm" disabled={dictSearching}>
             <Search className="size-4" /> {dictSearching ? "Searching…" : "Search"}
@@ -431,8 +431,9 @@ export function CodingWorkspace({ caseDetail }: { caseDetail: CaseDetail }) {
         {dictResults ? (
           dictResults.length === 0 ? (
             <p className="mt-3 text-sm text-muted-foreground">
-              No dictionary terms matched “{dictQuery}”. Try one medical word — e.g. fever, rash,
-              vomiting — or the product's active ingredient.
+              {dictDictionary === "WHODrug"
+                ? "No verified WHODrug dictionary is configured. Product coding must wait for a licensed dictionary."
+                : `No MedDRA terms matched “${dictQuery}”. Try one medical word, such as fever, rash, or vomiting.`}
             </p>
           ) : (
             <ul className="mt-3 divide-y divide-border rounded-md border border-border">
