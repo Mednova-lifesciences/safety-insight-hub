@@ -56,21 +56,36 @@ async function main() {
       await step("upload PSUR + AI screening", async () => {
         await L.expectNewToast(
           officer,
-          /Received\. The screening checklist|Could not receive/,
-          () => officer.getByLabel("Choose a PSUR/PBRER file").setInputFiles(PDF),
+          /Received\. The screening checklist|Could not receive|Network error|Failed to fetch|timed out|exceeds/,
+          async () => {
+            await officer.getByLabel("Choose a PSUR/PBRER file").setInputFiles(PDF);
+            const duplicate = officer.getByRole("button", {
+              name: "Upload it anyway",
+              exact: true,
+            });
+            if (
+              await duplicate.waitFor({ timeout: 10000 }).then(
+                () => true,
+                () => false,
+              )
+            )
+              await duplicate.click();
+          },
           420000,
         );
         await officer.getByText("B. Screening checks").first().waitFor({ timeout: 60000 });
       });
       await L.shot(officer, "psur-checklist");
-      await step(
-        "16 checks shown",
-        async () => {
-          const n = await officer.locator("text=/^\\s*(1[0-6]|[1-9])\\.\\s/").count();
-          console.log(`  numbered items visible: ${n}`);
-        },
-        { critical: false },
-      );
+      await step("16 checks shown", async () => {
+        const numbers = await officer
+          .locator("span.mono-num.shrink-0")
+          .filter({ hasText: /^(?:1[0-6]|[1-9])$/ })
+          .allTextContents();
+        require("node:assert/strict").deepEqual(
+          numbers.map(Number).sort((a, b) => a - b),
+          Array.from({ length: 16 }, (_, i) => i + 1),
+        );
+      });
       await step(
         "save checklist",
         () =>
@@ -345,8 +360,10 @@ async function main() {
       { critical: false },
     );
   } catch (e) {
+    process.exitCode = 1;
     console.log("FLOW STOPPED:", e.message.split("\n")[0]);
   } finally {
+    if (steps.some((step) => !step.ok)) process.exitCode = 1;
     L.report({ flow: "psur", steps });
     await browser.close();
   }

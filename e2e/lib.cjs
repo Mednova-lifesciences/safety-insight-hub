@@ -1,9 +1,7 @@
 /**
  * Shared helpers for the live end-to-end runs (headed Playwright).
  *
- * Playwright is not a project dependency: point PW_DIR at a folder where
- * `npm i playwright` has been run. BASE_URL picks the deployment
- * (production by default, or a Vercel preview URL).
+ * Install dependencies with npm ci --prefix e2e. Set BASE_URL to the deployment under test.
  *
  * Every run signs in as the TEST organisation's accounts, which hold
  * synthetic data only. Never point these at a real organisation's users.
@@ -11,11 +9,11 @@
 const path = require("node:path");
 const fs = require("node:fs");
 
-const PW_DIR = process.env.PW_DIR;
-if (!PW_DIR) throw new Error("Set PW_DIR to a folder with playwright installed.");
-const { chromium } = require(path.join(PW_DIR, "node_modules", "playwright"));
-
-const BASE_URL = (process.env.BASE_URL || "https://pv-assist.mednovalife.com").replace(/\/$/, "");
+const { chromium } = process.env.PW_DIR
+  ? require(path.join(process.env.PW_DIR, "node_modules", "playwright"))
+  : require("playwright");
+if (!process.env.BASE_URL) throw new Error("Set BASE_URL to the deployment under test.");
+const BASE_URL = new URL(process.env.BASE_URL).origin;
 const OUT_DIR = process.env.OUT_DIR || path.join(process.cwd(), "e2e-out");
 fs.mkdirSync(OUT_DIR, { recursive: true });
 
@@ -57,12 +55,6 @@ async function launch() {
             "--js-flags=--max-old-space-size=256",
           ]
         : []),
-      // PREVIEW_SKIP_CORS=1: the backend's CORS list does not include
-      // Vercel previews, so this throwaway test browser skips its own CORS
-      // check. Requests still go straight from the page to the real backend
-      // with their bodies untouched (re-sending them through Playwright broke
-      // PDF uploads); only the backend's CORS list is not exercised.
-      ...(process.env.PREVIEW_SKIP_CORS === "1" ? ["--disable-web-security"] : []),
     ],
     slowMo: Number(process.env.SLOWMO || 60),
   });
@@ -83,9 +75,6 @@ async function newPage(browser, label, who) {
   const context = await browser.newContext({
     viewport: { width: 1440, height: 900 },
     acceptDownloads: true,
-    // The site's CSP has no 'unsafe-eval', which silently breaks
-    // page.waitForFunction (waitNoLoading); this affects the test browser only.
-    bypassCSP: true,
     ...(cached ? { storageState: cached } : {}),
   });
   // A protected Vercel preview: the short-lived development token from a
@@ -215,7 +204,7 @@ async function openPage(page, route, readyText) {
 async function waitNoLoading(page, timeout = 90000) {
   await page
     .waitForFunction(
-      () => !/Loading…|Loading\.\.\.|Analysing document…/.test(document.body.innerText),
+      () => !/Loading[^\n]{0,40}(…|\.\.\.)|Analysing document…/.test(document.body.innerText),
       null,
       { timeout },
     )

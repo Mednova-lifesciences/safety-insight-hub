@@ -1,0 +1,14 @@
+{
+  "devDependencies": {
+    "@electric-sql/pglite": "0.6.1",
+    "pg": "8.23.1",
+    "playwright": "1.65.2"
+  },
+  "private": true,
+  "scripts": {
+    "test:database": "node check-coding-db.mjs",
+    "test:admin": "node admin-navigation.cjs",
+    "test:psur": "node flow-psur.cjs",
+    "test:linelist": "node flow-linelist.cjs"
+  }
+}

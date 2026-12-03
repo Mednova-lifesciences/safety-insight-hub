@@ -285,6 +285,7 @@ async function main() {
       await L.shot(officer, "feat-ai-log");
     });
   } finally {
+    if (steps.some((step) => !step.ok)) process.exitCode = 1;
     L.report({ flow: "features", steps });
     await browser.close();
   }
