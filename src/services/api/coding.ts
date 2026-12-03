@@ -199,7 +199,7 @@ export const coding = {
               ...row,
               dictionary: "WHODrug" as const,
               kind: "DRUG" as const,
-            })),
+            })).filter((row) => !/^DEMO-/i.test(row.dictionary_version)),
             sourceText,
           ).map((hit) => ({ ...hit, sourceText }));
         }),
@@ -361,7 +361,7 @@ export const coding = {
     if (q) request = request.ilike("term", `%${q}%`);
     const { data, error } = await request.limit(20);
     if (error) throw new Error(error.message);
-    const dictionaryResults = (data ?? []).map((r) => {
+    const dictionaryResults = (data ?? []).filter((r) => !/^DEMO-/i.test(r.dictionary_version)).map((r) => {
       const row = r as unknown as DictionaryTermRow;
       return {
         term: row.term,
