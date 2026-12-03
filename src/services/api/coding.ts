@@ -307,11 +307,8 @@ export const coding = {
     return suggestions;
   },
 
-  /** Real dictionary matches (source "dictionary") come straight from
-   *  pv_dictionary_terms, same as always. When the query text is non-empty,
-   *  AI candidates (source "ai") are appended for terms the small demo
-   *  dictionary doesn't have — never a real code, never mixed in
-   *  indistinguishably (see aiCandidates' doc comment). */
+  /** Dictionary search stays deterministic and does not wait for AI.
+   *  AI names are offered only by the separate Generate action. */
   searchDictionary: async (
     dictionary: "MedDRA" | "WHODrug",
     query: string,
@@ -370,19 +367,7 @@ export const coding = {
       };
     });
 
-    if (!q) return dictionaryResults;
-    const candidates = await aiCandidates(dictionary, q);
-    const aiResults = candidates
-      .filter((c) => !dictionaryResults.some((d) => d.term.toLowerCase() === c.term.toLowerCase()))
-      .map((c) => ({
-        term: c.term,
-        code: AI_SUGGESTED_CODE,
-        dictionary,
-        dictionaryVersion: AI_SUGGESTED_VERSION,
-        synonyms: [],
-        source: "ai" as const,
-      }));
-    return [...dictionaryResults, ...aiResults];
+    return dictionaryResults;
   },
 
   /** Adds a dictionary/AI search result as a pending coding candidate for a

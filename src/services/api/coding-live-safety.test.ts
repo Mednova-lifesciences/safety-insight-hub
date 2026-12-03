@@ -36,7 +36,7 @@ describe("connected coding safety", () => {
     const withIlike = { ilike: vi.fn().mockReturnValue(query) };
     const withEq = { eq: vi.fn().mockReturnValue(withIlike) };
     vi.mocked(supabase.from).mockReturnValue({ select: vi.fn().mockReturnValue(withEq) } as never);
-    vi.mocked(ai.coding.suggest).mockResolvedValueOnce({ ai_used: false, candidates: [] } as never);
     expect(await coding.searchDictionary("WHODrug", "Paracetamol")).toEqual([]);
+    expect(ai.coding.suggest).not.toHaveBeenCalled();
   });
 });
