@@ -1,14 +1,26 @@
 # SafetyCore Production Readiness Gate
 
-**Assessment Date:** August 18, 2026  
-**Status:** READY FOR REGULATED INTERNAL PV OPERATIONS  
-**Confidence Level:** HIGH with documented exceptions
+**Current review:** December 3, 2026  
+**Status:** CONTROLLED PILOT ONLY — NOT VALIDATED FOR NAFDAC DAILY OPERATIONS
+
+> The assessment below was written on August 18, 2026 and includes historical
+> readiness claims. It is not a current regulatory release decision. The live
+> application supports role-based workflows and real MedDRA 29.1 reaction
+> lookup, but verified WHODrug product coding is unavailable. Generated
+> E2B(R3) fixtures pass the official ICH XSD; no VigiFlow validated import or
+> acknowledgement has been demonstrated. In the stored Ondo dataset report,
+> 0 of 231 cases pass the full preflight after codebook mapping. A test at ten
+> concurrent read requests passed on a warm host, but an earlier run saw transient
+> HTTP 502 errors and first-round MedDRA searches reached about nine seconds.
+> These gates must be resolved and independently validated before treating the
+> platform as NAFDAC's primary system. See
+> [E2B status](docs/E2B-R3-NAFDAC-VIGIFLOW.md) for the external acceptance gate.
 
 ---
 
 ## Executive Summary
 
-SafetyCore is a production-ready pharmacovigilance operations platform capable of managing Individual Case Safety Reports (ICSRs) from intake through regulatory readiness. The system has been hardened for:
+The August 2026 assessment described SafetyCore as capable of managing Individual Case Safety Reports (ICSRs) from intake through regulatory preparation. Its claims below require fresh validation against the current release and do not override the current gate above. The assessment covered:
 
 - **Data Integrity:** Case data is persisted durably to PostgreSQL with full audit trails
 - **Security:** JWT signature verification, role-based access control, organization isolation via RLS
@@ -16,7 +28,7 @@ SafetyCore is a production-ready pharmacovigilance operations platform capable o
 - **Auditability:** Append-only audit trail with immutable database policies
 - **Regulatory Readiness:** E2B(R3) preparation capability, SLA tracking, signal detection infrastructure
 
-**What IS Safe for Production Use:**
+**Historically claimed scope — requires current validation:**
 - All core ICSR workflows (intake → triage → coding → review → QC → regulatory readiness → closure)
 - Case data persistence and management
 - Multi-tenant organization isolation
