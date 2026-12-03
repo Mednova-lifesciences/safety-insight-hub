@@ -3,7 +3,7 @@ Coding assistance routes
 """
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel
-from typing import Optional, List
+from typing import Optional
 import httpx
 from uuid import uuid4
 import os
@@ -14,15 +14,6 @@ from pathlib import Path
 
 from ..dependencies import get_current_user, AuthenticatedUser
 from ..db import get_supabase_client
-
-# Import PV-Assist coding module
-try:
-    from pv_assist.coding.coder import suggest, code_case
-    from pv_assist.coding.dictionary import Dictionary
-    PV_ASSIST_AVAILABLE = True
-except ImportError:
-    PV_ASSIST_AVAILABLE = False
-    logging.warning("PV-Assist coding module not available")
 
 logger = logging.getLogger(__name__)
 
@@ -240,11 +231,15 @@ async def suggest_coding(
     Get coding suggestions for a reaction or drug
     """
     
-    if not PV_ASSIST_AVAILABLE:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="PV-Assist coding module not available"
-        )
+    if request.caseId != case_id:
+        raise HTTPException(status_code=400, detail="Case ID does not match the URL")
+    if request.kind == "DRUG":
+        raise HTTPException(status_code=503, detail="Verified WHODrug coding is not configured")
+    if request.kind != "REACTION":
+        raise HTTPException(status_code=400, detail="Unknown coding kind")
+    source = request.sourceText.strip()
+    if not source:
+        raise HTTPException(status_code=400, detail="Reaction text is required")
     
     try:
         case = await _coding_request(http_request, "GET", "pv_cases", params={
@@ -256,48 +251,28 @@ async def suggest_coding(
                 detail="Case not found"
             )
         
-        # Load dictionaries (currently using sample data)
-        # In production, these would be loaded from configuration
-        import os
-        from pathlib import Path
-        
-        sample_data_dir = Path(__file__).parent.parent.parent.parent / "mednova-pv-assist" / "mednova-pv-assist" / "data"
-        
-        try:
-            if request.kind == "REACTION":
-                dictionary = Dictionary.from_csv(
-                    str(sample_data_dir / "meddra_sample.csv"),
-                    "MedDRA",
-                    "27.0"
-                )
-            else:  # DRUG
-                dictionary = Dictionary.from_csv(
-                    str(sample_data_dir / "whodrug_sample.csv"),
-                    "WHODrug",
-                    "GLOBAL-2025-Sep"
-                )
-        except Exception as e:
-            logger.warning(f"Could not load dictionary: {str(e)}")
-            return []
-        
-        # Get suggestions
-        candidates = suggest(request.sourceText, dictionary, top_n=5)
+        by_code, by_key = _load_meddra()
+        exact = by_code.get(source)
+        if not exact:
+            exact = next((by_key[key] for key in _meddra_candidates(source) if key in by_key), None)
+        candidates = [exact] if exact else _rank_meddra_matches(by_key, _meddra_key(source))[:5]
         
         suggestions = []
-        for i, candidate in enumerate(candidates):
+        for candidate in candidates:
             suggestion_id = str(uuid4())
+            is_exact = _meddra_key(candidate.term) in _meddra_candidates(source)
             suggestion = {
                 "id": suggestion_id,
-                "sourceText": request.sourceText,
-                "kind": request.kind,
+                "sourceText": source,
+                "kind": "REACTION",
                 "term": candidate.term,
                 "code": candidate.code,
-                "dictionary": dictionary.name,
+                "dictionary": "MedDRA",
                 "sourceScoped": True,
-                "dictionaryVersion": f"DEMO-{dictionary.version}",
-                "matchType": candidate.method,
-                "confidence": candidate.score,
-                "evidence": f"Match: {candidate.method}",
+                "dictionaryVersion": MEDDRA_VERSION,
+                "matchType": "EXACT" if is_exact else "FUZZY",
+                "confidence": 1.0 if is_exact else 0.7,
+                "evidence": "Verified MedDRA LLT; text match only, human review required",
                 "status": "PENDING"
             }
             
@@ -308,7 +283,7 @@ async def suggest_coding(
                 for item in suggestions
             ])
             await get_supabase_client().create_audit_event(user.organization_id, user.user_id,
-                "CODING_SUGGESTED", "Case", case_id, "Sample dictionary candidates generated")
+                "CODING_SUGGESTED", "Case", case_id, "MedDRA dictionary candidates generated")
 
         return suggestions
     
