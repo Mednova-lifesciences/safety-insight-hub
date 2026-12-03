@@ -217,9 +217,11 @@ export function CodingWorkspace({ caseDetail }: { caseDetail: CaseDetail }) {
   async function runSearch(dictionary: "MedDRA" | "WHODrug", query: string) {
     if (!query.trim()) return;
     setDictSearching(true);
+    setDictResults(null);
     try {
       setDictResults(await codingApi.searchDictionary(dictionary, query));
     } catch (err) {
+      setDictResults(null);
       toast.error(
         isNotConfigured(err)
           ? "Dictionary search requires the backend dictionary service."

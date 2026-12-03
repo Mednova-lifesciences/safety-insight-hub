@@ -1,5 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
-import { apiRequest } from "./client";
+import { apiRequest, isApiConfigured } from "./client";
 import { newId, recordAudit, toJson } from "./db";
 import { ai } from "./ai";
 import type { CodingHistoryEntry, CodingSuggestion } from "@/types/pv";
@@ -115,11 +115,7 @@ interface MeddraMatch {
  */
 async function bestMeddraMatch(verbatim: string): Promise<MeddraMatch | undefined> {
   const lookup = async (q: string) => {
-    try {
-      return (await coding.searchDictionary("MedDRA", q)).filter((r) => r.source === "dictionary");
-    } catch {
-      return [];
-    }
+    return (await coding.searchDictionary("MedDRA", q)).filter((r) => r.source === "dictionary");
   };
   const wanted = verbatim.trim().toLowerCase();
   const direct = await lookup(verbatim);
@@ -351,9 +347,10 @@ export const coding = {
           synonyms: result.preferredTerm !== result.term ? [result.preferredTerm] : [],
           source: "dictionary" as const,
         }));
-      } catch {
-        // Keep the existing Supabase dictionary fallback when the licensed
-        // MedDRA service is not connected in a local/demo environment.
+      } catch (error) {
+        // A connected production service failure must stay a failure. Falling
+        // back to demo rows or AI would turn an outage into a false "no match".
+        if (isApiConfigured()) throw error;
       }
     }
     let request = supabase.from("pv_dictionary_terms").select("*").eq("dictionary", dictionary);
