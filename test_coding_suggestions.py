@@ -1,6 +1,7 @@
 """The legacy coding endpoint must never create an accept-ready demo code."""
 
 import sys
+import os
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -16,6 +17,26 @@ from server.routes import coding  # noqa: E402
 class _AuditClient:
     async def create_audit_event(self, *args):
         return None
+
+
+class _RestClient:
+    def __init__(self):
+        self.headers = None
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *args):
+        return None
+
+    async def request(self, method, url, headers, **kwargs):
+        self.headers = headers
+        class Response:
+            is_success = True
+            content = b"[]"
+            def json(self):
+                return []
+        return Response()
 
 
 class CodingSuggestionTests(unittest.IsolatedAsyncioTestCase):
@@ -58,3 +79,13 @@ class CodingSuggestionTests(unittest.IsolatedAsyncioTestCase):
                 )
         self.assertEqual(result.exception.status_code, 503)
         self.assertEqual(self.writes, [])
+
+    async def test_supabase_gateway_key_does_not_replace_user_authorization(self):
+        client = _RestClient()
+        with patch.dict(os.environ, {
+            "SUPABASE_URL": "https://example.supabase.co",
+            "SUPABASE_SERVICE_ROLE_KEY": "gateway-key",
+        }), patch.object(coding.httpx, "AsyncClient", return_value=client):
+            await coding._coding_request(self.http_request, "GET", "pv_cases")
+        self.assertEqual(client.headers["apikey"], "gateway-key")
+        self.assertEqual(client.headers["Authorization"], "Bearer test")

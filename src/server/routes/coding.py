@@ -209,9 +209,12 @@ class CodingRequest(BaseModel):
 
 async def _coding_request(request: Request, method: str, path: str, **kwargs):
     url = os.environ["SUPABASE_URL"].rstrip("/")
-    key = os.getenv("SUPABASE_ANON_KEY") or os.getenv("ANON_KEY") or os.getenv("SUPABASE_PUBLISHABLE_KEY")
+    # The backend already requires this key for its own Supabase connection.
+    # Use it only as the gateway apikey; the caller's JWT in Authorization
+    # still determines the database role and enforces RLS.
+    key = os.getenv("SUPABASE_SERVICE_ROLE_KEY") or os.getenv("SERVICE_ROLE_KEY")
     if not key:
-        raise HTTPException(503, "Supabase public API key is not configured")
+        raise HTTPException(503, "Supabase API key is not configured")
     headers = {"apikey": key, "Authorization": request.headers["authorization"]}
     async with httpx.AsyncClient(timeout=15) as client:
         response = await client.request(method, f"{url}/rest/v1/{path}", headers=headers, **kwargs)
