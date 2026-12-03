@@ -1,6 +1,6 @@
 # SafetyCore Production Readiness Gate
 
-**Current review:** December 3, 2026  
+**Current review:** December 3, 2026
 **Status:** CONTROLLED PILOT ONLY — NOT VALIDATED FOR NAFDAC DAILY OPERATIONS
 
 > The assessment below was written on August 18, 2026 and includes historical
