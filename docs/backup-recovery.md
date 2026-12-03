@@ -12,7 +12,9 @@
 
 The encrypted archive is at `C:\Users\Admin\Documents\SafetyCore Backups\safetycore-20261203.pgcustom.fernet`. Its key is at `C:\Users\Admin\AppData\Roaming\SafetyCore\backup.key`. Both files are needed to decrypt the archive. Neither file belongs in Git or a public support ticket. The temporary plaintext dump and restored local database were removed after verification.
 
-This is a single-machine backup. Copy the encrypted archive and key to **separate, access-controlled locations** before relying on it for disaster recovery. Keep the key recoverable if this computer fails. A full restoration should be rehearsed in a separate Supabase project, with authentication and Storage included in the acceptance checks.
+The original archive and key reside on this computer. Keep the key recoverable in a **separate, access-controlled off-device location** before relying on this backup for disaster recovery. A full restoration should be rehearsed in a separate Supabase project, with authentication and Storage included in the acceptance checks.
+
+An encrypted copy was also placed at `C:\Users\Admin\OneDrive\SafetyCore Backups\safetycore-20261203.pgcustom.fernet`. Its SHA-256 hash matched the original, and the OneDrive process was running. Cloud upload completion has not been independently verified. The key was **not** copied into OneDrive; it still needs a separate off-device location.
 
 ## Hosted recovery
 
