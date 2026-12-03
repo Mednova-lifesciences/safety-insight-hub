@@ -1,5 +1,20 @@
 # E2B(R3) for NAFDAC / VigiFlow — Architecture, Status, and Open Decisions
 
+> **Verification on 3 December 2026:** The current HL7 v3 E2B(R3) export is
+> wired into the `/e2b` screen. All 14 checked-in XML fixtures pass the
+> official ICH schema set v2.5 using
+> `python scripts/validate-e2b-xml.py`. An official XSD pass checks structure;
+> it does not prove that VigiFlow accepts the file or that its case content is
+> clinically correct. No VigiFlow validated import or acknowledgement log has
+> been obtained. UMC says validated import for MAH ICSRs requires a report type,
+> reporter identifier and qualification, patient identifier, MedDRA-coded
+> reaction, and suspect drug, and caps a file at 100 ICSRs. Import access may
+> need UMC enablement. The next acceptance gate is a synthetic-file import in
+> the intended VigiFlow environment, followed by inspection of import status,
+> rejected-case reasons, and the acknowledgement log. See
+> [UMC import instructions](https://support.who-umc.org/vigiflow/import-data/importing-e2b-xml-files)
+> and [validated-import requirements](https://support.who-umc.org/vigiflow/import-data/the-differences-between-validated-and-non-validated-import).
+
 > **Update (this session): Source Profile architecture.** The engine
 > (`mapping.ts`, `validation.ts`, `serializer.ts`, `batching.ts`) no longer
 > contains any Ondo-specific assumption — every source-specific detail
