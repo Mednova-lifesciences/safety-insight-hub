@@ -262,6 +262,7 @@ export interface SeriousnessAssessment {
 }
 
 export interface CodingSuggestion {
+  sourceScoped?: boolean;
   id: string;
   sourceText: string;
   kind: "DRUG" | "REACTION";

@@ -1,9 +1,12 @@
 """
 Coding assistance routes
 """
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel
 from typing import Optional, List
+import httpx
+from uuid import uuid4
+import os
 import logging
 import re
 from functools import lru_cache
@@ -213,10 +216,24 @@ class CodingRequest(BaseModel):
     sourceText: str
     kind: str  # DRUG or REACTION
 
+async def _coding_request(request: Request, method: str, path: str, **kwargs):
+    url = os.environ["SUPABASE_URL"].rstrip("/")
+    key = os.getenv("SUPABASE_ANON_KEY") or os.getenv("ANON_KEY") or os.getenv("SUPABASE_PUBLISHABLE_KEY")
+    if not key:
+        raise HTTPException(503, "Supabase public API key is not configured")
+    headers = {"apikey": key, "Authorization": request.headers["authorization"]}
+    async with httpx.AsyncClient(timeout=15) as client:
+        response = await client.request(method, f"{url}/rest/v1/{path}", headers=headers, **kwargs)
+    if not response.is_success:
+        raise HTTPException(response.status_code, "Coding operation could not be completed")
+    return response.json() if response.content else None
+
+
 @router.post("/suggest/{case_id}")
 async def suggest_coding(
     case_id: str,
     request: CodingRequest,
+    http_request: Request,
     user: AuthenticatedUser = Depends(get_current_user)
 ):
     """
@@ -230,10 +247,9 @@ async def suggest_coding(
         )
     
     try:
-        db = get_supabase_client()
-        
-        # Get the case
-        case = await db.get_case(case_id, user.organization_id)
+        case = await _coding_request(http_request, "GET", "pv_cases", params={
+            "id": f"eq.{case_id}", "organization_id": f"eq.{user.organization_id}", "select": "id"
+        })
         if not case:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
@@ -269,7 +285,7 @@ async def suggest_coding(
         
         suggestions = []
         for i, candidate in enumerate(candidates):
-            suggestion_id = f"cs-{i+1}"
+            suggestion_id = str(uuid4())
             suggestion = {
                 "id": suggestion_id,
                 "sourceText": request.sourceText,
@@ -277,45 +293,23 @@ async def suggest_coding(
                 "term": candidate.term,
                 "code": candidate.code,
                 "dictionary": dictionary.name,
-                "dictionaryVersion": dictionary.version,
+                "sourceScoped": True,
+                "dictionaryVersion": f"DEMO-{dictionary.version}",
                 "matchType": candidate.method,
                 "confidence": candidate.score,
                 "evidence": f"Match: {candidate.method}",
                 "status": "PENDING"
             }
             
-            # Save to database
-            await db.query(
-                "coding_suggestions",
-                method="POST",
-                data={
-                    "organization_id": user.organization_id,
-                    "case_id": case_id,
-                    "source_text": request.sourceText,
-                    "kind": request.kind,
-                    "term": candidate.term,
-                    "code": candidate.code,
-                    "dictionary": dictionary.name,
-                    "dictionary_version": dictionary.version,
-                    "match_type": candidate.method,
-                    "confidence": float(candidate.score),
-                    "evidence": f"Match: {candidate.method}",
-                    "status": "PENDING"
-                }
-            )
-            
             suggestions.append(suggestion)
-        
-        # Log audit event
-        await db.create_audit_event(
-            user.organization_id,
-            user.user_id,
-            "CODING_SUGGESTED",
-            "Case",
-            case_id,
-            f"Coding suggestions generated for {request.kind}: {request.sourceText}"
-        )
-        
+        if suggestions:
+            await _coding_request(http_request, "POST", "pv_coding_suggestions", json=[
+                {"id": f"{case_id}:{item['id']}", "case_id": case_id, "data": item}
+                for item in suggestions
+            ])
+            await get_supabase_client().create_audit_event(user.organization_id, user.user_id,
+                "CODING_SUGGESTED", "Case", case_id, "Sample dictionary candidates generated")
+
         return suggestions
     
     except HTTPException:
@@ -327,84 +321,18 @@ async def suggest_coding(
             detail="Failed to generate coding suggestions"
         )
 
+async def _decide(request: Request, case_id: str, suggestion_id: str, decision: str):
+    await _coding_request(request, "POST", "rpc/pv_decide_coding", json={
+        "p_case": case_id, "p_id": suggestion_id, "p_status": decision, "p_reason": "Reviewer decision"
+    })
+    return {"status": decision.lower()}
+
+
 @router.post("/{case_id}/accept")
-async def accept_coding(
-    case_id: str,
-    suggestion_id: str,
-    user: AuthenticatedUser = Depends(get_current_user)
-):
-    """
-    Accept a coding suggestion
-    """
-    try:
-        db = get_supabase_client()
-        
-        # Update the suggestion status
-        await db.query(
-            "coding_suggestions",
-            method="PATCH",
-            filters={"id": suggestion_id},
-            data={
-                "status": "ACCEPTED",
-                "accepted_by": user.user_id,
-                "accepted_at": db.query.__self__.url  # timestamp
-            }
-        )
-        
-        # Log audit event
-        await db.create_audit_event(
-            user.organization_id,
-            user.user_id,
-            "CODING_ACCEPTED",
-            "Case",
-            case_id,
-            f"Coding suggestion accepted"
-        )
-        
-        return {"status": "accepted"}
-    
-    except Exception as e:
-        logger.error(f"Accept coding error: {str(e)}")
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Failed to accept coding"
-        )
+async def accept_coding(request: Request, case_id: str, suggestion_id: str, user: AuthenticatedUser = Depends(get_current_user)):
+    return await _decide(request, case_id, suggestion_id, "ACCEPTED")
+
 
 @router.post("/{case_id}/reject")
-async def reject_coding(
-    case_id: str,
-    suggestion_id: str,
-    user: AuthenticatedUser = Depends(get_current_user)
-):
-    """
-    Reject a coding suggestion
-    """
-    try:
-        db = get_supabase_client()
-        
-        # Update the suggestion status
-        await db.query(
-            "coding_suggestions",
-            method="PATCH",
-            filters={"id": suggestion_id},
-            data={"status": "REJECTED"}
-        )
-        
-        # Log audit event
-        await db.create_audit_event(
-            user.organization_id,
-            user.user_id,
-            "CODING_REJECTED",
-            "Case",
-            case_id,
-            f"Coding suggestion rejected"
-        )
-        
-        return {"status": "rejected"}
-    
-    except Exception as e:
-        logger.error(f"Reject coding error: {str(e)}")
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Failed to reject coding"
-        )
+async def reject_coding(request: Request, case_id: str, suggestion_id: str, user: AuthenticatedUser = Depends(get_current_user)):
+    return await _decide(request, case_id, suggestion_id, "REJECTED")

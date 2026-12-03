@@ -15,12 +15,13 @@ rest of the review workflow.
 from __future__ import annotations
 
 import io
+import anyio
 import json
 import logging
 import re
 from typing import Optional
 
-from fastapi import APIRouter, Depends, File, Form, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel
 
 from ..ai.client import (
@@ -61,6 +62,20 @@ router = APIRouter()
 # bounding the request sent to the model.
 MAX_PDF_CHARS = 120_000
 MAX_SPREADSHEET_ROWS_PER_CALL = 300
+
+
+MAX_PDF_BYTES = 32 * 1024 * 1024
+_pdf_slots = anyio.CapacityLimiter(2)
+
+
+async def _read_pdf(file: UploadFile) -> tuple[str, int]:
+    if file.size is not None and file.size > MAX_PDF_BYTES:
+        raise HTTPException(413, "PDF exceeds the 32 MiB upload limit")
+    async with _pdf_slots:
+        raw = await file.read(MAX_PDF_BYTES + 1)
+        if len(raw) > MAX_PDF_BYTES:
+            raise HTTPException(413, "PDF exceeds the 32 MiB upload limit")
+        return await anyio.to_thread.run_sync(_extract_pdf_text, raw)
 
 
 def _extract_pdf_text(raw: bytes) -> tuple[str, int]:
@@ -256,9 +271,10 @@ async def review_pdf(
     # scientific review.
     user: AuthenticatedUser = Depends(require_any_permission("psur.screen", "psur.evaluate")),
 ):
-    raw = await file.read()
     try:
-        text, total_pages = _extract_pdf_text(raw)
+        text, total_pages = await _read_pdf(file)
+    except HTTPException:
+        raise
     except Exception as exc:
         logger.error("PDF text extraction failed for %s: %s", file.filename, exc)
         return ReviewResponse(
@@ -711,9 +727,10 @@ async def screen_pdf(
     the extracted DLP, rather than asking a model to do sums that decide
     whether an MAH was late.
     """
-    raw = await file.read()
     try:
-        text, total_pages = _extract_pdf_text(raw)
+        text, total_pages = await _read_pdf(file)
+    except HTTPException:
+        raise
     except Exception as exc:
         logger.error("PDF text extraction failed for %s: %s", file.filename, exc)
         return AdministrativeScreeningResponse(

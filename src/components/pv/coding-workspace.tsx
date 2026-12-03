@@ -1,3 +1,4 @@
+import { canAcceptCoding } from "@/services/api/coding-target";
 import { useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { BookOpen, Check, Search, X } from "lucide-react";
@@ -5,7 +6,7 @@ import { toast } from "sonner";
 import { coding as codingApi } from "@/services/api/coding";
 import { demoCodingHistory, demoCodingSuggestions } from "@/services/demo/dataset";
 import { usePvQuery } from "@/lib/data-source";
-import type { CodingSuggestion } from "@/types/pv";
+import type { CaseDetail, CodingSuggestion } from "@/types/pv";
 import {
   AssistLabel,
   EmptyState,
@@ -61,7 +62,9 @@ function SuggestionRow({
       toast.error(
         isNotConfigured(err)
           ? "Backend not connected — no coding decision was saved."
-          : "The coding decision could not be saved.",
+          : err instanceof Error
+            ? err.message
+            : "The coding decision could not be saved.",
       );
     } finally {
       setBusy(false);
@@ -99,10 +102,19 @@ function SuggestionRow({
       <p className="text-xs text-muted-foreground">{s.evidence}</p>
 
       <div className="flex flex-wrap gap-2">
-        <Button size="sm" disabled={busy} onClick={() => act("accept")}>
+        <Button
+          size="sm"
+          disabled={busy || s.status !== "PENDING" || !canAcceptCoding(s)}
+          onClick={() => act("accept")}
+        >
           <Check className="size-4" /> Accept
         </Button>
-        <Button size="sm" variant="outline" disabled={busy} onClick={() => act("reject")}>
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={busy || s.status !== "PENDING"}
+          onClick={() => act("reject")}
+        >
           <X className="size-4" /> Reject
         </Button>
         <Button
@@ -119,7 +131,9 @@ function SuggestionRow({
   );
 }
 
-export function CodingWorkspace({ caseId }: { caseId: string }) {
+export function CodingWorkspace({ caseDetail }: { caseDetail: CaseDetail }) {
+  const caseId = caseDetail.id;
+  const [targetName, setTargetName] = useState("");
   const suggestions = usePvQuery(
     ["coding", caseId],
     () => codingApi.getSuggestions(caseId),
@@ -169,16 +183,23 @@ export function CodingWorkspace({ caseId }: { caseId: string }) {
     setPicking(`${r.dictionary}-${r.code}-${r.term}`);
     try {
       const kind = r.dictionary === "WHODrug" ? "DRUG" : "REACTION";
-      const sourceText = replacing?.sourceText ?? dictQuery;
+      const names =
+        kind === "DRUG"
+          ? caseDetail.suspectProducts.map((p) => p.reportedName)
+          : caseDetail.reactions.map((r) => r.reportedTerm);
+      const sourceText = targetName || (names.length === 1 ? names[0] : "");
+      if (!sourceText || !names.includes(sourceText))
+        throw new Error("Select the reported item to code.");
       const added = await codingApi.addCandidate(caseId, kind, sourceText, r);
-      if (replacing && r.source === "dictionary") {
-        if (replacing.status !== "REJECTED")
+      if (replacing && canAcceptCoding(added)) {
+        await codingApi.accept(caseId, added.id, `Chosen instead of ${replacing.term}`);
+        if (replacing.status === "PENDING")
           await codingApi.reject(
             caseId,
             replacing.id,
             `Replaced by ${r.term} (${r.dictionary} ${r.code})`,
           );
-        await codingApi.accept(caseId, added.id, `Chosen instead of ${replacing.term}`);
+
         toast.success(`"${sourceText}" is now coded as ${r.term} (${r.code}).`);
         setReplacing(null);
         setDictResults(null);
@@ -217,6 +238,11 @@ export function CodingWorkspace({ caseId }: { caseId: string }) {
   function chooseAnother(s: CodingSuggestion) {
     const dictionary = s.kind === "DRUG" ? "WHODrug" : "MedDRA";
     setReplacing(s);
+    setTargetName(
+      s.kind === "DRUG" && !s.sourceScoped && caseDetail.suspectProducts.length > 1
+        ? ""
+        : s.sourceText,
+    );
     setDictDictionary(dictionary);
     setDictQuery(s.sourceText);
     void runSearch(dictionary, s.sourceText);
@@ -356,6 +382,24 @@ export function CodingWorkspace({ caseId }: { caseId: string }) {
             void runSearch(dictDictionary, dictQuery);
           }}
         >
+          <label>
+            Reported item
+            <select
+              aria-label="Reported item to code"
+              value={targetName}
+              onChange={(e) => setTargetName(e.target.value)}
+            >
+              <option value="">Select reported item</option>
+              {(dictDictionary === "MedDRA"
+                ? caseDetail.reactions.map((r) => r.reportedTerm)
+                : caseDetail.suspectProducts.map((p) => p.reportedName)
+              ).map((name, i) => (
+                <option key={i} value={name}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          </label>
           <div className="min-w-56 flex-1">
             <label className="label-caps" htmlFor="dict-search">
               Search dictionary
@@ -372,7 +416,12 @@ export function CodingWorkspace({ caseId }: { caseId: string }) {
           <select
             className="h-9 rounded-md border border-border bg-background px-2 text-sm"
             value={dictDictionary}
-            onChange={(e) => setDictDictionary(e.target.value as "MedDRA" | "WHODrug")}
+            disabled={!!replacing}
+            onChange={(e) => {
+              setDictDictionary(e.target.value as "MedDRA" | "WHODrug");
+              setTargetName("");
+              setDictResults(null);
+            }}
           >
             <option value="MedDRA">MedDRA (reactions)</option>
             <option value="WHODrug">Products (sample list)</option>
