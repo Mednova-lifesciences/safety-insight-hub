@@ -2,18 +2,15 @@ import type { CodedTerm, WhoDrugCodedProduct } from "./types";
 import { apiRequest } from "@/services/api/client";
 
 /**
- * Boundary between this app and licensed medical terminology dictionaries
- * (MedDRA for reactions, WHODrug Global for products). Neither dictionary
- * is bundled in this repository — both are commercially licensed (MedDRA
- * through MSSO, WHODrug Global through UMC) and cannot be fabricated,
- * approximated, or downloaded by this codebase. See
+ * Boundary between this app and medical terminology dictionaries
+ * (MedDRA for reactions, WHODrug Global for products). MedDRA 29.1 is
+ * served by an authenticated backend endpoint; WHODrug Global is not
+ * configured. Neither dictionary's distribution files are sent to the
+ * browser. See
  * docs/E2B-R3-NAFDAC-VIGIFLOW.md for what that means for export readiness.
  *
- * This interface exists so a real licensed provider can be plugged in
- * later (a paid API, a licensed local dictionary file, whatever the actual
- * license grants) without touching any mapping/validation code that
- * depends on it — every call site here only ever sees a CodedTerm, never
- * cares how (or whether) coding actually happened.
+ * Call sites see only CodedTerm and do not depend on the dictionary's
+ * storage or transport.
  */
 export interface MedDraCodingProvider {
   /** MedDRA version this provider is licensed/configured for, if any —
@@ -56,13 +53,9 @@ function invalidTerm(sourceValue: string): CodedTerm {
 }
 
 /**
- * The only MedDRA provider actually wired into this application right now.
- * No MedDRA license is configured anywhere, so this honestly reports
- * PROVIDER_UNAVAILABLE for every reaction rather than pretending an
- * attempt was made and simply found nothing — this is correct, intentional
- * fail-closed behaviour, not a bug or a placeholder to "eventually
- * improve" with guessing. Swap for a real licensed provider once one
- * exists; nothing else in the codebase needs to change.
+ * Explicit unavailable provider for tests and diagnostic runs. Production
+ * export uses meddra29Provider below. This reports PROVIDER_UNAVAILABLE
+ * instead of guessing when a dictionary is intentionally absent.
  */
 export const unavailableMedDraProvider: MedDraCodingProvider = {
   getVersion: () => null,

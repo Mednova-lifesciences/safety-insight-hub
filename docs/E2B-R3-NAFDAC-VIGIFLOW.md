@@ -1,6 +1,6 @@
 # E2B(R3) for NAFDAC / VigiFlow — Architecture, Status, and Open Decisions
 
-> **Verification on 3 December 2026:** The current HL7 v3 E2B(R3) export is
+> **Verification on 4 December 2026:** The current HL7 v3 E2B(R3) export is
 > wired into the `/e2b` screen. All 14 checked-in XML fixtures pass the
 > official ICH schema set v2.5 using
 > `python scripts/validate-e2b-xml.py`. An official XSD pass checks structure;
@@ -23,6 +23,17 @@
 > meaningful measurement is a preflight of a real job with its actual
 > organisation configuration, coding, and recorded C.1.7 decisions.
 
+> **Live demo check (4 December 2026):** The 70-row Ondo-profile demo job
+> `ll-ba83a938-1199-4deb-a430-6de1aed07c32` was preflighted in the deployed
+> administrator UI with its saved organisation configuration. One row was
+> excluded by a recorded decision. All 69 included cases were blocked: 68
+> by unresolved local reaction codes and one by an uncoded reaction. The job
+> also shows three line-list validation issues. This is a data/codebook
+> blocker, not evidence that the MedDRA service is down. The live MedDRA
+> 29.1 endpoint has separately resolved an exact synthetic term. The demo
+> organisation's saved transmission settings are test settings; they do not
+> establish NAFDAC approval for actual transmission.
+
 > **Update (this session): Source Profile architecture.** The engine
 > (`mapping.ts`, `validation.ts`, `serializer.ts`, `batching.ts`) no longer
 > contains any Ondo-specific assumption — every source-specific detail
@@ -44,9 +55,11 @@
 > the "Honest current status" section, which was updated, not the
 > "Two pipelines" table immediately below, which was not.
 >
-> Also, everything below that says MedDRA/WHODrug leave a reaction/product
-> **UNMAPPED** now more precisely says **PROVIDER_UNAVAILABLE** (no
-> provider configured at all) — see `CodingStatus` in `types.ts`.
+> Current production export uses `meddra29Provider` backed by the
+> authenticated MedDRA 29.1 service. WHODrug remains unavailable and its
+> reported product name path is informational for validated export. Older
+> historical sections below that say neither provider is configured describe
+> the initial implementation, not the deployed state.
 
 This document describes the rebuilt E2B(R3) pipeline in `src/services/e2b-r3/`,
 its relationship to the still-live legacy generator (`src/services/api/e2b.ts`),
@@ -256,12 +269,12 @@ well-formed by a second, structurally independent parser (Python's stdlib
 `ElementTree`/expat) — both checks were re-run directly, not merely quoted
 from an earlier pass.
 
-Given today's real data, `runPreflight()` still correctly reports every
-real case as `BLOCKED` — no MedDRA/WHODrug provider is configured (both
-report `PROVIDER_UNAVAILABLE`, honestly, not a guess), and the transmission
-configuration is still unconfirmed. **Technical XSD validity is not the
-same thing as VigiFlow acceptance or NAFDAC readiness** — nothing in this
-codebase claims otherwise.
+The current deployed export uses MedDRA 29.1, but an unresolved local source
+code cannot be converted safely without its source codebook. The current
+Ondo-profile demo therefore remains blocked at preflight. WHODrug is not
+configured; the reported product name is exported under the documented
+Option A policy. **Technical XSD validity is not the same thing as VigiFlow
+acceptance or NAFDAC readiness** — no validated import has yet been run.
 
 **Tests**: 143 tests passing across 13 files (up from 67/125 earlier this
 session) — the increase covers the new provider abstraction, transmission
@@ -285,7 +298,7 @@ and nothing below has been defaulted silently.
 | D2 | Who is the reporter (C.2.r.1 name), and how is `reporter_designation` bound to an Appendix I(F) qualification code? | **Mechanism built; values unresolved** | `reporter.name` is always `{present:false, nullFlavor:"NASK"}` regardless of D2 (source has no name column). `reporter.qualificationCode` resolves via `regulatory-config.ts`'s org-level, admin-editable, Appendix-I(F) designation→code table (Settings → Regulatory Profiles), seeded (not authoritatively confirmed) by `ondo-aefi.ts`'s example mappings. `E2B-REPORTER-QUALIFICATION-UNRESOLVED` case-level findings auto-discover a new/unmapped designation into that table so it appears there for an admin to configure — no code change needed to support a new designation |
 | D3 | Report type (C.1.3) for routine AEFI surveillance — 1/3/4? | **Mechanism built; value unresolved** | `pv_regulatory_config.report_type_confirmed` is a separate, explicit boolean an admin must set — `report_type`'s mere presence (even the `"4"` placeholder) is never read as confirmation; every case is `BLOCKING` on `E2B-C1.3-UNRESOLVED` until an admin confirms the real value in Settings → Regulatory Profiles |
 | D4 | Sender/receiver identifiers (C.3.2 and transmission-level identifiers), agreed bilaterally with NAFDAC | **Mechanism built; values unresolved** | Persisted per-org in `pv_regulatory_config`, configured from Settings → Regulatory Profiles. Unset fields resolve to the explicit sentinel (`"__UNCONFIRMED__"`); `isTransmissionConfigConfirmed()` returns `false` and blocks export until an admin enters real NAFDAC-supplied values |
-| D5 | MedDRA subscription/version | **Unresolved** | `unavailableMedDraProvider` marks every reaction `PROVIDER_UNAVAILABLE`. `AuthorizedMappingTableMedDraProvider` exists as real plumbing for an interim Ondo-supplied codebook, but no table has been supplied |
+| D5 | MedDRA subscription/version | **MedDRA 29.1 service deployed; clinical term review remains required** | `meddra29Provider` resolves exact LLTs through the authenticated backend. Local source codes still need an authoritative source codebook before MedDRA lookup. |
 | D6 | Is WHODrug coding required by NAFDAC? (contact vigibase@who-umc.org) | **Unresolved** | `unavailableWhoDrugProvider` marks every product `PROVIDER_UNAVAILABLE`. `AuthorizedMappingTableWhoDrugProvider` exists as the same kind of real, unpopulated plumbing |
 | D8 | C.1.7 — does the case fulfil local criteria for an expedited report? | **Rule agreed and in force** | Seriousness decides it: a case meeting any ICH/WHO seriousness criterion (death, life-threatening, hospitalisation, disability, congenital anomaly, other medically important) or recorded as serious by the file is recommended YES, plus the AEFI triggers WHO and Nigeria add (cluster, immunization error, community concern). Every framework checked expedites a serious case: ICH E2D, EU GVP VI, US FDA, NAFDAC GVP 2021 §5.72 (serious unexpected 72 hours, serious expected 15 days) and WHO/Nigeria AEFI surveillance (serious AEFI notified within 24 hours). Unexpectedness is deliberately not judged — it needs the product's labelling, which a line list does not carry. The rule is data, not code (`services/e2b-r3/c17-rule.ts`): any qualified assessor edits it under Settings → C.1.7, each change a new version signed with their password (`pv_e2b_c17_rules`). It RECOMMENDS only; a qualified assessor still finalizes every case, and "accept the recommendations" records one audited decision per case. Where a line list never states seriousness, the model reads that case and suggests an answer — stored apart from the assessment, never able to finalize |
 | D7 | Validated vs. non-validated VigiFlow import | Recommend validated | `validateVigiFlowPreflight` is built assuming validated import is the target; if non-validated is chosen instead, this gate can be relaxed |
@@ -310,7 +323,7 @@ it unchanged.
 | Ondo AEFI reaction codebook (source category numbers → real terms) | **Not requested** |
 | Ondo AEFI outcome codebook (raw source outcome codes) | **Not requested** |
 | Batch/lot number data completeness | **Not requested** |
-| MedDRA subscription (decision D5) | Not resolved |
+| MedDRA dictionary service (decision D5) | MedDRA 29.1 deployed for authenticated coding; external import and clinical coding acceptance remain unverified |
 | WHODrug Global subscription (decision D6) | Not resolved |
 | NAFDAC sender/receiver identifiers (decision D4) | Not resolved |
 | ICH Appendix I(F) — ICH E2B code lists (the actual numeric values behind every coded element, per the developer spec section 10's "Reference package" table) | **Not obtained**. This repo's `regulatory-assets/e2b-r3/official-ich/` only has the schema set + reference/example instances, not this separate ICH-published document. Cross-checked this session (see `serializer.ts`'s `DRUG_CHARACTERIZATION_CODE`/`OUTCOME_CODE` doc comments): **G.k.1 (drug characterization) is now CONFIRMED** — the developer spec section 5.6 states its 1-4 codelist verbatim, matching this codebase exactly. **E.i.7 (outcome) is now application-controlled** — `outcome-codes.ts` binds the six concepts to the ICH E2B(R3) codelist (0 unknown, 1 recovered/resolved, 2 recovering/resolving, 3 not recovered/not resolved/ongoing, 4 recovered/resolved with sequelae, 5 fatal). It is no longer organization configuration: the legacy `pv_regulatory_config.outcome_codes` column is ignored and there is no longer an outcome-codelist readiness gate |

@@ -26,3 +26,18 @@ Before a large operational rollout, repeat this test from Nigerian networks
 with multiple real sessions, representative case and line-list workloads,
 percentile and error-rate targets, and hosting logs. Do not treat these
 single-client results as a service-level guarantee.
+
+## Live workflow observations — 4 December 2026
+
+These are single synthetic runs, not capacity measurements. The Ondo-profile
+demo's 69-case preflight completed in about 8 seconds and correctly blocked
+all cases lacking resolved reaction coding. A separate generic synthetic
+line list took about 33 seconds to validate on its first pass and 21 seconds
+to validate after a second upload. Its E2B(R3) preflight took about 1.5
+seconds, and its downloaded XML passed the official ICH XSD.
+
+The PSUR evaluator waited about 89 seconds for AI scientific review of the
+sample report. That is a material interactive delay in a daily workflow;
+the next performance improvement should move long AI work to a resumable
+background task with visible progress and safe retry semantics. No
+multi-user or Nigerian-network latency result was measured in this run.
