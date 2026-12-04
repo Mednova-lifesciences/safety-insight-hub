@@ -14,6 +14,14 @@
 > rejected-case reasons, and the acknowledgement log. See
 > [UMC import instructions](https://support.who-umc.org/vigiflow/import-data/importing-e2b-xml-files)
 > and [validated-import requirements](https://support.who-umc.org/vigiflow/import-data/the-differences-between-validated-and-non-validated-import).
+>
+> **Diagnostic scope:** `artifacts/e2b-r3/ondo-real-dataset-report.json` runs
+> 231 source rows with `UNCONFIRMED_DEFAULT_CONFIG` and unavailable MedDRA and
+> WHODrug providers on purpose. Its 0-ready result tests the blocking gates;
+> it does not measure the saved configuration of a live organisation. The
+> report now separates blocking errors, warnings, and information. The next
+> meaningful measurement is a preflight of a real job with its actual
+> organisation configuration, coding, and recorded C.1.7 decisions.
 
 > **Update (this session): Source Profile architecture.** The engine
 > (`mapping.ts`, `validation.ts`, `serializer.ts`, `batching.ts`) no longer

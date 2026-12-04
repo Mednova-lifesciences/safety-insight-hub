@@ -9,7 +9,10 @@
 > lookup, but verified WHODrug product coding is unavailable. Generated
 > E2B(R3) fixtures pass the official ICH XSD; no VigiFlow validated import or
 > acknowledgement has been demonstrated. In the stored Ondo dataset report,
-> 0 of 231 cases pass the full preflight after codebook mapping. A test at ten
+> 0 of 231 cases pass preflight **under deliberately unconfirmed test settings
+> and an unavailable MedDRA provider**; that is not a measurement of the live organisations' saved
+> settings. Two live organisations have report type and sender/receiver fields
+> filled, but external agreement on those values has not been verified. A test at ten
 > concurrent read requests passed on a warm host, but an earlier run saw transient
 > HTTP 502 errors and first-round MedDRA searches reached about nine seconds.
 > These gates must be resolved and independently validated before treating the
