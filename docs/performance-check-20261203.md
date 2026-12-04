@@ -39,5 +39,12 @@ seconds, and its downloaded XML passed the official ICH XSD.
 The PSUR evaluator waited about 89 seconds for AI scientific review of the
 sample report. That is a material interactive delay in a daily workflow;
 the next performance improvement should move long AI work to a resumable
-background task with visible progress and safe retry semantics. No
-multi-user or Nigerian-network latency result was measured in this run.
+background task with visible progress and safe retry semantics.
+
+A later three-user browser run on 4 December used the synthetic officer,
+evaluator, and peer accounts concurrently from one Windows client. Across 36
+authenticated route visits, all 36 completed, no HTTP 5xx responses were
+observed, and completed page-load times had a 1.33-second median and
+2.71-second 95th percentile (maximum 3.20 seconds). This covers normal
+navigation and data reads, not concurrent AI reviews or uploads. It does not
+measure Nigerian-network latency or national-scale capacity.

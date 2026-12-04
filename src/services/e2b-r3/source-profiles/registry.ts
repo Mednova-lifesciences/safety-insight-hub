@@ -1,10 +1,12 @@
 import type { SourceProfile } from "./types";
 import { ondoAefiProfile } from "./ondo-aefi";
+import { ondoAefiVerbatimProfile } from "./ondo-aefi-verbatim";
 import { syntheticFacilityBProfile } from "./synthetic-facility-b";
 import { genericVerbatimProfile } from "./generic-verbatim";
 
 const PROFILES: Record<string, SourceProfile> = {
   [ondoAefiProfile.id]: ondoAefiProfile,
+  [ondoAefiVerbatimProfile.id]: ondoAefiVerbatimProfile,
   [syntheticFacilityBProfile.id]: syntheticFacilityBProfile,
   [genericVerbatimProfile.id]: genericVerbatimProfile,
 };
