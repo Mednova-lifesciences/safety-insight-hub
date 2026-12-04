@@ -410,8 +410,6 @@ function E2bPage() {
               return (
                 <ul className="space-y-3">
                   {ready.map((j) => {
-                    const overridden = j.invalidCases > 0 && !!j.e2bOverride;
-                    const exportable = j.invalidCases === 0 || overridden;
                     // A repeat of an earlier identical upload is not exported:
                     // its cases are already in that upload.
                     const repeatOf = repeats.data?.get(j.id);
@@ -423,22 +421,14 @@ function E2bPage() {
                           <span className="mono-num text-xs text-muted-foreground">{j.id}</span>
                           <StatusPill tone="info">Prepared</StatusPill>
                           <StatusPill tone={j.invalidCases === 0 ? "success" : "warning"}>
-                            {j.invalidCases === 0 ? "Validated" : "Validated with errors"}
+                            {j.invalidCases === 0 ? "Line list validated" : "Line-list issues remain"}
                           </StatusPill>
-                          <StatusPill tone={exportable ? "success" : "critical"}>
-                            {exportable ? "Ready for export" : "Not ready for export"}
-                          </StatusPill>
-                          {overridden ? (
-                            <StatusPill tone="warning">Errors overridden</StatusPill>
-                          ) : null}
                         </div>
 
                         <p className="mt-2 text-xs text-muted-foreground">
-                          {overridden
-                            ? `${j.invalidCases} outstanding line-listing issue(s) remain, but ${j.e2bOverride?.by ?? "a reviewer"} dismissed them for export on ${new Date(j.e2bOverride!.at).toLocaleString()}. They are still shown in full on the line-list page.`
-                            : exportable
-                              ? "No outstanding line-listing issues. This dataset — including any AI-applied corrections — is what will be used to generate E2B(R3) output."
-                              : `${j.invalidCases} outstanding line-listing issue(s) on this dataset must be resolved before it can be exported.`}
+                          {j.invalidCases === 0
+                            ? "No outstanding line-list issues. Validated E2B export still requires the preflight below."
+                            : `${j.invalidCases} line-list issue(s) remain. Review them on the line-list page; the validated E2B preflight below decides whether they block XML export.`}
                         </p>
 
                         <dl className="mt-3 grid gap-3 sm:grid-cols-4">
@@ -472,12 +462,6 @@ function E2bPage() {
                             only by reading the XML comment, is not a safe thing
                             to put in a regulatory tool. The validated pipeline
                             below is the only export path. */}
-                        {!exportable ? (
-                          <p className="mt-3 text-xs text-muted-foreground">
-                            {j.invalidCases} invalid case(s) outstanding in line-list processing.
-                          </p>
-                        ) : null}
-
                         {repeatOf ? (
                           <div className="mt-3">
                             <RepeatUploadNotice of={repeatOf} context="e2b" />

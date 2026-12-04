@@ -23,16 +23,17 @@
 > meaningful measurement is a preflight of a real job with its actual
 > organisation configuration, coding, and recorded C.1.7 decisions.
 
-> **Live demo check (4 December 2026):** The 70-row Ondo-profile demo job
-> `ll-ba83a938-1199-4deb-a430-6de1aed07c32` was preflighted in the deployed
-> administrator UI with its saved organisation configuration. One row was
-> excluded by a recorded decision. All 69 included cases were blocked: 68
-> by unresolved local reaction codes and one by an uncoded reaction. The job
-> also shows three line-list validation issues. This is a data/codebook
-> blocker, not evidence that the MedDRA service is down. The live MedDRA
-> 29.1 endpoint has separately resolved an exact synthetic term. The demo
-> organisation's saved transmission settings are test settings; they do not
-> establish NAFDAC approval for actual transmission.
+> **Live demo check (4 December 2026):** The 70-row Ondo-layout demo job
+> `ll-ba83a938-1199-4deb-a430-6de1aed07c32` has written reactions, so it
+> was moved through the audited UI to the new `ondo-aefi-verbatim` profile.
+> Its two spreadsheet footer rows were dropped as non-cases. The latest
+> line-list check shows **zero E2B data-blocked cases** among the 68 included
+> cases; two case-ID format issues remain in line-list validation. E2B
+> preflight still blocks all 68 because their latest C.1.7 recommendations
+> await qualified human decisions. The demo organisation's saved transmission
+> settings are test settings; they do not establish NAFDAC approval for actual
+> transmission. The earlier 69-case preflight under the coded profile was a
+> source-form mismatch, not a MedDRA service outage.
 
 > **Update (this session): Source Profile architecture.** The engine
 > (`mapping.ts`, `validation.ts`, `serializer.ts`, `batching.ts`) no longer
@@ -269,9 +270,11 @@ well-formed by a second, structurally independent parser (Python's stdlib
 `ElementTree`/expat) — both checks were re-run directly, not merely quoted
 from an earlier pass.
 
-The current deployed export uses MedDRA 29.1, but an unresolved local source
-code cannot be converted safely without its source codebook. The current
-Ondo-profile demo therefore remains blocked at preflight. WHODrug is not
+The current deployed export uses MedDRA 29.1. A source whose reaction field
+holds local codes still needs its authoritative codebook; a source whose
+reaction field holds words uses the corresponding verbatim profile. The
+current Ondo-layout demo has no E2B data-blocked cases after its form and
+footer corrections, but its C.1.7 decisions remain open. WHODrug is not
 configured; the reported product name is exported under the documented
 Option A policy. **Technical XSD validity is not the same thing as VigiFlow
 acceptance or NAFDAC readiness** — no validated import has yet been run.
