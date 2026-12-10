@@ -1,0 +1,92 @@
+﻿.auth-layout {
+  --primary: #133bd5;
+  --primary-foreground: #fff;
+  --accent: #edf3ff;
+  --ring: #3663e8;
+  --foreground: #0d193c;
+  --background: #fff;
+  --border: #c4cede;
+  --input: #a9b6cb;
+  --muted: #f1f5fb;
+  --muted-foreground: #505f76;
+  min-height: 100svh;
+  color: var(--foreground);
+  background: var(--background);
+}
+.auth-art {
+  position: relative;
+  overflow: hidden;
+  background: #cce7fa url("/optical-study.webp") center / cover no-repeat;
+}
+.auth-brand {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  padding: clamp(1.5rem, 3.5vw, 3.75rem);
+  color: #0b214a;
+  line-height: 1.15;
+}
+.auth-panel {
+  display: grid;
+  align-items: center;
+  justify-items: center;
+  min-width: 0;
+  padding: clamp(2rem, 4vw, 4rem) clamp(1.25rem, 5vw, 6rem);
+}
+.auth-content {
+  width: min(100%, 30rem);
+  overflow-wrap: anywhere;
+}
+.auth-content h1 {
+  font-size: clamp(2.25rem, 3.6vw, 3.75rem);
+  font-weight: 600;
+  line-height: 1.05;
+  letter-spacing: -0.05em;
+}
+.auth-content input:not([type="radio"]):not([type="checkbox"]),
+.auth-content button.w-full {
+  min-height: 2.9rem;
+  border-radius: 0.65rem;
+}
+.auth-content a {
+  color: var(--primary);
+  text-underline-offset: 0.2em;
+}
+@media (min-width: 900px) {
+  .auth-layout {
+    display: grid;
+    grid-template-columns: 52% 48%;
+  }
+  .auth-art {
+    position: sticky;
+    top: 0;
+    height: 100svh;
+  }
+}
+@media (max-width: 899px) {
+  .auth-art {
+    background-position: center 49%;
+    background-image:
+      linear-gradient(90deg, #e1f2ff 0%, #e1f2ffed 33%, transparent 80%), url("/optical-study.webp");
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .auth-art::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: linear-gradient(108deg, transparent 34%, #ffffff30 49%, transparent 64%);
+    animation: optical-highlight 1.6s ease-out both;
+  }
+  @keyframes optical-highlight {
+    from {
+      transform: translateX(-100%);
+    }
+    to {
+      transform: translateX(100%);
+    }
+  }
+}
