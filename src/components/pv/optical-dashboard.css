@@ -1,0 +1,283 @@
+/* Scoped to the evaluator and peer reviewer dashboard routes only. */
+.optical-workspace {
+  --primary: #133bd5;
+  --primary-foreground: #fff;
+  --ring: #3663e8;
+  --foreground: #0d193c;
+  --background: #f5f8fe;
+  --card: #fff;
+  --card-foreground: #0d193c;
+  --muted: #f1f5fb;
+  --muted-foreground: #505f76;
+  --accent: #edf3ff;
+  --accent-foreground: #133bd5;
+  --border: #dce4f0;
+  --input: #b9c6da;
+  --sidebar: #fff;
+  --sidebar-foreground: #344563;
+  --sidebar-primary: #133bd5;
+  --sidebar-primary-foreground: #fff;
+  --sidebar-accent: #eaf1ff;
+  --sidebar-accent-foreground: #133bd5;
+  --sidebar-border: #e3eaf5;
+  color: var(--foreground);
+  background: radial-gradient(ellipse at 95% 0%, #e4efff 0%, transparent 45%), var(--background);
+}
+.optical-workspace > aside {
+  width: 248px;
+  padding: 12px;
+}
+.optical-workspace > aside > a {
+  padding: 22px 12px 26px;
+}
+.optical-workspace > aside > a svg {
+  width: 28px;
+  height: 28px;
+}
+.optical-workspace > aside > a p:first-child {
+  font-size: 20px;
+  letter-spacing: -0.035em;
+  color: #0d193c;
+}
+.optical-workspace > aside nav {
+  padding: 24px 0;
+}
+.optical-workspace > aside nav a {
+  min-height: 42px;
+  padding: 10px 12px;
+  border-radius: 9px;
+}
+.optical-workspace > aside nav [aria-current="page"] {
+  font-weight: 600;
+  box-shadow: inset 3px 0 #133bd5;
+}
+.optical-workspace > aside nav > div {
+  margin-bottom: 24px;
+}
+.optical-workspace > div > header {
+  min-height: 76px;
+  padding: 16px 28px;
+  background: #ffffffed;
+}
+.optical-dashboard {
+  max-width: 1600px;
+  margin: 0 auto;
+  padding: 32px;
+}
+.optical-hero {
+  position: relative;
+  isolation: isolate;
+  padding: 12px 0 30px;
+}
+.optical-hero::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+  right: 0;
+  top: -32px;
+  width: min(36%, 360px);
+  height: 120px;
+  background: url("/optical-study.webp") center 42% / cover;
+  opacity: 0.12;
+  border-radius: 0 0 100% 100%;
+  mask-image: linear-gradient(to bottom, #000, transparent);
+}
+.optical-eyebrow {
+  font-size: 12px;
+  color: var(--muted-foreground);
+  margin-bottom: 20px;
+}
+.optical-eyebrow span {
+  padding: 0 10px;
+  color: #9baac1;
+}
+.optical-eyebrow strong {
+  color: var(--primary);
+  font-weight: 500;
+}
+.optical-hero-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 24px;
+}
+.optical-hero h1 {
+  font-size: clamp(25px, 2.4vw, 36px);
+  letter-spacing: -0.045em;
+  line-height: 1.15;
+  font-weight: 600;
+}
+.optical-description {
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--muted-foreground);
+  max-width: 680px;
+  margin-top: 12px;
+}
+.optical-hero-actions {
+  flex-shrink: 0;
+}
+.optical-hero-actions a {
+  min-height: 44px;
+  padding-inline: 18px;
+  border-radius: 9px;
+  box-shadow: 0 4px 12px #133bd520;
+}
+.optical-content {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+.optical-content .panel {
+  border-radius: 14px;
+  border-color: var(--border);
+  background: #fff;
+  box-shadow: 0 3px 12px #18397604;
+}
+.optical-metric {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  height: 100%;
+  padding: 22px 18px;
+}
+.optical-metric > div {
+  min-width: 0;
+}
+.optical-metric .label-caps {
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  font-weight: 500;
+  color: #505f76;
+}
+.optical-metric .mono-num {
+  font-size: 30px;
+  line-height: 1.2;
+  margin-top: 10px;
+  letter-spacing: -0.04em;
+}
+.optical-metric-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: #edf3ff;
+  color: #133bd5;
+}
+.optical-content section.panel > div:first-child {
+  padding: 18px 20px;
+}
+.optical-content section.panel > div:first-child h2 {
+  font-size: 15px;
+  letter-spacing: -0.02em;
+}
+.optical-content section.panel > div:nth-child(2) {
+  padding: 20px;
+}
+.optical-tools {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 22px;
+  align-items: start;
+}
+.optical-tools > * {
+  min-width: 0;
+}
+.optical-workspace a:focus-visible,
+.optical-workspace button:focus-visible {
+  outline: 2px solid #3663e8;
+  outline-offset: 3px;
+}
+.optical-mobile-nav {
+  display: flex;
+  overflow-x: auto;
+  gap: 8px;
+  padding: 12px 20px;
+  border-bottom: 1px solid var(--border);
+  background: white;
+}
+.optical-mobile-nav a {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+  padding: 9px 12px;
+  border-radius: 8px;
+  font-size: 12px;
+}
+.optical-mobile-nav [aria-current="page"] {
+  background: #edf3ff;
+  color: #133bd5;
+  font-weight: 600;
+}
+@media (min-width: 1024px) {
+  .optical-mobile-nav {
+    display: none;
+  }
+}
+@media (min-width: 1440px) {
+  .optical-tools {
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  }
+}
+@media (max-width: 1279px) {
+  .optical-hero-row {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 18px;
+  }
+}
+@media (max-width: 639px) {
+  .optical-dashboard {
+    padding: 22px 16px;
+  }
+  .optical-workspace > div > header {
+    padding: 12px 16px;
+  }
+  .optical-hero {
+    padding-bottom: 24px;
+  }
+  .optical-metric {
+    padding: 18px;
+  }
+  .optical-content section.panel > div:first-child,
+  .optical-content section.panel > div:nth-child(2) {
+    padding: 16px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .optical-hero,
+  .optical-content {
+    animation: optical-dashboard-enter 350ms ease-out both;
+  }
+  .optical-content {
+    animation-delay: 60ms;
+  }
+  .optical-content a .optical-metric {
+    transition:
+      transform 160ms ease,
+      box-shadow 160ms ease,
+      border-color 160ms ease;
+  }
+  .optical-content a:hover .optical-metric {
+    transform: translateY(-2px);
+    border-color: #9ab3f2;
+    box-shadow: 0 8px 20px #133bd50a;
+  }
+  @keyframes optical-dashboard-enter {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+}

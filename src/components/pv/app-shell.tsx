@@ -1,3 +1,4 @@
+import "./optical-dashboard.css";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import {
   Activity,
@@ -265,8 +266,11 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   if (!user) return null;
 
+  const opticalDashboard =
+    pathname === "/dashboard" && (user.role === "EVALUATOR" || user.role === "PEER_REVIEWER");
+
   return (
-    <div className="flex min-h-screen bg-background">
+    <div className={cn("flex min-h-screen bg-background", opticalDashboard && "optical-workspace")}>
       <aside className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground lg:flex">
         <Link
           to="/dashboard"
@@ -297,6 +301,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                       <li key={item.to}>
                         <Link
                           to={item.to}
+                          aria-current={active ? "page" : undefined}
                           className={cn(
                             "flex items-center gap-2.5 rounded-md px-2 py-1.5 text-sm transition-colors",
                             active
@@ -407,6 +412,26 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
         </header>
 
+        {opticalDashboard ? (
+          <nav aria-label="Workspace navigation" className="optical-mobile-nav lg:hidden">
+            {NAV.flatMap((group) => group.items)
+              .filter(
+                (item) =>
+                  (!item.permission || can(item.permission)) &&
+                  !item.hiddenForRoles?.includes(user.role),
+              )
+              .map((item) => (
+                <Link
+                  key={item.to}
+                  to={item.to}
+                  aria-current={pathname === item.to ? "page" : undefined}
+                >
+                  <item.icon className="size-4 shrink-0" />
+                  {item.roleLabels?.[user.role] ?? item.label}
+                </Link>
+              ))}
+          </nav>
+        ) : null}
         <main className="min-w-0 flex-1">{children}</main>
       </div>
     </div>
