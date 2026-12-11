@@ -67,62 +67,74 @@
 .optical-hero {
   position: relative;
   isolation: isolate;
-  padding: 12px 0 30px;
+  overflow: hidden;
+  min-height: 290px;
+  display: flex;
+  align-items: center;
+  padding: clamp(28px, 4vw, 58px);
+  background: #edf5ff;
+  border: 1px solid var(--border);
+  border-radius: 18px;
 }
 .optical-hero::before {
   content: "";
   position: absolute;
   z-index: -1;
+  inset: 0 0 0 39%;
   pointer-events: none;
-  right: 0;
-  top: -32px;
-  width: min(36%, 360px);
-  height: 120px;
-  background: url("/optical-study.webp") center 42% / cover;
-  opacity: 0.12;
-  border-radius: 0 0 100% 100%;
-  mask-image: linear-gradient(to bottom, #000, transparent);
+  background: url("/optical-study.webp") center 55% / cover;
+  mask-image: linear-gradient(90deg, transparent, #000 64%);
+}
+.optical-hero-copy {
+  max-width: 61%;
 }
 .optical-eyebrow {
-  font-size: 12px;
-  color: var(--muted-foreground);
-  margin-bottom: 20px;
-}
-.optical-eyebrow span {
-  padding: 0 10px;
-  color: #9baac1;
-}
-.optical-eyebrow strong {
-  color: var(--primary);
-  font-weight: 500;
-}
-.optical-hero-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 24px;
+  margin-bottom: 14px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #164cb4;
 }
 .optical-hero h1 {
-  font-size: clamp(25px, 2.4vw, 36px);
-  letter-spacing: -0.045em;
-  line-height: 1.15;
+  font-size: clamp(34px, 3.2vw, 52px);
+  letter-spacing: -0.05em;
+  line-height: 1.1;
   font-weight: 600;
 }
 .optical-description {
-  font-size: 13px;
-  line-height: 1.7;
-  color: var(--muted-foreground);
-  max-width: 680px;
+  max-width: 540px;
   margin-top: 12px;
+  color: #465875;
+  line-height: 1.6;
 }
 .optical-hero-actions {
-  flex-shrink: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+  margin-top: 24px;
 }
 .optical-hero-actions a {
   min-height: 44px;
-  padding-inline: 18px;
+  padding-inline: 20px;
   border-radius: 9px;
-  box-shadow: 0 4px 12px #133bd520;
+  background: #133bd5;
+  color: white;
+}
+.optical-pending {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 500;
+}
+.optical-pending strong {
+  font-size: 22px;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.optical-pending > :last-child {
+  margin-left: 4px;
 }
 .optical-content {
   display: flex;
@@ -226,13 +238,6 @@
     grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
   }
 }
-@media (max-width: 1279px) {
-  .optical-hero-row {
-    align-items: flex-start;
-    flex-direction: column;
-    gap: 18px;
-  }
-}
 @media (max-width: 639px) {
   .optical-dashboard {
     padding: 22px 16px;
@@ -245,6 +250,13 @@
   }
   .optical-metric {
     padding: 18px;
+  }
+  .optical-hero-copy {
+    max-width: none;
+  }
+  .optical-hero::before {
+    inset-inline-start: 50%;
+    opacity: 0.16;
   }
   .optical-content section.panel > div:first-child,
   .optical-content section.panel > div:nth-child(2) {

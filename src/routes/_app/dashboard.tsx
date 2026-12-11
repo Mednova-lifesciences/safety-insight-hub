@@ -307,44 +307,37 @@ function AssessorActivity() {
 function ReviewOfficerDashboard() {
   const { user } = useAuth();
   return (
-    <>
-      <PageHeader
+    <div className="optical-dashboard">
+      <OpticalHeader
+        role="Review Officer"
         title="Screening queue"
-        description={`${user?.name ?? "Review Officer"} — triage incoming periodic reports and decide what goes forward for scientific review.`}
-        actions={
-          <Button asChild size="sm">
-            <Link to="/screening">
-              <ClipboardCheck className="size-4" /> Open screening queue
-            </Link>
-          </Button>
-        }
+        description={`${user?.name ?? "Review Officer"} ? triage incoming periodic reports and decide what goes forward for scientific review.`}
+        stage="SCREENING"
+        pending="Awaiting screening"
+        to="/screening"
+        action="Open screening queue"
       />
-      <div className="space-y-4 p-6">
+      <div className="optical-content">
         <AssessorMetrics label="Loading screening overview">
           {(counts, total) => (
-            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-              <Metric
-                label="Awaiting screening"
-                value={counts.SCREENING}
-                tone={counts.SCREENING > 0 ? "warning" : "default"}
-                to="/screening"
-              />
+            <div className="grid gap-3 sm:grid-cols-3">
               <Metric
                 label="Sent for scientific review"
                 value={
                   counts.AWAITING_EVALUATION + counts.AWAITING_PEER_REVIEW + counts.PEER_REVIEWED
                 }
-                to="/psur"
               />
               <Metric label="Returned to MAH" value={counts.RETURNED_TO_MAH} to="/screening" />
               <Metric label="Reports received" value={total} to="/screening" />
             </div>
           )}
         </AssessorMetrics>
-        <PsurForecastCard limit={6} />
-        <AssessorActivity />
+        <div className="optical-tools">
+          <PsurForecastCard limit={6} />
+          <AssessorActivity />
+        </div>
       </div>
-    </>
+    </div>
   );
 }
 
@@ -352,24 +345,46 @@ function OpticalHeader({
   role,
   title,
   description,
-  actions,
+  stage,
+  pending,
+  to,
+  action,
 }: {
   role: string;
   title: string;
   description: string;
-  actions: ReactNode;
+  stage: PsurWorkflowStage;
+  pending: string;
+  to: "/screening" | "/psur";
+  action: string;
 }) {
+  const documents = usePvQuery(
+    ["psur", "documents"],
+    () => psurApi.documents(),
+    () => demoPsurDocuments,
+  );
+  const count = documents.data ? countByStage(documents.data.data)[stage] : null;
+
   return (
     <header className="optical-hero">
-      <p className="optical-eyebrow">
-        Workspace <span aria-hidden="true">/</span> <strong>{role}</strong>
-      </p>
-      <div className="optical-hero-row">
-        <div>
-          <h1>{title}</h1>
-          <p className="optical-description">{description}</p>
+      <div className="optical-hero-copy">
+        <p className="optical-eyebrow">{role}</p>
+        <h1>{title}</h1>
+        <p className="optical-description">{description}</p>
+        <div className="optical-hero-actions">
+          <Button asChild>
+            <Link to={to}>
+              {action}
+              <ArrowRight aria-hidden="true" className="size-4" />
+            </Link>
+          </Button>
+          {count !== null && (
+            <p className="optical-pending" aria-live="polite">
+              <strong>{count}</strong> {pending}
+              <SourceTag source={documents.data!.source} />
+            </p>
+          )}
         </div>
-        <div className="optical-hero-actions">{actions}</div>
       </div>
     </header>
   );
@@ -383,25 +398,15 @@ function EvaluatorDashboard() {
         role="Evaluator"
         title="Scientific review queue"
         description={`${user?.name ?? "Evaluator"} — assess periodic reports against the NAFDAC template and hand them on for peer review.`}
-        actions={
-          <Button asChild size="sm">
-            <Link to="/psur">
-              <FileText className="size-4" /> Open review queue
-            </Link>
-          </Button>
-        }
+        stage="AWAITING_EVALUATION"
+        pending="Sent for evaluation"
+        to="/psur"
+        action="Open review queue"
       />
       <div className="optical-content">
         <AssessorMetrics label="Loading review overview">
           {(counts) => (
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-              <Metric
-                icon={<FileText className="size-5" />}
-                label="Sent for evaluation"
-                value={counts.AWAITING_EVALUATION}
-                tone={counts.AWAITING_EVALUATION > 0 ? "warning" : "default"}
-                to="/psur"
-              />
               <Metric
                 icon={<FileText className="size-5" />}
                 label="Evaluated, awaiting peer review"
@@ -440,25 +445,15 @@ function PeerReviewerDashboard() {
         role="Peer reviewer"
         title="Peer review queue"
         description={`${user?.name ?? "Peer Reviewer"} — check completed scientific reviews and countersign the final sign-off.`}
-        actions={
-          <Button asChild size="sm">
-            <Link to="/psur">
-              <FileText className="size-4" /> Open peer review queue
-            </Link>
-          </Button>
-        }
+        stage="AWAITING_PEER_REVIEW"
+        pending="Awaiting peer review"
+        to="/psur"
+        action="Open peer review queue"
       />
       <div className="optical-content">
         <AssessorMetrics label="Loading peer review overview">
           {(counts) => (
             <div className="grid gap-3 sm:grid-cols-3">
-              <Metric
-                icon={<FileText className="size-5" />}
-                label="Awaiting peer review"
-                value={counts.AWAITING_PEER_REVIEW}
-                tone={counts.AWAITING_PEER_REVIEW > 0 ? "warning" : "default"}
-                to="/psur"
-              />
               <Metric
                 icon={<ClipboardCheck className="size-5" />}
                 label="Peer reviewed"
@@ -469,7 +464,6 @@ function PeerReviewerDashboard() {
                 icon={<FileText className="size-5" />}
                 label="In scientific review"
                 value={counts.AWAITING_EVALUATION + counts.AWAITING_PEER_REVIEW}
-                to="/psur"
               />
             </div>
           )}

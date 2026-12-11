@@ -267,7 +267,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   if (!user) return null;
 
   const opticalDashboard =
-    pathname === "/dashboard" && (user.role === "EVALUATOR" || user.role === "PEER_REVIEWER");
+    pathname === "/dashboard" &&
+    (user.role === "REVIEW_OFFICER" || user.role === "EVALUATOR" || user.role === "PEER_REVIEWER");
 
   return (
     <div className={cn("flex min-h-screen bg-background", opticalDashboard && "optical-workspace")}>
