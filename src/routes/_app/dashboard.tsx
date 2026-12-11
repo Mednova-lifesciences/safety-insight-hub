@@ -65,27 +65,41 @@ function Metric({
   value,
   tone,
   to,
+  icon,
 }: {
   label: string;
   value: number | string;
   tone?: "critical" | "warning" | "default";
   to?: string;
+  icon?: ReactNode;
 }) {
   const body = (
-    <div className="panel px-4 py-3 transition-colors hover:border-primary/40">
-      <p className="label-caps">{label}</p>
-      <p
-        className={
-          "mono-num mt-1 text-2xl font-semibold " +
-          (tone === "critical"
-            ? "text-critical"
-            : tone === "warning"
-              ? "text-warning"
-              : "text-foreground")
-        }
-      >
-        {value}
-      </p>
+    <div
+      className={
+        "panel px-4 py-3 transition-colors hover:border-primary/40" +
+        (icon ? " optical-metric" : "")
+      }
+    >
+      {icon ? (
+        <span className="optical-metric-icon" aria-hidden="true">
+          {icon}
+        </span>
+      ) : null}
+      <div>
+        <p className="label-caps">{label}</p>
+        <p
+          className={
+            "mono-num mt-1 text-2xl font-semibold " +
+            (tone === "critical"
+              ? "text-critical"
+              : tone === "warning"
+                ? "text-warning"
+                : "text-foreground")
+          }
+        >
+          {value}
+        </p>
+      </div>
     </div>
   );
   return to ? (
@@ -334,11 +348,39 @@ function ReviewOfficerDashboard() {
   );
 }
 
+function OpticalHeader({
+  role,
+  title,
+  description,
+  actions,
+}: {
+  role: string;
+  title: string;
+  description: string;
+  actions: ReactNode;
+}) {
+  return (
+    <header className="optical-hero">
+      <p className="optical-eyebrow">
+        Workspace <span aria-hidden="true">/</span> <strong>{role}</strong>
+      </p>
+      <div className="optical-hero-row">
+        <div>
+          <h1>{title}</h1>
+          <p className="optical-description">{description}</p>
+        </div>
+        <div className="optical-hero-actions">{actions}</div>
+      </div>
+    </header>
+  );
+}
+
 function EvaluatorDashboard() {
   const { user } = useAuth();
   return (
-    <>
-      <PageHeader
+    <div className="optical-dashboard">
+      <OpticalHeader
+        role="Evaluator"
         title="Scientific review queue"
         description={`${user?.name ?? "Evaluator"} — assess periodic reports against the NAFDAC template and hand them on for peer review.`}
         actions={
@@ -349,39 +391,53 @@ function EvaluatorDashboard() {
           </Button>
         }
       />
-      <div className="space-y-4 p-6">
+      <div className="optical-content">
         <AssessorMetrics label="Loading review overview">
           {(counts) => (
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
               <Metric
+                icon={<FileText className="size-5" />}
                 label="Sent for evaluation"
                 value={counts.AWAITING_EVALUATION}
                 tone={counts.AWAITING_EVALUATION > 0 ? "warning" : "default"}
                 to="/psur"
               />
               <Metric
+                icon={<FileText className="size-5" />}
                 label="Evaluated, awaiting peer review"
                 value={counts.AWAITING_PEER_REVIEW}
                 to="/psur"
               />
-              <Metric label="Peer reviewed" value={counts.PEER_REVIEWED} to="/psur" />
-              <Metric label="Returned to MAH at screening" value={counts.RETURNED_TO_MAH} />
+              <Metric
+                icon={<ClipboardCheck className="size-5" />}
+                label="Peer reviewed"
+                value={counts.PEER_REVIEWED}
+                to="/psur"
+              />
+              <Metric
+                icon={<Inbox className="size-5" />}
+                label="Returned to MAH at screening"
+                value={counts.RETURNED_TO_MAH}
+              />
             </div>
           )}
         </AssessorMetrics>
-        <ClusterFlagsCard />
-        <ObservedExpectedCard />
+        <div className="optical-tools">
+          <ClusterFlagsCard />
+          <ObservedExpectedCard />
+        </div>
         <AssessorActivity />
       </div>
-    </>
+    </div>
   );
 }
 
 function PeerReviewerDashboard() {
   const { user } = useAuth();
   return (
-    <>
-      <PageHeader
+    <div className="optical-dashboard">
+      <OpticalHeader
+        role="Peer reviewer"
         title="Peer review queue"
         description={`${user?.name ?? "Peer Reviewer"} — check completed scientific reviews and countersign the final sign-off.`}
         actions={
@@ -392,18 +448,25 @@ function PeerReviewerDashboard() {
           </Button>
         }
       />
-      <div className="space-y-4 p-6">
+      <div className="optical-content">
         <AssessorMetrics label="Loading peer review overview">
           {(counts) => (
             <div className="grid gap-3 sm:grid-cols-3">
               <Metric
+                icon={<FileText className="size-5" />}
                 label="Awaiting peer review"
                 value={counts.AWAITING_PEER_REVIEW}
                 tone={counts.AWAITING_PEER_REVIEW > 0 ? "warning" : "default"}
                 to="/psur"
               />
-              <Metric label="Peer reviewed" value={counts.PEER_REVIEWED} to="/psur" />
               <Metric
+                icon={<ClipboardCheck className="size-5" />}
+                label="Peer reviewed"
+                value={counts.PEER_REVIEWED}
+                to="/psur"
+              />
+              <Metric
+                icon={<FileText className="size-5" />}
                 label="In scientific review"
                 value={counts.AWAITING_EVALUATION + counts.AWAITING_PEER_REVIEW}
                 to="/psur"
@@ -413,7 +476,7 @@ function PeerReviewerDashboard() {
         </AssessorMetrics>
         <AssessorActivity />
       </div>
-    </>
+    </div>
   );
 }
 
