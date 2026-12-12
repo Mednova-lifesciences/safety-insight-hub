@@ -1,11 +1,11 @@
 import { Link } from "@tanstack/react-router";
-
-import { useAuth } from "@/lib/auth";
+import { ArrowRight } from "lucide-react";
+import { useAuth, ROLE_LABELS } from "@/lib/auth";
 import { usePvQuery } from "@/lib/data-source";
 import { linelist } from "@/services/api/linelist";
 import { demoLineListJobs } from "@/services/demo/dataset";
 import { Button } from "@/components/ui/button";
-import { PageHeader, QueryBoundary, Section, StatusPill } from "./primitives";
+import { QueryBoundary, Section, SourceTag, StatusPill } from "./primitives";
 import { ClusterFlagsCard } from "./linelist-cross-file-panels";
 import { ObservedExpectedCard } from "./observed-expected-card";
 
@@ -17,17 +17,30 @@ export function LineListDashboard() {
     () => demoLineListJobs,
   );
   return (
-    <div>
-      <PageHeader
-        title="Line-list dashboard"
-        description="Uploaded files, validation status and E2B(R3) preparation."
-        actions={
-          <Button asChild>
-            <Link to="/line-list">Open line-list processing</Link>
-          </Button>
-        }
-      />
-      <div className="space-y-4 p-6">
+    <div className="optical-dashboard">
+      <header className="optical-hero">
+        <div className="optical-hero-copy">
+          <p className="optical-eyebrow">{user ? ROLE_LABELS[user.role] : "Administrator"}</p>
+          <h1>Line-list workspace</h1>
+          <p className="optical-description">
+            Review uploaded files, resolve findings and prepare cases for E2B(R3).
+          </p>
+          <div className="optical-hero-actions">
+            <Button asChild>
+              <Link to="/line-list">
+                Open line-list processing <ArrowRight className="size-4" aria-hidden="true" />
+              </Link>
+            </Button>
+            {jobs.data && (
+              <p className="optical-pending">
+                <strong>{jobs.data.data.length}</strong> uploaded files{" "}
+                <SourceTag source={jobs.data.source} />
+              </p>
+            )}
+          </div>
+        </div>
+      </header>
+      <div className="optical-content">
         <QueryBoundary query={jobs} loadingLabel="Loading line-list overview">
           {(items) => (
             <>
@@ -60,7 +73,7 @@ export function LineListDashboard() {
                   <Link
                     key={metric.label}
                     to={metric.to}
-                    className="panel block px-4 py-3 hover:border-primary/40"
+                    className="panel block px-4 py-4 hover:border-primary/40"
                   >
                     <p className="label-caps">{metric.label}</p>
                     <p className="mono-num mt-2 text-2xl font-semibold">{metric.value}</p>
@@ -102,7 +115,7 @@ export function LineListDashboard() {
           )}
         </QueryBoundary>
         {user?.role === "EVALUATOR" && (
-          <div className="grid gap-4 xl:grid-cols-2">
+          <div className="optical-tools">
             <ClusterFlagsCard />
             <ObservedExpectedCard />
           </div>

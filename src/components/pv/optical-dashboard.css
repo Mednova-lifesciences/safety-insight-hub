@@ -293,3 +293,40 @@
     }
   }
 }
+
+.dashboard-switch {
+  display: flex;
+  justify-content: flex-end;
+  max-width: 1600px;
+  margin: 0 auto;
+  padding: 20px 32px 0;
+}
+.dashboard-switch button {
+  min-height: 40px;
+  font-weight: 600;
+}
+.dashboard-switch [role="tablist"] {
+  height: auto;
+}
+.assessor-dashboard > [role="tabpanel"] {
+  margin-top: 0;
+}
+.assessor-dashboard .optical-dashboard {
+  padding-top: 20px;
+}
+.optical-workspace nav a,
+.assessor-dashboard .label-caps,
+.assessor-dashboard .optical-description,
+.linelist-workbench label,
+.linelist-workbench th {
+  font-weight: 600;
+}
+.assessor-dashboard h1,
+.assessor-dashboard h2 {
+  font-weight: 700;
+}
+@media (max-width: 767px) {
+  .dashboard-switch {
+    padding-inline: 16px;
+  }
+}

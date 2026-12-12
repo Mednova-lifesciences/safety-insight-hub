@@ -267,7 +267,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   if (!user) return null;
 
   const opticalDashboard =
-    pathname === "/dashboard" &&
+    (pathname === "/dashboard" || pathname === "/line-list") &&
     (user.role === "REVIEW_OFFICER" || user.role === "EVALUATOR" || user.role === "PEER_REVIEWER");
 
   return (
@@ -343,11 +343,9 @@ export function AppShell({ children }: { children: ReactNode }) {
           </Link>
 
           <div className="flex items-center gap-2">
-            {backendConnected ? (
-              <StatusPill tone="success">Backend connected</StatusPill>
-            ) : (
+            {!backendConnected ? (
               <StatusPill tone="warning">Backend not connected</StatusPill>
-            )}
+            ) : null}
             {!backendConnected ? (
               <label className="flex items-center gap-2 text-xs text-muted-foreground">
                 <Switch
