@@ -74,10 +74,11 @@ async function uploadFile(page, file) {
     },
     180000,
   );
+  await page.getByRole("button", { name: "Go to Review Issues", exact: true }).first().click();
   // The new job is opened: its issues section names the file.
   await page
     .getByRole("heading", {
-      name: `Validation issues — ${uploadName(file)}`,
+      name: `Validation issues, ${uploadName(file)}`,
     })
     .waitFor({ timeout: 120000 });
 }
@@ -94,6 +95,7 @@ async function main() {
       await L.shot(page, "ll-uploaded");
 
       await step("column mapping shown", async () => {
+        await page.getByRole("tab", { name: "Column Mapping" }).click();
         await page
           .getByText(/Column in file/)
           .first()
@@ -101,10 +103,11 @@ async function main() {
       });
 
       await step("validate", async () => {
+        await page.getByRole("tab", { name: "Review Issues", exact: true }).click();
         await L.expectNewToast(
           page,
           /Validated/,
-          () => page.getByRole("button", { name: /Re-run validation/ }).click(),
+          () => page.getByRole("button", { name: /^(Re-run|Run) validation$/ }).click(),
           300000,
         );
         await L.waitNoLoading(page);
@@ -122,7 +125,7 @@ async function main() {
 
       const fixBtn = page.getByRole("button", { name: /Fix Issues \(\d+\)/ });
       await fixBtn.waitFor({ timeout: 20000 }).catch(() => {});
-      if (await fixBtn.count()) {
+      if (await fixBtn.count() && await fixBtn.first().isEnabled()) {
         const fixable = async () => {
           const label = (await fixBtn.count()) ? await fixBtn.first().innerText() : "";
           return Number(label.match(/\((\d+)\)/)?.[1] ?? 0);
@@ -144,6 +147,7 @@ async function main() {
           if (after >= before) throw new Error(`Fix corrected nothing (${before} → ${after})`);
         });
         await L.shot(page, "ll-fixed");
+        await page.getByRole("tab", { name: "Changes & duplicates" }).click();
         const undo = page.getByRole("button", { name: /^Undo$/ }).first();
         await undo.waitFor({ timeout: 30000 }).catch(() => {});
         if (await undo.count()) {
@@ -161,6 +165,7 @@ async function main() {
         } else console.log("  (no change to undo)");
       } else console.log("  (no Fix button: nothing fixable)");
 
+      await page.getByRole("tab", { name: "Review Issues", exact: true }).click();
       // Every decision goes through the case's own row, found by its ID:
       // positions shift as cases move between the kept and decided groups.
       // A dialog or menu still closing blocks clicks, so wait for none first.
@@ -242,6 +247,7 @@ async function main() {
         await pill("TST-A-007", "Held");
       });
 
+      await page.getByRole("tab", { name: "Downloads", exact: true }).click();
       await step("download fixed CSV", () =>
         L.download(
           page,
@@ -266,7 +272,7 @@ async function main() {
           L.expectNewToast(
             page,
             /Validated/,
-            () => page.getByRole("button", { name: /Re-run validation/ }).click(),
+            () => page.getByRole("button", { name: /^(Re-run|Run) validation$/ }).click(),
             300000,
           ),
         );
@@ -277,7 +283,7 @@ async function main() {
           L.expectNewToast(
             page,
             /Validated/,
-            () => page.getByRole("button", { name: /Re-run validation/ }).click(),
+            () => page.getByRole("button", { name: /^(Re-run|Run) validation$/ }).click(),
             300000,
           ),
         );

@@ -37,7 +37,7 @@ export function LineListChangesPanel({
       if (action === "undo") await linelistApi.undoChange(job.id, id);
       else await linelistApi.reapplyChange(job.id, id);
       toast.success(
-        action === "undo" ? "Change undone — the cell is yours now." : "Change re-applied.",
+        action === "undo" ? "Change undone, the cell is yours now." : "Change re-applied.",
       );
       onChanged();
     } catch (err) {
@@ -73,7 +73,7 @@ export function LineListChangesPanel({
                     className={`border-b border-border last:border-0 ${superseded ? "opacity-50" : ""}`}
                   >
                     <td className="mono-num px-3 py-2">{where.fileRow ?? `#${entry.row}`}</td>
-                    <td className="mono-num whitespace-nowrap px-3 py-2">{where.caseId ?? "—"}</td>
+                    <td className="mono-num whitespace-nowrap px-3 py-2">{where.caseId ?? "Not available"}</td>
                     <td className="mono-num px-3 py-2">{entry.column}</td>
                     <td className="px-3 py-2">
                       <span className="text-muted-foreground line-through">
@@ -86,7 +86,7 @@ export function LineListChangesPanel({
                       {entry.reason}
                       {group ? (
                         <div className="mt-1 text-muted-foreground">
-                          Part of a move ({group.size} cells) — undone and re-applied together.
+                          Part of a move ({group.size} cells), undone and re-applied together.
                         </div>
                       ) : null}
                     </td>
@@ -155,7 +155,7 @@ export function LineListChangesPanel({
                     >
                       <td className="mono-num px-3 py-2">{where.fileRow ?? `#${c.row}`}</td>
                       <td className="mono-num whitespace-nowrap px-3 py-2">
-                        {where.caseId ?? "—"}
+                        {where.caseId ?? "Not available"}
                       </td>
                       <td className="mono-num px-3 py-2">{c.column}</td>
                       <td className="px-3 py-2">{c.new_value || "(blank)"}</td>

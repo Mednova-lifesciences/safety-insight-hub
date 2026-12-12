@@ -73,7 +73,7 @@ export function LineListDecisionControl({
           reason,
           ...(note.trim() ? { note: note.trim() } : {}),
         }),
-      "Case dropped — it will not be in the XML.",
+      "Case dropped, it will not be in the XML.",
     );
     if (ok) {
       setDropOpen(false);
@@ -121,7 +121,7 @@ export function LineListDecisionControl({
               onSelect={() =>
                 void run(
                   () => linelistApi.decideCase(job.id, { row, decision: "STEP_DOWN" }),
-                  "Case held for later — out of the XML and the fixed file until you keep it.",
+                  "Case held for later, out of the XML and the fixed file until you keep it.",
                 )
               }
             >

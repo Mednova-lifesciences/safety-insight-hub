@@ -41,8 +41,8 @@ export function RepeatUploadNotice({
         </p>
         <p className="text-muted-foreground">
           {context === "e2b"
-            ? "Its cases are already in that upload, so it is not exported — exporting both would send the same cases to VigiFlow twice. Export the earlier upload."
-            : "Its cases are counted once — signals, batch flags and observed vs expected use the earlier upload, and the duplicates check does not pair the two. Work on the earlier upload; this copy can be left as it is."}
+            ? "Its cases are already in that upload, so it is not exported, exporting both would send the same cases to VigiFlow twice. Export the earlier upload."
+            : "Its cases are counted once, signals, batch flags and observed vs expected use the earlier upload, and the duplicates check does not pair the two. Work on the earlier upload; this copy can be left as it is."}
         </p>
       </div>
     </div>

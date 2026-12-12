@@ -187,7 +187,7 @@ export function CodeListPanel({
             <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning" />
             <span>
               No code list was found in this file. If its columns hold codes (1, 2, 3…), add the
-              code list so they can be read — they are never guessed.
+              code list so they can be read, they are never guessed.
             </span>
           </div>
         )}
@@ -310,7 +310,7 @@ export function CodeListPanel({
                         <td>
                           {e.readBy === "ai" ? (
                             <StatusPill tone="assist" icon={<Sparkles className="size-3" />}>
-                              AI — check it
+                              AI, check it
                             </StatusPill>
                           ) : (
                             "rule"
@@ -341,7 +341,7 @@ export function CodeListPanel({
                 ))}
                 {preview.unplaced.length > 0 ? (
                   <p className="text-xs text-muted-foreground">
-                    Not used — could not tell which column these belong to:{" "}
+                    Not used, could not tell which column these belong to:{" "}
                     {preview.unplaced.join(" · ")}. Put the column name above them and read again.
                   </p>
                 ) : null}

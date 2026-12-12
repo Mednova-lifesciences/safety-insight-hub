@@ -48,12 +48,12 @@ import type { PsurWorkflowStage } from "@/types/pv";
 export const Route = createFileRoute("/_app/dashboard")({
   head: () => ({
     meta: [
-      { title: "Dashboard — MedNova PV Assist" },
+      { title: "Dashboard, MedNova PV Assist" },
       {
         name: "description",
         content: "Assigned cases, attention items, follow-ups and recent audited activity.",
       },
-      { property: "og:title", content: "Dashboard — MedNova PV Assist" },
+      { property: "og:title", content: "Dashboard, MedNova PV Assist" },
       { property: "og:description", content: "Daily pharmacovigilance operations overview." },
     ],
   }),
@@ -146,8 +146,8 @@ function DashboardPage() {
 function AssessorDashboard({ children }: { children: ReactNode }) {
   const [view, setView] = useState("linelist");
   return (
-    <Tabs value={view} onValueChange={setView} className="space-y-0">
-      <div className="flex justify-end px-6 pt-4">
+    <Tabs value={view} onValueChange={setView} className="assessor-dashboard">
+      <div className="dashboard-switch">
         <TabsList aria-label="Dashboard view">
           <TabsTrigger value="linelist">Line list</TabsTrigger>
           <TabsTrigger value="psur">PSUR</TabsTrigger>
@@ -177,7 +177,7 @@ function CoordinatorDashboard() {
     <>
       <PageHeader
         title="Coordinator queue"
-        description={`${user?.name ?? "Coordinator"} — process, code and validate the organisation's incoming cases.`}
+        description={`${user?.name ?? "Coordinator"}, process, code and validate the organisation's incoming cases.`}
       />
       <div className="space-y-4 p-6">
         <QueryBoundary query={casesQuery} loadingLabel="Loading coordinator queue">
@@ -236,7 +236,7 @@ function AdminDashboard() {
     <>
       <PageHeader
         title="Administration dashboard"
-        description={`${user?.name ?? "Administrator"} — system-wide access, audit and operational controls.`}
+        description={`${user?.name ?? "Administrator"}, system-wide access, audit and operational controls.`}
       />
       <div className="space-y-4 p-6">
         <Section
@@ -430,7 +430,7 @@ function EvaluatorDashboard() {
       <OpticalHeader
         role="Evaluator"
         title="Scientific review queue"
-        description={`${user?.name ?? "Evaluator"} — assess periodic reports against the NAFDAC template and hand them on for peer review.`}
+        description={`${user?.name ?? "Evaluator"}, assess periodic reports against the NAFDAC template and hand them on for peer review.`}
         stage="AWAITING_EVALUATION"
         pending="Sent for evaluation"
         to="/psur"
@@ -473,7 +473,7 @@ function PeerReviewerDashboard() {
       <OpticalHeader
         role="Peer reviewer"
         title="Peer review queue"
-        description={`${user?.name ?? "Peer Reviewer"} — check completed scientific reviews and countersign the final sign-off.`}
+        description={`${user?.name ?? "Peer Reviewer"}, check completed scientific reviews and countersign the final sign-off.`}
         stage="AWAITING_PEER_REVIEW"
         pending="Awaiting peer review"
         to="/psur"
@@ -525,7 +525,7 @@ function FieldAssociateDashboard() {
     <>
       <PageHeader
         title={`Good day, ${user?.name ?? "colleague"}`}
-        description={`${ROLE_LABELS[user!.role]} workspace — cases assigned to you, items needing attention, and recent audited activity.`}
+        description={`${ROLE_LABELS[user!.role]} workspace, cases assigned to you, items needing attention, and recent audited activity.`}
         actions={
           <>
             <Button asChild variant="outline" size="sm">

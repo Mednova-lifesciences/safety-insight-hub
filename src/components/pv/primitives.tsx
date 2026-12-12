@@ -2,7 +2,6 @@ import { cn } from "@/lib/utils";
 import { useState, type ReactNode } from "react";
 import {
   AlertTriangle,
-  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   CircleDashed,
@@ -296,11 +295,7 @@ export function BackendUnavailable({ error }: { error: Error }) {
 }
 
 export function SourceTag({ source }: { source: "live" | "demo" }) {
-  return source === "live" ? (
-    <StatusPill tone="success" icon={<CheckCircle2 className="size-3" />}>
-      Backend result
-    </StatusPill>
-  ) : (
+  return source === "live" ? null : (
     <StatusPill tone="info" icon={<Info className="size-3" />}>
       Demo data
     </StatusPill>
