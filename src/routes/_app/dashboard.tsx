@@ -1,5 +1,7 @@
 import { Link, createFileRoute } from "@tanstack/react-router";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
+import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import { LineListDashboard } from "@/components/pv/linelist-dashboard";
 import {
   AlertTriangle,
   ArrowRight,
@@ -35,10 +37,8 @@ import {
   WorkflowBadge,
 } from "@/components/pv/primitives";
 import { AuditTimeline } from "@/components/pv/audit-timeline";
-import { ClusterFlagsCard } from "@/components/pv/linelist-cross-file-panels";
 import { PsurForecastCard } from "@/components/pv/psur-forecast-card";
 import { RegulatoryDeadlinesCard } from "@/components/pv/regulatory-deadlines-card";
-import { ObservedExpectedCard } from "@/components/pv/observed-expected-card";
 import { Button } from "@/components/ui/button";
 import { ROLE_LABELS, useAuth } from "@/lib/auth";
 import { countByStage } from "@/services/psur/workflow";
@@ -121,14 +121,44 @@ function DashboardPage() {
     case "PV_MANAGER":
       return <AdminDashboard />;
     case "REVIEW_OFFICER":
-      return <ReviewOfficerDashboard />;
+      return (
+        <AssessorDashboard>
+          <ReviewOfficerDashboard />
+        </AssessorDashboard>
+      );
     case "EVALUATOR":
-      return <EvaluatorDashboard />;
+      return (
+        <AssessorDashboard>
+          <EvaluatorDashboard />
+        </AssessorDashboard>
+      );
     case "PEER_REVIEWER":
-      return <PeerReviewerDashboard />;
+      return (
+        <AssessorDashboard>
+          <PeerReviewerDashboard />
+        </AssessorDashboard>
+      );
     default:
       return <FieldAssociateDashboard />;
   }
+}
+
+function AssessorDashboard({ children }: { children: ReactNode }) {
+  const [view, setView] = useState("linelist");
+  return (
+    <Tabs value={view} onValueChange={setView} className="space-y-0">
+      <div className="flex justify-end px-6 pt-4">
+        <TabsList aria-label="Dashboard view">
+          <TabsTrigger value="linelist">Line list</TabsTrigger>
+          <TabsTrigger value="psur">PSUR</TabsTrigger>
+        </TabsList>
+      </div>
+      <TabsContent value="linelist">
+        <LineListDashboard />
+      </TabsContent>
+      <TabsContent value="psur">{children}</TabsContent>
+    </Tabs>
+  );
 }
 
 function CoordinatorDashboard() {
@@ -291,12 +321,15 @@ function AssessorMetrics({
 /** Shared by all three: the same recent-activity panel, same query. */
 function AssessorActivity() {
   const auditQuery = usePvQuery(
-    ["audit", "recent"],
-    () => auditApi.list({ limit: 8 }),
-    () => demoAudit,
+    ["audit", "psur", "recent"],
+    async () =>
+      (await auditApi.list({ limit: 200 }))
+        .filter((event) => /psur|pbrer/i.test(event.entity))
+        .slice(0, 8),
+    () => demoAudit.filter((event) => /psur|pbrer/i.test(event.entity)).slice(0, 8),
   );
   return (
-    <Section title="Recent activity">
+    <Section title="Recent PSUR activity">
       <QueryBoundary query={auditQuery}>
         {(events) => <AuditTimeline events={events} dense />}
       </QueryBoundary>
@@ -427,10 +460,6 @@ function EvaluatorDashboard() {
             </div>
           )}
         </AssessorMetrics>
-        <div className="optical-tools">
-          <ClusterFlagsCard />
-          <ObservedExpectedCard />
-        </div>
         <AssessorActivity />
       </div>
     </div>

@@ -575,7 +575,9 @@ export const ai = {
     mapColumns: (body: { headers: string[]; rows: Record<string, string>[] }) =>
       apiRequest<AiMapColumnsResponse>("/api/ai/linelist/map-columns", {
         method: "POST",
-        body,
+        // Matches MAX_MAPPING_SAMPLE_ROWS on the server. Full rows still
+        // pass through extraction, validation and export, never this hint request.
+        body: { ...body, rows: body.rows.slice(0, 10) },
       }),
     mapOutcomes: (body: { terms: string[] }) =>
       apiRequest<AiMapOutcomesResponse>("/api/ai/linelist/map-outcomes", {

@@ -8,7 +8,33 @@
  *   PW_DIR=… CHROME_PATH=… OUT_DIR=… node e2e/flow-linelist.cjs
  */
 const path = require("node:path");
+const fs = require("node:fs");
+const XLSX = require("xlsx");
 const L = require("./lib.cjs");
+const RUN = process.env.TEST_RUN_ID || Date.now().toString(36);
+const uploadName = (file) => `${RUN}-${path.basename(file)}`;
+function uniqueFixture(file) {
+  const suffix = (value) => String(value).replace(/\b(TST-A-\d+|ODS-26-\d+)\b/g, `$1-${RUN}`);
+  if (file.endsWith(".csv"))
+    return {
+      name: uploadName(file),
+      mimeType: "text/csv",
+      buffer: Buffer.from(suffix(fs.readFileSync(file, "utf8"))),
+    };
+  const workbook = XLSX.readFile(file);
+  for (const sheet of Object.values(workbook.Sheets))
+    for (const [address, cell] of Object.entries(sheet)) {
+      if (!address.startsWith("!") && cell.t === "s") {
+        cell.v = suffix(cell.v);
+        delete cell.w;
+      }
+    }
+  return {
+    name: uploadName(file),
+    mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    buffer: XLSX.write(workbook, { type: "buffer", bookType: "xlsx" }),
+  };
+}
 
 const SEED = path.join(__dirname, "..", "scripts", "seed", "out");
 const FILE_A = path.join(SEED, "TEST-facility-return-A.xlsx");
@@ -31,12 +57,12 @@ async function step(name, fn) {
 
 async function uploadFile(page, file) {
   await page.getByRole("combobox").first().click();
-  await page.getByRole("option", { name: /Generic line list/ }).click();
+  await page.getByRole("option", { name: /Automatic detection/ }).click();
   await L.expectNewToast(
     page,
     /File uploaded/,
     async () => {
-      await page.locator('input[type="file"]').setInputFiles(file);
+      await page.locator('input[type="file"]').first().setInputFiles(uniqueFixture(file));
       const duplicate = page.getByRole("button", { name: "Upload it anyway", exact: true });
       if (
         await duplicate.waitFor({ timeout: 10000 }).then(
@@ -51,14 +77,14 @@ async function uploadFile(page, file) {
   // The new job is opened: its issues section names the file.
   await page
     .getByRole("heading", {
-      name: new RegExp(`Validation issues — ${path.basename(file).replace(/[.]/g, "\\.")}`),
+      name: `Validation issues — ${uploadName(file)}`,
     })
     .waitFor({ timeout: 120000 });
 }
 
 async function main() {
   const browser = await L.launch();
-  const page = await L.session(browser, "officer");
+  const page = await L.session(browser, process.env.LINE_LIST_ROLE || "evaluator");
   try {
     if (process.env.SKIP_LL !== "1") {
       await step("open /line-list", () =>
@@ -286,7 +312,7 @@ async function main() {
             }
           return false;
         },
-        ["TEST-state-return-B.csv", "TEST-facility-return-A.xlsx"],
+        [uploadName(FILE_B), uploadName(FILE_A)],
       );
       if (!tagged) throw new Error("no seed file is ready for VigiFlow preflight");
       await page.locator('button[data-e2e-preflight="1"]').click();

@@ -5,7 +5,6 @@ import { ArrowRight, Download, FileText, Sparkles, Upload, Wrench } from "lucide
 import { toast } from "sonner";
 import {
   linelist as linelistApi,
-  DEFAULT_SOURCE_PROFILE_ID,
   describeRow,
   fixActionableCount,
   isStaleForTermChoices,
@@ -161,13 +160,9 @@ function LineListPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeJob?.id]);
 
-  // Which SourceProfile decodes the next upload. This is a property of the
-  // FORM the file came from — above all, whether its reaction column holds
-  // local codes needing a codebook, or the reaction written out as words —
-  // and only the person uploading knows. Deliberately not sniffed from the
-  // data: "19" and "R19" are both plausible codes, and guessing wrong sends
-  // a raw code to a regulator as if it were the reaction itself.
-  const [sourceProfileId, setSourceProfileId] = useState(DEFAULT_SOURCE_PROFILE_ID);
+  // Detection selects a format; code meanings always require a codebook.
+  // Explicit source choices remain available for ambiguous forms.
+  const [sourceProfileId, setSourceProfileId] = useState("auto");
   const [uploading, setUploading] = useState(false);
   const sameFile = useSameFileGuard(
     findSameLineListFile,
@@ -195,13 +190,19 @@ function LineListPage() {
       // refreshed first, so the new job is there the moment it is selected.
       await jobs.refetch();
       setSelected(created.id);
-      toast.success("File uploaded.");
+      if (created.stage === "FAILED") {
+        toast.error("This file could not be read. Review the file-level error below.");
+      } else {
+        toast.success("File uploaded.");
+      }
       setJobsPage(1);
     } catch (err) {
       toast.error(
         isNotConfigured(err)
           ? "Backend not connected — the file was not uploaded or processed."
-          : "Upload failed.",
+          : err instanceof Error
+            ? err.message
+            : "Upload failed.",
       );
     } finally {
       setUploading(false);
@@ -280,6 +281,7 @@ function LineListPage() {
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
+                <SelectItem value="auto">Automatic detection (recommended)</SelectItem>
                 {listSourceProfiles().map((p) => (
                   <SelectItem key={p.id} value={p.id}>
                     {p.name}
@@ -288,9 +290,9 @@ function LineListPage() {
               </SelectContent>
             </Select>
             <p className="mt-1 text-xs text-muted-foreground">
-              Determines how this file's reaction column is read — as local codes needing that
-              form's codebook, or as reactions already written out in words. Choosing wrongly blocks
-              E2B(R3) export rather than producing a wrong answer.
+              Automatic detection checks reactions and embedded codebooks. Unresolved codes need
+              their code list; reactions written in words do not. Choose a source form manually when
+              you know its format.
             </p>
           </div>
           <label className="flex cursor-pointer flex-col items-center gap-2 rounded-md border border-dashed border-border px-6 py-8 text-center hover:bg-muted/50">

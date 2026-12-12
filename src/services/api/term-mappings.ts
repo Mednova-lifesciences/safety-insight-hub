@@ -70,19 +70,23 @@ export const termMappings = {
     pageSize: number,
   ): Promise<{ items: OrgTermMapping[]; total: number; pending: number }> => {
     const from = (page - 1) * pageSize;
-    const { data, error, count } = await supabase
-      .from("pv_term_mappings")
-      .select(COLUMNS, { count: "exact" })
-      .eq("kind", kind)
-      .order("created_at", { ascending: false })
-      .order("term", { ascending: true })
-      .range(from, from + pageSize - 1);
+    const [pageResult, pendingResult] = await Promise.all([
+      supabase
+        .from("pv_term_mappings")
+        .select(COLUMNS, { count: "exact" })
+        .eq("kind", kind)
+        .order("created_at", { ascending: false })
+        .order("term", { ascending: true })
+        .range(from, from + pageSize - 1),
+      supabase
+        .from("pv_term_mappings")
+        .select("id", { count: "exact", head: true })
+        .eq("kind", kind)
+        .is("mapped_value", null),
+    ]);
+    const { data, error, count } = pageResult;
+    const { count: pending, error: pendingError } = pendingResult;
     if (error) throw new Error(error.message);
-    const { count: pending, error: pendingError } = await supabase
-      .from("pv_term_mappings")
-      .select("id", { count: "exact", head: true })
-      .eq("kind", kind)
-      .is("mapped_value", null);
     if (pendingError) throw new Error(pendingError.message);
     return {
       items: ((data ?? []) as TermMappingRow[]).map(fromRow),

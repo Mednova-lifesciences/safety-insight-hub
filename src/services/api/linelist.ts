@@ -71,6 +71,7 @@ import {
   resolvePatientRecordNumberSource,
 } from "@/services/e2b-r3/source-profiles/patient-record-number";
 import { getSourceProfile } from "@/services/e2b-r3/source-profiles/registry";
+import { detectReactionSource } from "@/services/e2b-r3/source-profiles/detect-reaction-source";
 import { decodeCodedFields } from "@/services/e2b-r3/source-profiles/code-list-text";
 import {
   decodeReactionField,
@@ -3294,6 +3295,18 @@ export const linelist = {
       const decision = mergeColumnMapping(keywordMapping, proposals, aiMappingUsed, dataHeaders);
       const mapping = decision.mapping;
       const parsedRows = toParsedRows(headers, rows, mapping);
+      const detectedProfile =
+        sourceProfileId === "auto"
+          ? detectReactionSource(
+              parsedRows,
+              Object.keys(
+                discoverAndApplyCodebook(getSourceProfile("generic-coded"), discardedRows, {
+                  file: file.name,
+                  sheet: sheetName,
+                }).runtimeProfile.reactionCodebook.entries,
+              ),
+            )
+          : sourceProfileId || DEFAULT_SOURCE_PROFILE_ID;
       // Cases dropped in the file stay dropped. In place before the job is
       // first stored, so every count (and the first storeIssues) sees them.
       const restoredDecisions = decisionsFromFixedFile(
@@ -3309,7 +3322,7 @@ export const linelist = {
         uploadedBy: actor.name,
         rows: parsedRows.length,
         stage: "UPLOADED",
-        sourceProfileId: sourceProfileId || DEFAULT_SOURCE_PROFILE_ID,
+        sourceProfileId: detectedProfile,
         validCases: 0,
         invalidCases: 0,
         warnings: 0,
