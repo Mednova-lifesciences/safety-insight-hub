@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { Link } from "@tanstack/react-router";
 import { ArrowRight } from "lucide-react";
 import { useAuth, ROLE_LABELS } from "@/lib/auth";
@@ -9,13 +10,16 @@ import { QueryBoundary, Section, SourceTag, StatusPill } from "./primitives";
 import { ClusterFlagsCard } from "./linelist-cross-file-panels";
 import { ObservedExpectedCard } from "./observed-expected-card";
 
-export function LineListDashboard() {
+export function LineListDashboard({ onReady }: { onReady?: () => void }) {
   const { user } = useAuth();
   const jobs = usePvQuery(
     ["linelist", "jobs"],
     () => linelist.jobs(),
     () => demoLineListJobs,
   );
+  useEffect(() => {
+    if (jobs.data) onReady?.();
+  }, [jobs.data, onReady]);
   return (
     <div className="optical-dashboard">
       <header className="optical-hero">
