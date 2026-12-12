@@ -1,4 +1,5 @@
 import "./lib/error-capture";
+import { proxySignIn } from "./server/auth-proxy";
 
 import { consumeLastCapturedError } from "./lib/error-capture";
 import { renderErrorPage } from "./lib/error-page";
@@ -73,6 +74,9 @@ function documentPolicy(response: Response): Response {
 
 export default {
   async fetch(request: Request, env: unknown, ctx: unknown) {
+    if (new URL(request.url).pathname === "/api/auth/signin") {
+      return proxySignIn(request, import.meta.env["VITE_PV_API_BASE_URL"]);
+    }
     try {
       const handler = await getServerEntry();
       const response = await handler.fetch(request, env, ctx);

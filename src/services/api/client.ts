@@ -145,6 +145,8 @@ export const isNotConfigured = (e: unknown): e is ApiNotConfiguredError =>
   (e instanceof Error && SUPABASE_NOT_CONFIGURED.test(e.message));
 
 interface RequestOptions {
+  /** Use the website server for endpoints with a dedicated proxy. */
+  sameOrigin?: boolean;
   method?: "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
   body?: unknown;
   signal?: AbortSignal;
@@ -154,11 +156,12 @@ interface RequestOptions {
 
 export async function apiRequest<T>(
   endpoint: string,
-  { method = "GET", body, signal, query, token }: RequestOptions = {},
+  { method = "GET", body, signal, query, token, sameOrigin = false }: RequestOptions = {},
 ): Promise<T> {
   if (!isApiConfigured()) throw new ApiNotConfiguredError(endpoint);
 
-  const url = new URL(`${API_BASE_URL}${endpoint}`);
+  const base = sameOrigin && typeof window !== "undefined" ? window.location.origin : API_BASE_URL;
+  const url = new URL(`${base}${endpoint}`);
   if (query) {
     for (const [k, v] of Object.entries(query)) {
       if (v !== undefined && v !== "") url.searchParams.set(k, String(v));
