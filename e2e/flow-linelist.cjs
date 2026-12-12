@@ -78,7 +78,7 @@ async function uploadFile(page, file) {
   // The new job is opened: its issues section names the file.
   await page
     .getByRole("heading", {
-      name: `Validation issues — ${uploadName(file)}`,
+      name: `Validation issues, ${uploadName(file)}`,
     })
     .waitFor({ timeout: 120000 });
 }
