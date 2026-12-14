@@ -9,6 +9,7 @@
     "test:database": "node check-coding-db.mjs",
     "test:staff": "node flow-staff.cjs",
     "test:pharma": "node flow-pharma-presentation.cjs",
+    "test:pharma-uploads": "node flow-pharma-uploads.cjs",
     "test:qc-database": "node check-quality-control-db.mjs",
     "test:pharma-access": "node check-pharma-access.mjs",
     "test:admin": "node admin-navigation.cjs",

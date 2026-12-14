@@ -152,8 +152,8 @@ try {
       outcome: "RECOVERING",
       workflowStep: step,
       assignedTo: "Demo PV Coordinator",
-      receivedDate: day(-i),
-      dueDate: day(serious ? 7 : 30),
+      receivedDate: day(-7 - i),
+      dueDate: day((serious ? 15 : 90) - 7 - i),
       priority: serious ? "HIGH" : "MEDIUM",
       flags: [],
       source: i % 2 ? "MANUAL" : "WHATSAPP",
@@ -183,7 +183,7 @@ try {
         },
       ],
       reactions: [
-        { reportedTerm: reaction, onsetDate: day(-i), outcome: "RECOVERING", codedTerm: null },
+        { reportedTerm: reaction, onsetDate: day(-7 - i), outcome: "RECOVERING", codedTerm: null },
       ],
       narrative: `SYNTHETIC TRAINING CASE — not an actual patient or a finding about any company. A fictional adult receiving ${products[p][0]} reported ${reaction.toLowerCase()}. ${serious ? "The fictional patient was admitted to hospital for observation." : "No hospital admission was reported."} Further clinical details are pending.`,
       reportedSeriousnessCriteria: serious ? ["Hospitalisation"] : [],
@@ -196,6 +196,12 @@ try {
       ),
     };
     await insert("pv_cases", id, data);
+    // Keep the fictional reporting window useful for a rehearsal while
+    // preserving coding, workflow and review decisions already made.
+    await db.query(
+      "update pv_cases set data=jsonb_set(data || jsonb_build_object('receivedDate',$3::text,'dueDate',$4::text),'{reactions,0,onsetDate}',to_jsonb($3::text)) where id=$1 and organization_id=$2",
+      [id, org.id, data.receivedDate, data.dueDate],
+    );
   }
   await insert("pv_follow_ups", "pharma-demo-followup", {
     id: "pharma-demo-followup",

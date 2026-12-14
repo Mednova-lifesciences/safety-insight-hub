@@ -19,6 +19,7 @@ async function step(name, fn) {
 async function open(page, path) {
   await L.openPage(page, path);
   await page.locator("main h1").first().waitFor();
+  await page.locator("main .animate-spin").first().waitFor({ state: "hidden", timeout: 90000 });
   const body = await page.locator("body").innerText();
   assert.doesNotMatch(
     body,
@@ -132,9 +133,40 @@ async function login(browser, role) {
       );
       await L.shot(coordinator, "literature-analysis");
     });
+    await step("MedDRA dictionary coding records an accepted reaction term", async () => {
+      await open(coordinator, "/cases/PHARMA-DEMO-003");
+      await coordinator.getByRole("tab", { name: "Coding", exact: true }).click();
+      const generate = coordinator.getByRole("button", {
+        name: "Generate coding candidates",
+        exact: true,
+      });
+      await generate
+        .or(coordinator.getByRole("button", { name: /Choose another term for Nausea/i }))
+        .first()
+        .waitFor();
+      if (await generate.isVisible())
+        await L.expectNewToast(coordinator, /candidate/i, () => generate.click());
+      await coordinator
+        .getByRole("button", { name: /Choose another term for Nausea/i })
+        .first()
+        .click();
+      await coordinator.getByRole("button", { name: "Search", exact: true }).click();
+      const choice = coordinator
+        .getByRole("button", { name: "Use this term instead", exact: true })
+        .first();
+      await choice.waitFor();
+      await L.expectNewToast(coordinator, /accepted|coded|chosen/i, () => choice.click());
+      await coordinator.reload({ waitUntil: "domcontentloaded" });
+      await coordinator.getByRole("tab", { name: "Coding", exact: true }).click();
+      await coordinator
+        .getByText(/Accepted|accepted/)
+        .first()
+        .waitFor();
+      await L.shot(coordinator, "pharma-meddra-coding");
+    });
     await step("inbound conversation converts into an auditable case", async () => {
       await open(coordinator, "/intake/pharma-demo-intake");
-      await coordinator.getByRole("button", { name: /Convert to ICSR/ }).click();
+      await coordinator.getByRole("button", { name: "Create ICSR", exact: true }).click();
       await coordinator.waitForURL(/\/cases\//, { timeout: 90000 });
       await coordinator.getByText("Synthetic Reporter", { exact: false }).first().waitFor();
     });
@@ -214,8 +246,10 @@ async function login(browser, role) {
     await step("product PSUR draft refresh and Word export", async () => {
       await open(manager, "/psur-calendar");
       const start = manager.getByRole("button", { name: "Start PSUR draft", exact: true }).first();
-      if (await start.count()) await start.click();
-      else await manager.getByRole("link", { name: "Open draft", exact: true }).first().click();
+      const existing = manager.getByRole("link", { name: "Open draft", exact: true }).first();
+      await start.or(existing).first().waitFor({ timeout: 90000 });
+      if (await start.isVisible()) await start.click();
+      else await existing.click();
       await manager.waitForURL(/\/psur-drafts\//);
       await manager.getByRole("button", { name: "Refresh data from records" }).click();
       await L.waitNoLoading(manager);

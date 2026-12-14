@@ -13,14 +13,12 @@ const request = (path = "/api/coding/meddra/search?q=Rash", options: RequestInit
 afterEach(() => vi.unstubAllGlobals());
 describe("staff API relay", () => {
   it("preserves the fixed upstream, query, caller token and response status", async () => {
-    const fetcher = vi
-      .fn()
-      .mockResolvedValue(
-        new Response('[{"term":"Rash"}]', {
-          status: 200,
-          headers: { "Content-Type": "application/json", "Set-Cookie": "must-not-forward" },
-        }),
-      );
+    const fetcher = vi.fn().mockResolvedValue(
+      new Response('[{"term":"Rash"}]', {
+        status: 200,
+        headers: { "Content-Type": "application/json", "Set-Cookie": "must-not-forward" },
+      }),
+    );
     vi.stubGlobal("fetch", fetcher);
     const response = await proxyStaffApi(request(), "https://api.example");
     const [url, options] = fetcher.mock.calls[0]!;

@@ -552,7 +552,7 @@ function IcsrIntakeFormFields({
     <>
       <PageHeader
         title="ICSR Intake"
-        description="Capture the information required to establish a valid individual case safety report. Nothing is saved until the backend confirms creation."
+        description="Capture the information required for an individual case safety report. Review the details, then submit to save the case."
       />
 
       <div className="space-y-4 p-6">
