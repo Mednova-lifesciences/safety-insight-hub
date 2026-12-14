@@ -160,7 +160,14 @@ export async function apiRequest<T>(
 ): Promise<T> {
   if (!isApiConfigured()) throw new ApiNotConfiguredError(endpoint);
 
-  const base = sameOrigin && typeof window !== "undefined" ? window.location.origin : API_BASE_URL;
+  // JSON staff operations use the website's fixed-upstream relay, including
+  // protected previews. Keep document uploads on the established direct path
+  // so the website host's request-size limit does not reduce upload capacity.
+  const relay =
+    sameOrigin ||
+    (!(body instanceof FormData) &&
+      (/^\/api\/(?:coding|ai|intake)(?:\/|$)/.test(endpoint) || endpoint === "/api/auth/me"));
+  const base = relay && typeof window !== "undefined" ? window.location.origin : API_BASE_URL;
   const url = new URL(`${base}${endpoint}`);
   if (query) {
     for (const [k, v] of Object.entries(query)) {

@@ -61,7 +61,7 @@ function SuggestionRow({
     } catch (err) {
       toast.error(
         isNotConfigured(err)
-          ? "Backend not connected — no coding decision was saved."
+          ? "Service temporarily unavailable — no coding decision was saved."
           : err instanceof Error
             ? err.message
             : "The coding decision could not be saved.",
@@ -206,7 +206,7 @@ export function CodingWorkspace({ caseDetail }: { caseDetail: CaseDetail }) {
     } catch (err) {
       toast.error(
         isNotConfigured(err)
-          ? "Backend not connected — nothing was saved."
+          ? "Service temporarily unavailable — nothing was saved."
           : "Could not save that term.",
       );
     } finally {
@@ -288,7 +288,7 @@ export function CodingWorkspace({ caseDetail }: { caseDetail: CaseDetail }) {
                         } catch (err) {
                           toast.error(
                             isNotConfigured(err)
-                              ? "Backend not connected — no candidates were generated."
+                              ? "Service temporarily unavailable — no candidates were generated."
                               : "Could not generate coding candidates.",
                           );
                         } finally {
@@ -305,9 +305,7 @@ export function CodingWorkspace({ caseDetail }: { caseDetail: CaseDetail }) {
             return (
               <div className="space-y-5">
                 <div>
-                  <p className="label-caps mb-1">
-                    Drug / product coding (WHODrug not configured)
-                  </p>
+                  <p className="label-caps mb-1">Drug / product coding (WHODrug not configured)</p>
                   <ul className="divide-y divide-border rounded-md border border-border">
                     {drugs.length ? (
                       drugs.map((s) => (
@@ -320,7 +318,8 @@ export function CodingWorkspace({ caseDetail }: { caseDetail: CaseDetail }) {
                       ))
                     ) : (
                       <li className="px-3 py-4 text-sm text-muted-foreground">
-                        No verified product dictionary candidates. AI names, if available, still require dictionary verification.
+                        No verified product dictionary candidates. AI names, if available, still
+                        require dictionary verification.
                       </li>
                     )}
                   </ul>

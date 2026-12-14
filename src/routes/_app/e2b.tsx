@@ -223,7 +223,9 @@ function E2bPage() {
         );
       }
     } catch (err) {
-      toast.error(isNotConfigured(err) ? "Backend not connected." : "Preflight check failed.");
+      toast.error(
+        isNotConfigured(err) ? "Service temporarily unavailable." : "Preflight check failed.",
+      );
     } finally {
       setPreflightBusy(null);
     }
@@ -421,7 +423,9 @@ function E2bPage() {
                           <span className="mono-num text-xs text-muted-foreground">{j.id}</span>
                           <StatusPill tone="info">Prepared</StatusPill>
                           <StatusPill tone={j.invalidCases === 0 ? "success" : "warning"}>
-                            {j.invalidCases === 0 ? "Line list validated" : "Line-list issues remain"}
+                            {j.invalidCases === 0
+                              ? "Line list validated"
+                              : "Line-list issues remain"}
                           </StatusPill>
                         </div>
 

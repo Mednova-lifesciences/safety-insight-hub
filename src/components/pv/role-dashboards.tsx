@@ -35,6 +35,7 @@ import {
   WorkflowBadge,
 } from "@/components/pv/primitives";
 import { AuditTimeline } from "@/components/pv/audit-timeline";
+import { PharmaDemoGuide } from "@/components/pv/pharma-demo-guide";
 import { PsurForecastCard } from "@/components/pv/psur-forecast-card";
 import { RegulatoryDeadlinesCard } from "@/components/pv/regulatory-deadlines-card";
 import { Button } from "@/components/ui/button";
@@ -131,6 +132,7 @@ function CoordinatorDashboard() {
         description={`${user?.name ?? "Coordinator"}, process, code and validate the organisation's incoming cases.`}
       />
       <div className="space-y-4 p-6">
+        <PharmaDemoGuide />
         <QueryBoundary query={casesQuery} loadingLabel="Loading coordinator queue">
           {(items, source) => {
             const coding = items.filter((item) => item.workflowStep === "CODING").length;
@@ -186,13 +188,14 @@ function AdminDashboard() {
   return (
     <>
       <PageHeader
-        title="Administration dashboard"
-        description={`${user?.name ?? "Administrator"}, system-wide access, audit and operational controls.`}
+        title="PV Manager overview"
+        description={`${user?.name ?? "PV Manager"}, oversee your safety team's cases, reporting and review activity.`}
       />
       <div className="space-y-4 p-6">
+        <PharmaDemoGuide />
         <Section
-          title="Administrative controls"
-          description="Review the complete operational surface with server-side authorization."
+          title="Safety operations"
+          description="Review reporting activity, audit records and team priorities."
         >
           <div className="flex flex-wrap gap-2">
             <Button asChild>

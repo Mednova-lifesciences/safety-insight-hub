@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -331,6 +331,11 @@ function ReportsPage() {
       <PageHeader
         title="Safety reports"
         description="The monthly activity report and the quarterly safety dashboard, from the safety database."
+        actions={
+          <Button variant="outline" size="sm" asChild>
+            <Link to="/quality-control">Report quality control</Link>
+          </Button>
+        }
       />
       <div className="p-6">
         <QueryBoundary query={casesQuery} loadingLabel="Loading cases">

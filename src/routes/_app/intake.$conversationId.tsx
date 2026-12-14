@@ -131,7 +131,7 @@ function ConversationPage() {
                         } catch (err) {
                           toast.error(
                             isNotConfigured(err)
-                              ? "Backend not connected — no case was created."
+                              ? "Service temporarily unavailable — no case was created."
                               : "Conversion failed. No case was created.",
                           );
                         }
@@ -153,7 +153,7 @@ function ConversationPage() {
                         } catch (err) {
                           toast.error(
                             isNotConfigured(err)
-                              ? "Backend not connected — no message was sent."
+                              ? "Service temporarily unavailable — no message was sent."
                               : "The request could not be sent.",
                           );
                         }

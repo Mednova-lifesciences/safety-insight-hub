@@ -27,6 +27,7 @@ import { Route as AppNotificationsRouteImport } from './routes/_app/notification
 import { Route as AppOversightRouteImport } from './routes/_app/oversight'
 import { Route as AppPsurRouteImport } from './routes/_app/psur'
 import { Route as AppPsurCalendarRouteImport } from './routes/_app/psur-calendar'
+import { Route as AppQualityControlRouteImport } from './routes/_app/quality-control'
 import { Route as AppRegistrationsRouteImport } from './routes/_app/registrations'
 import { Route as AppReportsRouteImport } from './routes/_app/reports'
 import { Route as AppScreeningRouteImport } from './routes/_app/screening'
@@ -133,6 +134,11 @@ const AppPsurRoute = AppPsurRouteImport.update({
 const AppPsurCalendarRoute = AppPsurCalendarRouteImport.update({
   id: '/psur-calendar',
   path: '/psur-calendar',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppQualityControlRoute = AppQualityControlRouteImport.update({
+  id: '/quality-control',
+  path: '/quality-control',
   getParentRoute: () => AppRoute,
 } as any)
 const AppRegistrationsRoute = AppRegistrationsRouteImport.update({
@@ -244,6 +250,7 @@ export interface FileRoutesByFullPath {
   '/oversight': typeof AppOversightRoute
   '/psur': typeof AppPsurRoute
   '/psur-calendar': typeof AppPsurCalendarRoute
+  '/quality-control': typeof AppQualityControlRoute
   '/registrations': typeof AppRegistrationsRoute
   '/reports': typeof AppReportsRoute
   '/screening': typeof AppScreeningRoute
@@ -281,6 +288,7 @@ export interface FileRoutesByTo {
   '/oversight': typeof AppOversightRoute
   '/psur': typeof AppPsurRoute
   '/psur-calendar': typeof AppPsurCalendarRoute
+  '/quality-control': typeof AppQualityControlRoute
   '/registrations': typeof AppRegistrationsRoute
   '/reports': typeof AppReportsRoute
   '/screening': typeof AppScreeningRoute
@@ -320,6 +328,7 @@ export interface FileRoutesById {
   '/_app/oversight': typeof AppOversightRoute
   '/_app/psur': typeof AppPsurRoute
   '/_app/psur-calendar': typeof AppPsurCalendarRoute
+  '/_app/quality-control': typeof AppQualityControlRoute
   '/_app/registrations': typeof AppRegistrationsRoute
   '/_app/reports': typeof AppReportsRoute
   '/_app/screening': typeof AppScreeningRoute
@@ -359,6 +368,7 @@ export interface FileRouteTypes {
     | '/oversight'
     | '/psur'
     | '/psur-calendar'
+    | '/quality-control'
     | '/registrations'
     | '/reports'
     | '/screening'
@@ -396,6 +406,7 @@ export interface FileRouteTypes {
     | '/oversight'
     | '/psur'
     | '/psur-calendar'
+    | '/quality-control'
     | '/registrations'
     | '/reports'
     | '/screening'
@@ -434,6 +445,7 @@ export interface FileRouteTypes {
     | '/_app/oversight'
     | '/_app/psur'
     | '/_app/psur-calendar'
+    | '/_app/quality-control'
     | '/_app/registrations'
     | '/_app/reports'
     | '/_app/screening'
@@ -594,6 +606,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppPsurCalendarRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/quality-control': {
+      id: '/_app/quality-control'
+      path: '/quality-control'
+      fullPath: '/quality-control'
+      preLoaderRoute: typeof AppQualityControlRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/registrations': {
       id: '/_app/registrations'
       path: '/registrations'
@@ -737,6 +756,7 @@ interface AppRouteChildren {
   AppOversightRoute: typeof AppOversightRoute
   AppPsurRoute: typeof AppPsurRoute
   AppPsurCalendarRoute: typeof AppPsurCalendarRoute
+  AppQualityControlRoute: typeof AppQualityControlRoute
   AppRegistrationsRoute: typeof AppRegistrationsRoute
   AppReportsRoute: typeof AppReportsRoute
   AppScreeningRoute: typeof AppScreeningRoute
@@ -767,6 +787,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppOversightRoute: AppOversightRoute,
   AppPsurRoute: AppPsurRoute,
   AppPsurCalendarRoute: AppPsurCalendarRoute,
+  AppQualityControlRoute: AppQualityControlRoute,
   AppRegistrationsRoute: AppRegistrationsRoute,
   AppReportsRoute: AppReportsRoute,
   AppScreeningRoute: AppScreeningRoute,

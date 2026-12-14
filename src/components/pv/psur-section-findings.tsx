@@ -149,7 +149,7 @@ function FindingItem({
     } catch (err) {
       toast.error(
         isNotConfigured(err)
-          ? "Backend not connected — nothing was recorded."
+          ? "Service temporarily unavailable — nothing was recorded."
           : "Could not record your decision.",
       );
     } finally {

@@ -176,7 +176,9 @@ function LineListPage() {
   const [onlyE2bBlockers, setOnlyE2bBlockers] = useState(false);
   const [view, setView] = useState("mapping");
   const [codebookOpenJob, setCodebookOpenJob] = useState<string | null>(null);
-  const needsCodebook = !!issues.data?.data.some((issue) => issue.code === "REACTION_CODEBOOK_MISSING");
+  const needsCodebook = !!issues.data?.data.some(
+    (issue) => issue.code === "REACTION_CODEBOOK_MISSING",
+  );
   useEffect(() => {
     if (needsCodebook && activeJob) setCodebookOpenJob(activeJob.id);
   }, [needsCodebook, activeJob?.id]);
@@ -264,7 +266,7 @@ function LineListPage() {
     } catch (err) {
       toast.error(
         isNotConfigured(err)
-          ? "Backend not connected, the file was not uploaded or processed."
+          ? "Service temporarily unavailable, the file was not uploaded or processed."
           : err instanceof Error
             ? err.message
             : "Upload failed.",
@@ -302,7 +304,7 @@ function LineListPage() {
         err instanceof StaleJobError
           ? err.message
           : isNotConfigured(err)
-            ? "Backend not connected, validation was not run."
+            ? "Service temporarily unavailable, validation was not run."
             : "Validation failed.",
       );
     } finally {
@@ -354,9 +356,9 @@ function LineListPage() {
             </Select>
             <p className="mt-1 text-xs text-muted-foreground">
               Embedded codebooks are used automatically. If reactions contain unresolved codes,
-              supply their meanings in the codebook section above the workspace tabs. Reactions written in
-              words do not need a local codebook. You can override the source form when you know its
-              format.
+              supply their meanings in the codebook section above the workspace tabs. Reactions
+              written in words do not need a local codebook. You can override the source form when
+              you know its format.
             </p>
           </div>
           <label className="linelist-upload-target flex cursor-pointer flex-col items-center gap-2 rounded-md border border-dashed border-border px-6 py-5 text-center hover:bg-muted/50 focus-within:ring-2 focus-within:ring-primary">
@@ -519,7 +521,12 @@ function LineListPage() {
                         ))}
                       </tbody>
                     </table>
-                    <Pager size={3} page={jobsPage} total={items.length} onPageChange={setJobsPage} />
+                    <Pager
+                      size={3}
+                      page={jobsPage}
+                      total={items.length}
+                      onPageChange={setJobsPage}
+                    />
                   </div>
                 )
               }
@@ -529,7 +536,10 @@ function LineListPage() {
         {activeJob && activeJob.stage !== "FAILED" ? (
           <details
             key={`codebook-${activeJob.id}`}
-            className={cn("rounded-lg border bg-background", needsCodebook ? "border-critical" : "border-border")}
+            className={cn(
+              "rounded-lg border bg-background",
+              needsCodebook ? "border-critical" : "border-border",
+            )}
             open={codebookOpenJob === activeJob.id}
           >
             <summary
@@ -540,7 +550,9 @@ function LineListPage() {
               }}
             >
               Codebook: add, edit or remove
-              {needsCodebook ? <span className="ml-2 text-critical">Required for this file</span> : null}
+              {needsCodebook ? (
+                <span className="ml-2 text-critical">Required for this file</span>
+              ) : null}
             </summary>
             {needsCodebook ? (
               <p className="px-4 pb-3 text-sm font-medium text-critical" role="status">
@@ -575,7 +587,6 @@ function LineListPage() {
               </p>
             ) : null}
             {activeJob ? <ColumnMappingPanel job={activeJob} onContinue={goToReview} /> : null}
-
           </TabsContent>
           <TabsContent
             id="linelist-review"
@@ -602,7 +613,11 @@ function LineListPage() {
                       disabled={validating || uploading}
                       onClick={() => runValidate(activeJob.id)}
                     >
-                      {validating ? "Validating..." : ["VALIDATED", "E2B_GENERATED"].includes(activeJob.stage) ? "Re-run validation" : "Run validation"}
+                      {validating
+                        ? "Validating..."
+                        : ["VALIDATED", "E2B_GENERATED"].includes(activeJob.stage)
+                          ? "Re-run validation"
+                          : "Run validation"}
                     </Button>
                     <QueryBoundary query={issues}>
                       {(rows) => {
@@ -640,7 +655,7 @@ function LineListPage() {
                                     err instanceof StaleJobError
                                       ? err.message
                                       : isNotConfigured(err)
-                                        ? "Backend not connected, no fix was applied."
+                                        ? "Service temporarily unavailable, no fix was applied."
                                         : "Fix failed. No changes were made.",
                                   );
                                 } finally {
@@ -666,9 +681,21 @@ function LineListPage() {
                 }
               >
                 {needsCodebook ? (
-                  <div role="alert" className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-md border border-critical bg-critical/5 p-3 text-sm">
-                    <p className="font-medium text-critical">Codebook required: add the meanings of this file's reaction codes to resolve these errors.</p>
-                    <Button size="sm" variant="outline" onClick={() => openFileSection("#code-list")}>Add codebook</Button>
+                  <div
+                    role="alert"
+                    className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-md border border-critical bg-critical/5 p-3 text-sm"
+                  >
+                    <p className="font-medium text-critical">
+                      Codebook required: add the meanings of this file's reaction codes to resolve
+                      these errors.
+                    </p>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => openFileSection("#code-list")}
+                    >
+                      Add codebook
+                    </Button>
                   </div>
                 ) : null}
                 {aiNotice ? (
