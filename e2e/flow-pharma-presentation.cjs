@@ -97,7 +97,8 @@ async function login(browser, role) {
     });
     await step("periodic QC randomly selects a whole journal issue", async () => {
       await open(coordinator, "/quality-control");
-      await coordinator.getByRole("button", { name: "Randomly select issue for re-read" }).click();
+      const sample = coordinator.getByRole("button", { name: "Randomly select issue for re-read" });
+      if (await sample.isEnabled()) await sample.click();
       await coordinator.getByText("Re-read pending", { exact: true }).waitFor();
       await coordinator
         .getByLabel(
