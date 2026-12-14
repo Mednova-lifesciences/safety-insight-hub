@@ -612,7 +612,7 @@ function WhatsAppIntakeDemo({ scenario, onReset }: { scenario: Scenario; onReset
     } catch (err) {
       toast.error(
         isNotConfigured(err)
-          ? "Backend not connected — the case was not created."
+          ? "Service temporarily unavailable — the case was not created."
           : "The case could not be created. Nothing was saved.",
       );
     } finally {

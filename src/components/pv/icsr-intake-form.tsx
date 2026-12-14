@@ -540,7 +540,7 @@ function IcsrIntakeFormFields({
     } catch (err) {
       toast.error(
         isNotConfigured(err)
-          ? "Backend not connected — the case was not created. Connect the FastAPI layer to persist ICSRs."
+          ? "Service temporarily unavailable — the case was not created. Please try again."
           : "The case could not be created. Nothing was saved.",
       );
     } finally {

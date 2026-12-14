@@ -61,7 +61,7 @@ function SuggestionRow({
     } catch (err) {
       toast.error(
         isNotConfigured(err)
-          ? "Backend not connected — no coding decision was saved."
+          ? "Service temporarily unavailable — no coding decision was saved."
           : err instanceof Error
             ? err.message
             : "The coding decision could not be saved.",
@@ -206,7 +206,7 @@ export function CodingWorkspace({ caseDetail }: { caseDetail: CaseDetail }) {
     } catch (err) {
       toast.error(
         isNotConfigured(err)
-          ? "Backend not connected — nothing was saved."
+          ? "Service temporarily unavailable — nothing was saved."
           : "Could not save that term.",
       );
     } finally {
@@ -288,7 +288,7 @@ export function CodingWorkspace({ caseDetail }: { caseDetail: CaseDetail }) {
                         } catch (err) {
                           toast.error(
                             isNotConfigured(err)
-                              ? "Backend not connected — no candidates were generated."
+                              ? "Service temporarily unavailable — no candidates were generated."
                               : "Could not generate coding candidates.",
                           );
                         } finally {

@@ -17,6 +17,7 @@ import {
   Gauge,
   LayoutDashboard,
   LogOut,
+  Menu,
   MessageCircle,
   MessageSquare,
   Newspaper,
@@ -206,6 +207,13 @@ export const NAV: NavGroup[] = [
     label: "Oversight",
     items: [
       {
+        to: "/quality-control",
+        label: "Quality control",
+        icon: ShieldCheck,
+        permission: "case.view",
+        hiddenForRoles: ASSESSOR_ROLES,
+      },
+      {
         to: "/oversight",
         label: "Operational overview",
         icon: Gauge,
@@ -337,14 +345,42 @@ export function AppShell({ children }: { children: ReactNode }) {
 
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="sticky top-0 z-30 flex flex-wrap items-center gap-3 border-b border-border bg-card/95 px-4 py-2.5 backdrop-blur">
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" size="sm" className="lg:hidden" aria-label="Open navigation">
+                <Menu className="size-5" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" className="max-h-[75vh] w-64 overflow-y-auto">
+              {NAV.map((group) => {
+                const items = group.items.filter(
+                  (i) =>
+                    (!i.permission || can(i.permission)) && !i.hiddenForRoles?.includes(user.role),
+                );
+                return items.length ? (
+                  <div key={group.label}>
+                    <DropdownMenuLabel>{group.label}</DropdownMenuLabel>
+                    {items.map((item) => (
+                      <DropdownMenuItem key={item.to} asChild>
+                        <Link to={item.to}>
+                          <item.icon className="size-4" />
+                          {item.roleLabels?.[user.role] ?? item.label}
+                        </Link>
+                      </DropdownMenuItem>
+                    ))}
+                  </div>
+                ) : null;
+              })}
+            </DropdownMenuContent>
+          </DropdownMenu>
           <Link to="/dashboard" className="flex items-center gap-2 lg:hidden">
             <ShieldCheck className="size-5 text-primary" />
             <span className="text-sm font-semibold">MedNova PV Assist</span>
           </Link>
 
           <div className="flex items-center gap-2">
-            {!backendConnected ? (
-              <StatusPill tone="warning">Backend not connected</StatusPill>
+            {user.organizationSlug === "pharma-demo" ? (
+              <StatusPill tone="info">Demo workspace · synthetic records</StatusPill>
             ) : null}
             {!backendConnected ? (
               <label className="flex items-center gap-2 text-xs text-muted-foreground">

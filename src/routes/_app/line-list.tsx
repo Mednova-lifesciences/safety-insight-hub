@@ -264,7 +264,7 @@ function LineListPage() {
     } catch (err) {
       toast.error(
         isNotConfigured(err)
-          ? "Backend not connected, the file was not uploaded or processed."
+          ? "Service temporarily unavailable, the file was not uploaded or processed."
           : err instanceof Error
             ? err.message
             : "Upload failed.",
@@ -302,7 +302,7 @@ function LineListPage() {
         err instanceof StaleJobError
           ? err.message
           : isNotConfigured(err)
-            ? "Backend not connected, validation was not run."
+            ? "Service temporarily unavailable, validation was not run."
             : "Validation failed.",
       );
     } finally {
@@ -640,7 +640,7 @@ function LineListPage() {
                                     err instanceof StaleJobError
                                       ? err.message
                                       : isNotConfigured(err)
-                                        ? "Backend not connected, no fix was applied."
+                                        ? "Service temporarily unavailable, no fix was applied."
                                         : "Fix failed. No changes were made.",
                                   );
                                 } finally {

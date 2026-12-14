@@ -188,7 +188,7 @@ function LiteratureScreeningPage() {
       } catch (err) {
         toast.error(
           isNotConfigured(err)
-            ? "Backend not connected — document extraction requires the API."
+            ? "Service temporarily unavailable — document extraction requires the API."
             : "Could not process this document.",
         );
       } finally {
@@ -246,7 +246,7 @@ function LiteratureScreeningPage() {
     } catch (err) {
       toast.error(
         isNotConfigured(err)
-          ? "Backend not connected — the signal was not created."
+          ? "Service temporarily unavailable — the signal was not created."
           : "Could not create the signal.",
       );
     }
@@ -280,14 +280,19 @@ function LiteratureScreeningPage() {
         title="Literature screening"
         description="Weekly local-literature surveillance required by NAFDAC GVP: journals and health news that global indexes never see. The keyword engine flags first; the AI assist adds a structured clinical reading; a human decides what becomes a signal."
         actions={
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={activeResults.length === 0}
-            onClick={exportCsv}
-          >
-            <Download className="size-4" /> Export CSV
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button variant="outline" size="sm" asChild>
+              <Link to="/quality-control">Journal quality control</Link>
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={activeResults.length === 0}
+              onClick={exportCsv}
+            >
+              <Download className="size-4" /> Export CSV
+            </Button>
+          </div>
         }
       />
 

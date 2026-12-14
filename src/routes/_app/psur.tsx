@@ -320,7 +320,7 @@ function PsurPage() {
                   } catch (err) {
                     toast.error(
                       isNotConfigured(err)
-                        ? "Backend not connected — the document was not uploaded."
+                        ? "Service temporarily unavailable — the document was not uploaded."
                         : "Upload failed.",
                     );
                   } finally {

@@ -52,7 +52,7 @@ export function SeriousnessAssist({ caseDetail }: { caseDetail: CaseDetail }) {
     } catch (err) {
       toast.error(
         isNotConfigured(err)
-          ? "Backend not connected — the decision was not saved. No case value was changed."
+          ? "Service temporarily unavailable — the decision was not saved. No case value was changed."
           : "The decision could not be saved. No case value was changed.",
       );
     } finally {

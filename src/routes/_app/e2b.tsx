@@ -223,7 +223,7 @@ function E2bPage() {
         );
       }
     } catch (err) {
-      toast.error(isNotConfigured(err) ? "Backend not connected." : "Preflight check failed.");
+      toast.error(isNotConfigured(err) ? "Service temporarily unavailable." : "Preflight check failed.");
     } finally {
       setPreflightBusy(null);
     }

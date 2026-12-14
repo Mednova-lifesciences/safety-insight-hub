@@ -195,9 +195,7 @@ function AdminSignInPage() {
       </p>
 
       <p className="mt-2 text-xs text-muted-foreground">
-        {isApiConfigured()
-          ? "Backend connected."
-          : "Backend not connected — screens will show pending-integration states or the seeded demo dataset."}
+        Secure access for authorised regulatory reviewers.
       </p>
     </AuthLayout>
   );

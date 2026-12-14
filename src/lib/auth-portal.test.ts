@@ -51,9 +51,14 @@ describe("auth-portal — administrators come in by their own door", () => {
 
   it("keeps a demo account for every role, including the one that moved", () => {
     for (const role of ALL_ROLES) {
-      expect(DEMO_CREDENTIALS[role].email).toMatch(/@demo\./);
+      expect(DEMO_CREDENTIALS[role].email).toMatch(/@(pharma-demo|demo)\./);
       expect(DEMO_CREDENTIALS[role].password).toBeTruthy();
     }
+  });
+
+  it("keeps the staff presentation accounts in their dedicated synthetic workspace", () => {
+    for (const role of STAFF_ROLES)
+      expect(DEMO_CREDENTIALS[role].email).toMatch(/@pharma-demo\.safetyinsighthub\.com$/);
   });
 
   it("every administrator role keeps the processing tools", () => {

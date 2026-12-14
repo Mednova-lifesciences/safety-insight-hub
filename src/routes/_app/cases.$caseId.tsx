@@ -143,7 +143,7 @@ function FollowUpItem({
                   } catch (err) {
                     toast.error(
                       isNotConfigured(err)
-                        ? "Backend not connected — the follow-up was not updated."
+                        ? "Service temporarily unavailable — the follow-up was not updated."
                         : "Could not update the follow-up.",
                     );
                   } finally {
@@ -232,7 +232,7 @@ function FollowUpTab({
                   } catch (err) {
                     toast.error(
                       isNotConfigured(err)
-                        ? "Backend not connected — no follow-up was recorded."
+                        ? "Service temporarily unavailable — no follow-up was recorded."
                         : "Could not record the follow-up request.",
                     );
                   } finally {
@@ -378,7 +378,7 @@ function AdvanceWorkflow({
           } catch (err) {
             toast.error(
               isNotConfigured(err)
-                ? "Backend not connected — the case was not moved."
+                ? "Service temporarily unavailable — the case was not moved."
                 : "Could not advance the case.",
             );
           } finally {
@@ -489,7 +489,7 @@ function CaseEditForm({ c, onSubmitted }: { c: CaseDetail; onSubmitted: () => vo
     } catch (err) {
       toast.error(
         isNotConfigured(err)
-          ? "Backend not connected — the case was not updated."
+          ? "Service temporarily unavailable — the case was not updated."
           : "Could not update the case.",
       );
     } finally {
@@ -675,7 +675,7 @@ function NarrativeSection({
     } catch (err) {
       toast.error(
         isNotConfigured(err)
-          ? "Backend not connected — the narrative was not saved."
+          ? "Service temporarily unavailable — the narrative was not saved."
           : "Could not save the narrative.",
       );
     } finally {
