@@ -228,7 +228,7 @@ try {
     lastMessageAt: stamp,
     consent: "GRANTED",
     criteria: { reporter: true, patient: true, product: true, event: true },
-    status: "READY_FOR_REVIEW",
+    status: "IN_REVIEW",
     messages: [
       {
         id: "demo-msg-1",

@@ -188,7 +188,7 @@ function LiteratureScreeningPage() {
       } catch (err) {
         toast.error(
           isNotConfigured(err)
-            ? "Service temporarily unavailable — document extraction requires the API."
+            ? "Document processing is temporarily unavailable. Please try again."
             : "Could not process this document.",
         );
       } finally {
@@ -309,8 +309,8 @@ function LiteratureScreeningPage() {
             <p className="text-sm text-muted-foreground">
               {DEMO_LITERATURE_ARTICLES.length} indexed local publications are pre-loaded for this
               demonstration
-              {userArticles.length > 0 ? `, plus ${userArticles.length} you added` : ""}. In
-              production this runs nightly against journal RSS feeds and health news sources.
+              {userArticles.length > 0 ? `, plus ${userArticles.length} you added` : ""}. Add
+              publications from your surveillance schedule and run a screening pass when ready.
             </p>
             <div className="flex flex-wrap items-center gap-2">
               <Button size="sm" disabled={screening} onClick={runScreening}>
@@ -341,8 +341,8 @@ function LiteratureScreeningPage() {
           <section className="panel space-y-3 p-4">
             <p className="label-caps">Screen your own article</p>
             <p className="text-xs text-muted-foreground">
-              Paste the article's text, or upload the actual document — PDFs and Word files are
-              extracted server-side and read with AI before the keyword screen runs.
+              Paste the article's text, or upload the actual document — PDFs and Word files are read
+              with AI before the keyword screen runs.
             </p>
             <Textarea
               rows={5}
