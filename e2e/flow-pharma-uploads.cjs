@@ -25,6 +25,9 @@ const assert = require("node:assert/strict");
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
     await page.waitForURL("**/dashboard", { timeout: 90000 });
     await L.openPage(page, "/icsr/new");
+    await page
+      .getByRole("button", { name: /Paracetamol \(demo comparator\)/ })
+      .click();
     await page.locator('input[type="file"]').waitFor({ state: "attached" });
     await L.expectNewToast(
       page,

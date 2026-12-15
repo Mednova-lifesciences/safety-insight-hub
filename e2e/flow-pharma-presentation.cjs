@@ -97,9 +97,40 @@ async function login(browser, role) {
     });
     await step("periodic QC randomly selects a whole journal issue", async () => {
       await open(coordinator, "/quality-control");
-      const sample = coordinator.getByRole("button", { name: "Randomly select issue for re-read" });
-      if (await sample.isEnabled()) await sample.click();
-      await coordinator.getByText("Re-read pending", { exact: true }).waitFor();
+      const pending = coordinator.getByText("Re-read pending", { exact: true }).first();
+      if (!(await pending.count())) {
+        let sample = coordinator
+          .getByRole("button", { name: "Randomly select issue for re-read" })
+          .first();
+        if (!(await sample.isEnabled())) {
+          const processedOn = new Date(Date.now() - 120 * 24 * 60 * 60 * 1000)
+            .toISOString()
+            .slice(0, 10);
+          for (let issue = 1; issue <= 2; issue++) {
+            await coordinator
+              .getByLabel("Journal, volume and issue reference")
+              .fill(`DEMO-QC-${Date.now()}-${issue}`);
+            await coordinator
+              .getByLabel("Issue title or source location")
+              .fill(`Synthetic journal issue ${issue} for periodic QC rehearsal`);
+            await coordinator
+              .getByLabel("Original reviewer / preparer")
+              .selectOption({ label: "Demo Field Associate" });
+            await coordinator.getByLabel("Original review date").fill(processedOn);
+            await coordinator.getByLabel("Reviewer risk-profile threshold").selectOption("2");
+            await L.expectNewToast(coordinator, /Source registered/, () =>
+              coordinator.getByRole("button", { name: "Register journal issue" }).click(),
+            );
+          }
+          await open(coordinator, "/quality-control");
+          sample = coordinator
+            .getByRole("button", { name: "Randomly select issue for re-read" })
+            .first();
+        }
+        assert.equal(await sample.isEnabled(), true, "a due synthetic journal issue is selectable");
+        await sample.click();
+      }
+      await pending.waitFor();
       await coordinator
         .getByLabel(
           "Whole journal issue re-read; all articles checked for missed safety information",
