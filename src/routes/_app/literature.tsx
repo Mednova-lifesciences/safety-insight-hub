@@ -20,6 +20,8 @@ import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { monitoring, type EvidenceRecord, type SourceSyncStatus } from "@/services/api/monitoring";
+import { products as productsApi, type CatalogDrug } from "@/services/api/products";
+import { usePvQuery } from "@/lib/data-source";
 
 export const Route = createFileRoute("/_app/literature")({
   head: () => ({
@@ -68,7 +70,14 @@ function LiteratureScreeningPage() {
   const [activeCategory, setActiveCategory] = useState<EvidenceRecord["source_type"] | "ALL">("ALL");
   const [articleUrl, setArticleUrl] = useState("");
   const [retrievingUrl, setRetrievingUrl] = useState(false);
+  const [selectedProductId, setSelectedProductId] = useState("");
   const fileRef = useRef<HTMLInputElement>(null);
+
+  const productQuery = usePvQuery(
+    ["literature-products"],
+    () => productsApi.list(),
+    () => [],
+  );
 
   const allArticles = useMemo(() => [...DEMO_LITERATURE_ARTICLES, ...userArticles], [userArticles]);
   const activeResults = useMemo(() => results.filter((r) => !r.dismissed), [results]);
@@ -83,9 +92,16 @@ function LiteratureScreeningPage() {
   async function runScreening() {
     setScreening(true);
     try {
+      const selectedProduct = productQuery.data?.find((drug) => drug.id === selectedProductId);
+      if (!selectedProductId || !selectedProduct) {
+        toast.error("Select a registered product before running global monitoring.");
+        setScreening(false);
+        return;
+      }
       const synced = await monitoring.sync({
-        product: "Dolutegravir",
-        synonyms: ["Lamivudine", "Tenofovir", "Artesunate", "Amodiaquine", "Rifampicin", "Isoniazid", "Pyrazinamide", "Ethambutol", "Abacavir"],
+        product_id: selectedProduct.id,
+        product: selectedProduct.name,
+        synonyms: selectedProduct.activeIngredient ? [selectedProduct.activeIngredient] : [],
         sources: ["pubmed", "europepmc", "openfda_drug", "openfda_device", "clinicaltrials", "fda_recalls", "nafdac"],
       });
       setExternalEvidence(synced.evidence);
@@ -363,8 +379,27 @@ function LiteratureScreeningPage() {
                 ? `${externalEvidence.length} retrieved evidence records across connected sources. Demo records are shown separately and never counted as live retrieval.`
                 : "Run a synchronization to retrieve real PubMed, Europe PMC, OpenFDA and ClinicalTrials.gov evidence."}
             </p>
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium" htmlFor="literature-product">Monitoring product</label>
+              <select
+                id="literature-product"
+                className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
+                value={selectedProductId}
+                onChange={(event) => setSelectedProductId(event.target.value)}
+              >
+                <option value="">Select a registered product</option>
+                {(productQuery.data ?? []).map((drug) => (
+                  <option key={drug.id} value={drug.id}>{drug.name}</option>
+                ))}
+              </select>
+              {selectedProductId ? (
+                <p className="text-xs text-muted-foreground">Searches use this registered product's Product Search Profile.</p>
+              ) : (
+                <p className="text-xs text-warning">A registered product is required for production global monitoring.</p>
+              )}
+            </div>
             <div className="flex flex-wrap items-center gap-2">
-              <Button size="sm" disabled={screening} onClick={runScreening}>
+              <Button size="sm" disabled={screening || !selectedProductId} onClick={runScreening}>
                 <ScanSearch className="size-4" /> {screening ? "Synchronizing…" : "Run monitoring now"}
               </Button>
               {sourceRunAt ? (

@@ -128,6 +128,7 @@ function ApprovedEvidenceSelector({
     setBusy(true);
     try {
       const result = await monitoring.sync({
+        product_id: draft.productId,
         product: draft.productName,
         sources: ["pubmed", "europepmc", "openfda_drug", "openfda_device", "clinicaltrials", "fda_recalls", "nafdac"],
       });

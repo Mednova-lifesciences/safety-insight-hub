@@ -1,0 +1,63 @@
+from src.server.product_search import build_product_search_query, classify_product_match
+
+
+def pharma_profile():
+    return {
+        "productId": "drug-test-1",
+        "catalog": {"name": "TestBrand", "activeIngredient": "TestIngredient", "holder": "Test Manufacturer", "strength": "10 mg"},
+        "profile": {
+            "registeredName": "TestBrand",
+            "brandNames": ["TestBrand"],
+            "inn": "TestIngredient",
+            "genericName": "TestIngredient",
+            "activeIngredients": ["TestIngredient"],
+            "saltForms": ["TestIngredient Salt"],
+            "combinationIngredients": [],
+            "synonyms": ["TestIngredient Alternative"],
+            "manufacturer": "Test Manufacturer",
+            "marketingAuthorizationHolder": "Test Manufacturer",
+        },
+        "identifiers": [
+            {"identifier_type": "BRAND", "value": "TestBrand", "verification_status": "VERIFIED"},
+        ],
+        "version": 3,
+    }
+
+
+def test_pharmaceutical_query_contains_profile_identity():
+    plan = build_product_search_query("drug-test-1", pharma_profile(), "pubmed")
+    assert "TestBrand" in plan["tier1"]
+    assert "TestIngredient" in plan["tier1"]
+    assert "TestIngredient Salt" in plan["tier2"]
+
+
+def test_device_query_contains_model_and_catalogue_not_pharmaceutical_fields():
+    profile = {
+        "productId": "device-test-1",
+        "catalog": {"name": "Test Ventilator"},
+        "profile": {
+            "deviceName": "Test Ventilator",
+            "brandNames": ["TestVent"],
+            "manufacturer": "Test Device Manufacturer",
+            "deviceFamily": "Ventilator family",
+            "deviceCategory": "Mechanical ventilator",
+            "modelNumbers": ["TV-100"],
+            "catalogueNumbers": ["CAT-55"],
+            "udidi": ["UDI-123"],
+        },
+        "identifiers": [],
+        "version": 1,
+    }
+    plan = build_product_search_query("device-test-1", profile, "openfda_device")
+    assert "TV-100" in plan["tier1"]
+    assert "CAT-55" in plan["tier1"]
+    assert "UDI-123" in plan["tier1"]
+
+
+def test_exact_product_match_and_manufacturer_uncertainty():
+    profile = pharma_profile()
+    exact = classify_product_match(profile, {"title": "TestBrand 10 mg safety study", "abstract": "TestBrand", "publisher": "Journal"})
+    assert exact["matchClass"] == "EXACT_PRODUCT"
+
+    uncertain = classify_product_match(profile, {"title": "Safety notice from Test Manufacturer", "abstract": "Manufacturer-wide guidance", "publisher": "Manufacturer"})
+    assert uncertain["matchClass"] == "UNCERTAIN"

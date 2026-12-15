@@ -5,6 +5,7 @@ import ipaddress
 import logging
 import re
 import socket
+import uuid
 from datetime import datetime, timezone
 from typing import Literal, Optional
 from urllib.parse import urljoin, urlparse
@@ -14,6 +15,8 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, HttpUrl
 
 from ..dependencies import AuthenticatedUser, get_current_user
+from ..db import get_supabase_client
+from ..product_search import build_product_search_query, classify_product_match, load_product_search_profile
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -24,6 +27,7 @@ NCBI_EMAIL = ""
 
 
 class MonitorRequest(BaseModel):
+    product_id: Optional[str] = None
     product: str = Field(min_length=1, max_length=300)
     synonyms: list[str] = Field(default_factory=list)
     sources: list[str] = Field(default_factory=lambda: ["pubmed", "europepmc"])
@@ -80,6 +84,9 @@ class MonitoringSyncResponse(BaseModel):
     search_query: str
     run_started_at: str
     run_completed_at: str
+    product_id: Optional[str] = None
+    profile_version: Optional[int] = None
+    source_query_plans: list[dict] = Field(default_factory=list)
 
 
 class ArticleUrlRequest(BaseModel):
@@ -103,6 +110,20 @@ class ArticleUrlResponse(BaseModel):
 def _fingerprint(source_name: str, record_id: Optional[str], url: str, title: str) -> str:
     seed = record_id or url or re.sub(r"\W+", " ", title).strip().lower()
     return hashlib.sha256(f"{source_name.lower()}:{seed}".encode("utf-8")).hexdigest()[:32]
+
+
+def _unique_strings(values: list[str | None]) -> list[str]:
+    seen: set[str] = set()
+    output: list[str] = []
+    for value in values:
+        if not value:
+            continue
+        cleaned = str(value).strip()
+        key = cleaned.lower()
+        if cleaned and key not in seen:
+            seen.add(key)
+            output.append(cleaned)
+    return output
 
 
 def _query_term(product: str, synonyms: list[str]) -> str:
@@ -510,48 +531,71 @@ def _deduplicate(records: list[EvidenceRecord]) -> tuple[list[EvidenceRecord], i
 async def sync_monitoring(request: MonitorRequest, user: AuthenticatedUser = Depends(get_current_user)):
     evidence: list[EvidenceRecord] = []
     statuses: list[SyncSourceStatus] = []
-    term = _query_term(request.product, request.synonyms)
     started = datetime.now(timezone.utc).isoformat()
+
+    effective_product = request.product
+    effective_synonyms = list(request.synonyms)
+    profile_snapshot: dict | None = None
+    profile_version: int | None = None
+
+    if request.product_id:
+        profile_snapshot = await load_product_search_profile(request.product_id, user.organization_id)
+        profile_version = profile_snapshot.get("version")
+        catalog = profile_snapshot.get("catalog") or {}
+        profile = profile_snapshot.get("profile") or {}
+        effective_product = catalog.get("name") or profile.get("registeredName") or request.product
+        effective_synonyms = _unique_strings([
+            *(profile.get("brandNames") or []),
+            *(profile.get("activeIngredients") or []),
+            *(profile.get("combinationIngredients") or []),
+            *(profile.get("saltForms") or []),
+            *(profile.get("synonyms") or []),
+            *[row.get("value") for row in (profile_snapshot.get("identifiers") or []) if row.get("verification_status") == "VERIFIED"],
+            *effective_synonyms,
+        ])
+
+    term = _query_term(effective_product, effective_synonyms)
+    source_query_plans: list[dict] = []
 
     selected = {source.lower() for source in request.sources}
     if "pubmed" in selected:
-        records, status = await _pubmed_search(request.product, request.synonyms, request.from_date, request.to_date)
+        records, status = await _pubmed_search(effective_product, effective_synonyms, request.from_date, request.to_date)
         evidence.extend(records)
         statuses.append(status)
     else:
         statuses.append(SyncSourceStatus(source="PubMed", status="NOT_CONFIGURED"))
     if "europepmc" in selected:
-        records, status = await _europepmc_search(request.product, request.synonyms, request.from_date, request.to_date)
+        records, status = await _europepmc_search(effective_product, effective_synonyms, request.from_date, request.to_date)
         evidence.extend(records)
         statuses.append(status)
     else:
         statuses.append(SyncSourceStatus(source="Europe PMC", status="NOT_CONFIGURED"))
     if "openfda_drug" in selected:
-        records, status = await _openfda_search(request.product, request.synonyms, device=False)
+        records, status = await _openfda_search(effective_product, effective_synonyms, device=False)
         evidence.extend(records)
         statuses.append(status)
     else:
         statuses.append(SyncSourceStatus(source="FDA FAERS", status="NOT_CONFIGURED"))
     if "openfda_device" in selected:
-        records, status = await _openfda_search(request.product, request.synonyms, device=True)
+        records, status = await _openfda_search(effective_product, effective_synonyms, device=True)
         evidence.extend(records)
         statuses.append(status)
     else:
         statuses.append(SyncSourceStatus(source="FDA MAUDE", status="NOT_CONFIGURED"))
     if "clinicaltrials" in selected:
-        records, status = await _clinicaltrials_search(request.product, request.synonyms)
+        records, status = await _clinicaltrials_search(effective_product, effective_synonyms)
         evidence.extend(records)
         statuses.append(status)
     else:
         statuses.append(SyncSourceStatus(source="ClinicalTrials.gov", status="NOT_CONFIGURED"))
     if "fda_recalls" in selected:
-        records, status = await _openfda_recall_search(request.product, request.synonyms)
+        records, status = await _openfda_recall_search(effective_product, effective_synonyms)
         evidence.extend(records)
         statuses.append(status)
     else:
         statuses.append(SyncSourceStatus(source="FDA Drug Recalls", status="NOT_CONFIGURED"))
     if "nafdac" in selected:
-        records, status = await _nafdac_page_search(request.product, request.synonyms)
+        records, status = await _nafdac_page_search(effective_product, effective_synonyms)
         evidence.extend(records)
         statuses.append(status)
     else:
@@ -564,12 +608,73 @@ async def sync_monitoring(request: MonitorRequest, user: AuthenticatedUser = Dep
         if status.status == "OPERATIONAL":
             status.new_records = sum(1 for record in evidence if status.source in record.source_name)
 
+    if request.product_id and profile_snapshot:
+        db = get_supabase_client()
+        for source in sorted(selected):
+            plan = build_product_search_query(request.product_id, {
+                **profile_snapshot,
+                "version": profile_version,
+            }, source)
+            source_query_plans.append(plan)
+
+            status_row = next((row for row in statuses if row.source.lower().replace(" / ", " ") in source or source in row.source.lower()), None)
+            source_name = status_row.source if status_row else source
+            source_status = status_row.status if status_row else "NOT_CONFIGURED"
+            records_returned = status_row.records_retrieved if status_row else 0
+
+            matches = [record for record in evidence if record.source_name == source_name]
+            match_counts = {"EXACT_PRODUCT": 0, "STRONG_POTENTIAL": 0, "RELATED_PRODUCT": 0, "UNCERTAIN": 0, "IRRELEVANT": 0}
+
+            run_id = f"pmr-{uuid.uuid4().hex[:12]}"
+            await db.query("pv_product_monitoring_runs", method="POST", data={
+                "id": run_id,
+                "organization_id": user.organization_id,
+                "product_id": request.product_id,
+                "profile_version": profile_version or 1,
+                "profile_snapshot": profile_snapshot,
+                "source_name": source_name,
+                "search_terms": plan.get("searchTerms", []),
+                "search_fields": ["title", "abstract", "publisher", "record identifier"],
+                "exact_search_query": term,
+                "reporting_period": {"from": request.from_date, "to": request.to_date},
+                "started_at": started,
+                "completed_at": datetime.now(timezone.utc).isoformat(),
+                "source_status": source_status,
+                "records_returned": records_returned,
+                "new_records": status_row.new_records if status_row else 0,
+                "duplicates": status_row.duplicates if status_row else 0,
+                "data": {"queryPlan": plan, "sourceStatus": status_row.model_dump() if status_row else {}},
+            })
+
+            for record in matches:
+                match = classify_product_match(profile_snapshot, record.model_dump())
+                match_counts[match["matchClass"]] = match_counts.get(match["matchClass"], 0) + 1
+                await db.query("pv_product_evidence_matches", method="POST", data={
+                    "id": f"pem-{uuid.uuid4().hex[:12]}",
+                    "organization_id": user.organization_id,
+                    "product_id": request.product_id,
+                    "monitoring_run_id": run_id,
+                    "evidence_id": record.internal_id,
+                    "source_name": record.source_name,
+                    "original_source_record_id": record.source_record_id,
+                    "original_url": record.original_url,
+                    "matched_identifier": plan.get("primaryTerms", [effective_product])[0] if plan.get("primaryTerms") else effective_product,
+                    "identifier_type": "PRODUCT_PROFILE",
+                    "match_class": match["matchClass"],
+                    "match_reason": match["reason"],
+                    "confidence": match["confidence"],
+                    "reviewer_status": "PENDING_REVIEW",
+                })
+
     return MonitoringSyncResponse(
         evidence=evidence,
         source_status=statuses,
         search_query=term,
         run_started_at=started,
         run_completed_at=datetime.now(timezone.utc).isoformat(),
+        product_id=request.product_id,
+        profile_version=profile_version,
+        source_query_plans=source_query_plans,
     )
 
 

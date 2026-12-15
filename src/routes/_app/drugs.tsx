@@ -30,6 +30,12 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { useQueryClient } from "@tanstack/react-query";
+import {
+  emptyProductSearchProfile,
+  productSearchProfiles,
+  type ProductIdentifier,
+  type ProductSearchProfile,
+} from "@/services/api/product-search-profile";
 
 export const Route = createFileRoute("/_app/drugs")({
   head: () => ({
@@ -84,6 +90,8 @@ function DrugFormDialog({ drug, onSaved }: { drug?: CatalogDrug; onSaved: () => 
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState<DrugForm>(EMPTY_FORM);
+  const [profile, setProfile] = useState<ProductSearchProfile>(emptyProductSearchProfile(drug?.id ?? ""));
+  const [identifiers, setIdentifiers] = useState<ProductIdentifier[]>([]);
 
   async function save() {
     if (!form.name.trim()) {
@@ -101,9 +109,31 @@ function DrugFormDialog({ drug, onSaved }: { drug?: CatalogDrug; onSaved: () => 
       ownBrand: form.ownBrand || undefined,
     };
     try {
-      if (drug) await productsApi.update(drug.id, input);
-      else await productsApi.create(input);
-      toast.success(drug ? `${input.name} updated.` : `${input.name} added to the catalog.`);
+      let savedDrug: CatalogDrug;
+      if (drug) {
+        savedDrug = await productsApi.update(drug.id, input);
+      } else {
+        savedDrug = await productsApi.create(input);
+      }
+      const profileToSave: ProductSearchProfile = {
+        ...profile,
+        productId: savedDrug.id,
+        registeredName: input.name,
+        activeIngredients: input.activeIngredient
+          ? input.activeIngredient.split(/[;,]/).map((value) => value.trim()).filter(Boolean)
+          : profile.activeIngredients,
+        strength: input.strength ?? profile.strength,
+        route: input.route ?? profile.route,
+        marketingAuthorizationHolder: input.holder ?? profile.marketingAuthorizationHolder ?? "",
+        manufacturer: profile.manufacturer || input.holder || "",
+      };
+      await productSearchProfiles.save(profileToSave);
+      if (savedDrug.id) {
+        for (const identifier of identifiers) {
+          await productSearchProfiles.upsertIdentifier({ ...identifier, productId: savedDrug.id, value: identifier.value.trim() });
+        }
+      }
+      toast.success(drug ? `${input.name} and its search profile updated.` : `${input.name} and its search profile added to the catalog.`);
       setOpen(false);
       onSaved();
     } catch (err) {
@@ -116,9 +146,33 @@ function DrugFormDialog({ drug, onSaved }: { drug?: CatalogDrug; onSaved: () => 
   return (
     <Dialog
       open={open}
-      onOpenChange={(v) => {
+      onOpenChange={async (v) => {
         setOpen(v);
-        if (v) setForm(drug ? formFrom(drug) : EMPTY_FORM);
+        if (v) {
+          setForm(drug ? formFrom(drug) : EMPTY_FORM);
+          if (drug) {
+            try {
+              const [loadedProfile, loadedIdentifiers] = await Promise.all([
+                productSearchProfiles.get(drug.id),
+                productSearchProfiles.listIdentifiers(drug.id),
+              ]);
+              setProfile({
+                ...loadedProfile,
+                registeredName: loadedProfile.registeredName || drug.name,
+                activeIngredients: loadedProfile.activeIngredients.length ? loadedProfile.activeIngredients : (drug.activeIngredient ? [drug.activeIngredient] : []),
+                strength: loadedProfile.strength || drug.strength || "",
+                route: loadedProfile.route || drug.route || "",
+                marketingAuthorizationHolder: loadedProfile.marketingAuthorizationHolder || drug.holder || "",
+              });
+              setIdentifiers(loadedIdentifiers);
+            } catch (err) {
+              toast.error(err instanceof Error ? err.message : "Could not load the product search profile.");
+            }
+          } else {
+            setProfile(emptyProductSearchProfile(""));
+            setIdentifiers([]);
+          }
+        }
       }}
     >
       <DialogTrigger asChild>
@@ -184,6 +238,82 @@ function DrugFormDialog({ drug, onSaved }: { drug?: CatalogDrug; onSaved: () => 
               onChange={(e) => setForm((f) => ({ ...f, holder: e.target.value }))}
             />
           </div>
+          <div className="rounded-md border border-border p-3 space-y-3">
+            <p className="label-caps">Product Search Profile</p>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label htmlFor="profileType">Product type</Label>
+                <Input
+                  id="profileType"
+                  value={profile.productType}
+                  onChange={(e) => setProfile((p) => ({ ...p, productType: e.target.value.toUpperCase() === "MEDICAL_DEVICE" ? "MEDICAL_DEVICE" : "PHARMACEUTICAL" }))}
+                  placeholder="PHARMACEUTICAL or MEDICAL_DEVICE"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="profileGenericName">Generic / INN</Label>
+                <Input
+                  id="profileGenericName"
+                  value={profile.inn || profile.genericName}
+                  onChange={(e) => setProfile((p) => ({ ...p, inn: e.target.value, genericName: e.target.value }))}
+                />
+              </div>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label htmlFor="profileManufacturer">Manufacturer</Label>
+                <Input
+                  id="profileManufacturer"
+                  value={profile.manufacturer}
+                  onChange={(e) => setProfile((p) => ({ ...p, manufacturer: e.target.value }))}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="profileRegJurisdiction">Regulatory jurisdiction</Label>
+                <Input
+                  id="profileRegJurisdiction"
+                  value={profile.regulatoryJurisdiction}
+                  onChange={(e) => setProfile((p) => ({ ...p, regulatoryJurisdiction: e.target.value }))}
+                  placeholder="Nigeria, United States, European Union…"
+                />
+              </div>
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="profileAliases">Verified and known names (comma separated)</Label>
+              <Input
+                id="profileAliases"
+                value={[...profile.brandNames, ...profile.synonyms].join(", ")}
+                onChange={(e) => setProfile((p) => ({ ...p, brandNames: e.target.value.split(",").map((v) => v.trim()).filter(Boolean), synonyms: [] }))}
+                placeholder="Alternative brand names, salt forms, synonyms"
+              />
+            </div>
+            {profile.productType === "MEDICAL_DEVICE" ? (
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label htmlFor="profileModels">Model numbers (comma separated)</Label>
+                  <Input id="profileModels" value={profile.modelNumbers.join(", ")} onChange={(e) => setProfile((p) => ({ ...p, modelNumbers: e.target.value.split(",").map((v) => v.trim()).filter(Boolean) }))} />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="profileCatalogues">Catalogue numbers (comma separated)</Label>
+                  <Input id="profileCatalogues" value={profile.catalogueNumbers.join(", ")} onChange={(e) => setProfile((p) => ({ ...p, catalogueNumbers: e.target.value.split(",").map((v) => v.trim()).filter(Boolean) }))} />
+                </div>
+              </div>
+            ) : null}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <Label>Maintained identifiers</Label>
+                <Button size="sm" variant="ghost" onClick={() => setIdentifiers((items) => [...items, { id: "", productId: drug?.id ?? "", identifierType: "OTHER", value: "", verificationStatus: "SUGGESTED", active: true }])}>Add identifier</Button>
+              </div>
+              {identifiers.map((identifier, index) => (
+                <div key={identifier.id || index} className="grid gap-2 sm:grid-cols-[10rem_1fr_9rem]">
+                  <Input value={identifier.identifierType} onChange={(e) => setIdentifiers((items) => items.map((item, i) => i === index ? { ...item, identifierType: e.target.value } : item))} placeholder="Identifier type" />
+                  <Input value={identifier.value} onChange={(e) => setIdentifiers((items) => items.map((item, i) => i === index ? { ...item, value: e.target.value } : item))} placeholder="Identifier value" />
+                  <Button size="sm" variant={identifier.verificationStatus === "VERIFIED" ? "default" : "outline"} onClick={() => setIdentifiers((items) => items.map((item, i) => i === index ? { ...item, verificationStatus: item.verificationStatus === "VERIFIED" ? "SUGGESTED" : "VERIFIED" } : item))}>{identifier.verificationStatus}</Button>
+                </div>
+              ))}
+            </div>
+          </div>
+
           <label className="flex items-start gap-2 text-sm">
             <Checkbox
               id="drugOwnBrand"

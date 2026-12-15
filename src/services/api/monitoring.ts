@@ -62,6 +62,9 @@ export interface MonitoringSyncResponse {
   search_query: string;
   run_started_at: string;
   run_completed_at: string;
+  product_id?: string | null;
+  profile_version?: number | null;
+  source_query_plans?: { source: string; productId: string; profileVersion?: number | null; tier1: string[]; tier2: string[]; tier3: string[]; searchTerms: string[] }[];
 }
 
 export interface ArticleUrlResponse {
@@ -80,6 +83,7 @@ export interface ArticleUrlResponse {
 
 export const monitoring = {
   sync: (body: {
+    product_id?: string;
     product: string;
     synonyms?: string[];
     sources?: string[];
