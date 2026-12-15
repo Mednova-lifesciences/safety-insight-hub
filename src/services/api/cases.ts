@@ -2,6 +2,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { currentActor, newId, pushNotification, recordAudit, stepStates, toJson } from "./db";
 import { linelist, type ParsedRow } from "./linelist";
 import { resolveIntake } from "./intake-channel";
+import { fetchAllPages } from "./pagination";
 import type { ForwardInput } from "./holder-forwarding";
 import type {
   CaseDetail,
@@ -75,12 +76,15 @@ const str = (v: unknown, fallback = "") =>
   typeof v === "string" && v.trim().length > 0 ? v.trim() : fallback;
 
 async function allCases(): Promise<CaseDetail[]> {
-  const { data, error } = await supabase
-    .from("pv_cases")
-    .select("data")
-    .order("created_at", { ascending: false });
-  if (error) throw new Error(error.message);
-  return (data ?? []).map((r) => r.data as unknown as CaseDetail);
+  const rows = await fetchAllPages<{ data: unknown }>((from, to) =>
+    supabase
+      .from("pv_cases")
+      .select("data")
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: true })
+      .range(from, to),
+  );
+  return rows.map((r) => r.data as unknown as CaseDetail);
 }
 
 function addDays(days: number) {

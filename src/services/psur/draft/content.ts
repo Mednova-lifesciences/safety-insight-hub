@@ -169,6 +169,36 @@ function lineTable(rows: LineListingRow[], caption: string): Block {
   };
 }
 
+function reactionSummaryTable(f: DraftFacts, caption: string): Block {
+  const reactions = [...f.reactions].sort((a, b) => socRank(a).localeCompare(socRank(b)));
+  const withSoc = f.reactions.some((r) => r.soc);
+  return {
+    kind: "table",
+    caption,
+    origin: "RECORDS",
+    headers: withSoc
+      ? ["System organ class", "Preferred term", "Interval (serious)", "Cumulative (serious)"]
+      : ["Reaction (MedDRA term where coded)", "Interval (serious)", "Cumulative (serious)"],
+    rows: reactions.map((r) =>
+      withSoc
+        ? [
+            r.soc ?? (r.coded ? "SOC not resolved" : "Not yet coded"),
+            r.coded ? r.term : `${r.term} (as reported)`,
+            `${r.interval} (${r.intervalSerious})`,
+            `${r.cumulative} (${r.cumulativeSerious})`,
+          ]
+        : [
+            r.coded ? r.term : `${r.term} (not yet coded)`,
+            `${r.interval} (${r.intervalSerious})`,
+            `${r.cumulative} (${r.cumulativeSerious})`,
+          ],
+    ),
+    note: f.reactions.length
+      ? sourceNote(f)
+      : `${sourceNote(f)} No product-matched reaction records were present in this snapshot; reconcile source completeness before treating this as a nil report.`,
+  };
+}
+
 /** SOCs alphabetically (ICH order is per SOC); unresolved, then uncoded, last. */
 function socRank(r: { soc?: string | undefined; coded: boolean }): string {
   return r.soc ? `0${r.soc}` : r.coded ? "1" : "2";
@@ -245,12 +275,29 @@ export function sectionBlocks(draft: PsurDraft, id: DraftSectionId): Block[] {
               value: longDate(draft.ibd),
               origin: "RECORDS",
             }
-          : {
-              kind: "field",
-              label: "International birth date (IBD)",
-              value: "[TO BE COMPLETED — set the IBD on the PSUR calendar schedule.]",
-              origin: "PLACEHOLDER",
-            },
+          : draft.ibdUnavailableReason
+            ? {
+                kind: "field",
+                label: "International birth date (IBD)",
+                value: "NIL",
+                origin: "AUTHOR",
+              }
+            : {
+                kind: "field",
+                label: "International birth date (IBD)",
+                value: "[TO BE COMPLETED — set the IBD on the PSUR calendar schedule.]",
+                origin: "PLACEHOLDER",
+              },
+        ...(draft.ibdUnavailableReason
+          ? [
+              {
+                kind: "field" as const,
+                label: "Basis for IBD unavailable",
+                value: draft.ibdUnavailableReason,
+                origin: "AUTHOR" as const,
+              },
+            ]
+          : []),
         ...input(draft, "firstNigerianRegistration", "Date of first NAFDAC registration"),
         {
           kind: "field",
@@ -349,43 +396,10 @@ export function sectionBlocks(draft: PsurDraft, id: DraftSectionId): Block[] {
       if (!f) return noFacts();
       const blocks: Block[] = [
         { kind: "para", text: safetyDataSentence(draft, f), origin: "RECORDS" },
-        f.reactions.some((r) => r.soc)
-          ? {
-              kind: "table",
-              caption: `Summary tabulation of adverse reactions for ${draft.productName} by MedDRA system organ class: reporting interval and cumulative to ${dlp}`,
-              origin: "RECORDS",
-              headers: [
-                "System organ class",
-                "Preferred term",
-                "Interval (serious)",
-                "Cumulative (serious)",
-              ],
-              rows: [...f.reactions]
-                .sort((a, b) => socRank(a).localeCompare(socRank(b)))
-                .map((r) => [
-                  r.soc ?? (r.coded ? "SOC not resolved" : "Not yet coded"),
-                  r.coded ? r.term : `${r.term} (as reported)`,
-                  `${r.interval} (${r.intervalSerious})`,
-                  `${r.cumulative} (${r.cumulativeSerious})`,
-                ]),
-              note: sourceNote(f),
-            }
-          : {
-              kind: "table",
-              caption: `Summary tabulation of adverse reactions for ${draft.productName}: reporting interval and cumulative to ${dlp}`,
-              origin: "RECORDS",
-              headers: [
-                "Reaction (MedDRA term where coded)",
-                "Interval (serious)",
-                "Cumulative (serious)",
-              ],
-              rows: f.reactions.map((r) => [
-                r.coded ? r.term : `${r.term} (not yet coded)`,
-                `${r.interval} (${r.intervalSerious})`,
-                `${r.cumulative} (${r.cumulativeSerious})`,
-              ]),
-              note: sourceNote(f),
-            },
+        reactionSummaryTable(
+          f,
+          `Summary tabulation of post-marketing adverse reactions for ${draft.productName}: reporting interval and cumulative to ${dlp}`,
+        ),
       ];
       if (f.uncodedInInterval > 0)
         blocks.push({
@@ -432,7 +446,7 @@ export function sectionBlocks(draft: PsurDraft, id: DraftSectionId): Block[] {
         ...input(draft, "literatureSummary"),
         {
           kind: "para",
-          text: "The literature search strategy and references are given in Appendix IV.",
+          text: "The literature search strategy is given in Appendix VI; cited references are listed in Section 20.",
           origin: "FIXED",
         },
         ...aid,
@@ -536,96 +550,154 @@ export function sectionBlocks(draft: PsurDraft, id: DraftSectionId): Block[] {
       return input(draft, "integratedBenefitRisk");
     case "S19":
       return input(draft, "conclusionsActions");
-    case "S20":
+    case "QUERY_RESPONSE":
       return input(draft, "previousQueries");
+
+    case "S20":
+      return input(draft, "references");
 
     case "S21": {
       const s7na = draft.sections.S7?.notApplicable?.reason;
-      return [
-        { kind: "subheading", text: "Appendix I — Reference Safety Information", origin: "FIXED" },
-        ...(has(draft.inputs.rsiTypeVersion)
-          ? [
-              {
-                kind: "para" as const,
-                text: `${draft.inputs.rsiTypeVersion!.trim()} — attached.`,
-                origin: "AUTHOR" as const,
-              },
-            ]
-          : input(draft, "rsiTypeVersion")),
-        ...input(draft, "rmpVersion", "Risk management plan"),
+      const blocks: Block[] = [
         {
           kind: "subheading",
-          text: "Appendix II — Cumulative Summary Tabulation from Clinical Trials",
+          text: "Appendix I — Reference Information",
           origin: "FIXED",
         },
-        has(s7na)
-          ? { kind: "para", text: "Not applicable (see Section 7).", origin: "NA" }
-          : {
-              kind: "para",
-              text: "[TO BE ATTACHED BY AUTHOR — cumulative tabulation of serious adverse events from clinical trials.]",
-              origin: "PLACEHOLDER",
-            },
+        ...input(draft, "rsiTypeVersion", "Reference safety information (type, version and date)"),
+        ...input(draft, "rmpVersion", "Risk management plan version"),
+        {
+          kind: "para",
+          text: "Attach the current approved reference safety information (e.g. SmPC) to the final submission. This Word export cannot verify or embed the source document.",
+          origin: "AID",
+        },
         {
           kind: "subheading",
-          text: "Appendix III — Line Listing of ICSRs in the Reporting Interval",
+          text: "Appendix II — Cumulative Summary Tabulations of Serious Adverse Events from Clinical Trials",
+          origin: "FIXED",
+        },
+        ...(has(s7na)
+          ? [{ kind: "para" as const, text: s7na.trim(), origin: "NA" as const }]
+          : input(draft, "clinicalTrials")),
+        {
+          kind: "para",
+          text: "The clinical-trial narrative in Section 7 is not a substitute for an applicable cumulative SAE tabulation; attach the tabulation or explain why it is not applicable.",
+          origin: "AID",
+        },
+        {
+          kind: "subheading",
+          text: "Appendix III — Interval Summary Tabulations from Post-Marketing Data Sources",
+          origin: "FIXED",
+        },
+      ];
+
+      if (f) {
+        blocks.push(
+          reactionSummaryTable(
+            f,
+            `Interval and cumulative post-marketing reaction summary for ${draft.productName} to ${dlp}`,
+          ),
+        );
+      } else {
+        blocks.push(...noFacts());
+      }
+
+      blocks.push(
+        {
+          kind: "para",
+          text: "These counts reflect the included organisation database snapshot only; reconcile them against all other sources used for the report.",
+          origin: "AID",
+        },
+        {
+          kind: "subheading",
+          text: "Appendix IV — Tabular Summary of Safety Signals",
+          origin: "FIXED",
+        },
+      );
+
+      if (!f) {
+        blocks.push(...noFacts());
+      } else if (f.signals.length) {
+        blocks.push({
+          kind: "table",
+          caption: `Signals recorded for ${draft.productName} as at ${longDate(f.takenAt)}`,
+          origin: "RECORDS",
+          headers: [
+            "Product as recorded",
+            "Reaction",
+            "Source",
+            "Status",
+            "Detection method",
+            "Period",
+            "Cases",
+            "Decision rationale",
+          ],
+          rows: f.signals.map((signal) => [
+            signal.product,
+            signal.reaction,
+            signal.origin,
+            SIGNAL_STATE[signal.status] ?? signal.status,
+            signal.method,
+            signal.detectionPeriod,
+            String(signal.caseCount),
+            signal.rationale ?? "—",
+          ]),
+          note: sourceNote(f),
+        });
+      } else {
+        blocks.push({
+          kind: "para",
+          text: `No signals for ${draft.productName} were found in the included signal records as at ${longDate(f.takenAt)}. This does not confirm that no signals exist outside this organisation's records.`,
+          origin: "RECORDS",
+        });
+      }
+
+      blocks.push({
+        kind: "subheading",
+        text: "Appendix V — Details of Individual Cases Received from Post-Marketing Data Sources",
+        origin: "FIXED",
+      });
+
+      if (!f) {
+        blocks.push(...noFacts());
+      } else if (f.lineListing.length) {
+        blocks.push(
+          lineTable(
+            f.lineListing,
+            `Individual cases concerning ${draft.productName} recorded ${from} to ${dlp}`,
+          ),
+        );
+      } else {
+        blocks.push({
+          kind: "para",
+          text: `No matching cases are present in the included database snapshot for ${from} to ${dlp}. Reconcile with other case sources before making a nil statement.`,
+          origin: "RECORDS",
+        });
+      }
+
+      blocks.push(
+        {
+          kind: "subheading",
+          text: "Appendix VI — List of the Sources of Information Used to Prepare the PSUR",
           origin: "FIXED",
         },
         ...(f
-          ? f.lineListing.length
-            ? [
-                lineTable(
-                  f.lineListing,
-                  `ICSRs concerning ${draft.productName} recorded ${from} to ${dlp}`,
-                ),
-              ]
-            : [
-                {
-                  kind: "para" as const,
-                  text: `Nil statement: no ICSRs concerning ${draft.productName} were recorded during the reporting interval ${from} to ${dlp}.`,
-                  origin: "RECORDS" as const,
-                },
-              ]
-          : noFacts()),
-        {
-          kind: "subheading",
-          text: "Appendix IV — Literature Search Strategy and References",
-          origin: "FIXED",
-        },
-        ...input(draft, "literatureStrategy"),
-        {
-          kind: "subheading",
-          text: "Appendix V — Tabulated Summary of Signals",
-          origin: "FIXED",
-        },
-        f
-          ? {
-              kind: "para",
-              text: f.signals.length
-                ? `The ${n(f.signals.length, "signal", "signals")} recorded for ${draft.productName} ${f.signals.length === 1 ? "is" : "are"} tabulated in Section 15.`
-                : `No signals were recorded for ${draft.productName} up to ${longDate(f.takenAt)}.`,
-              origin: "RECORDS",
-            }
-          : noFacts()[0]!,
-        {
-          kind: "subheading",
-          text: "Appendix VI — Sources of Safety Information",
-          origin: "FIXED",
-        },
-        ...(f
           ? [
               {
                 kind: "para" as const,
-                text: [
-                  f.byChannel.length
-                    ? `Individual case safety reports in the interval, by source: ${f.byChannel.map((c) => `${c.name} (${c.count})`).join("; ")}.`
-                    : "No individual case safety reports were received in the interval.",
-                  "Literature screening and signal detection on the holder's safety database.",
-                ].join(" "),
+                text: `${f.source}. Extracted ${longDate(f.takenAt)}. Included cases by recorded source: ${f.byChannel.length ? f.byChannel.map((channel) => `${channel.name} (${channel.count})`).join("; ") : "none in this database snapshot"}.`,
                 origin: "RECORDS" as const,
               },
             ]
           : noFacts()),
-      ];
+        ...input(draft, "literatureStrategy", "Literature search strategy and sources"),
+        {
+          kind: "para",
+          text: "Sales/exposure records, regulator correspondence, clinical-trial registers, study reports and external literature databases are not automatically retrieved by this draft. List and reconcile each source actually used.",
+          origin: "AID",
+        },
+      );
+      return blocks;
     }
   }
 }

@@ -1,9 +1,9 @@
 /**
  * The PSUR a holder writes, in the NAFDAC PSUR Full Template structure:
  * cover letter, title page, executive summary, ICH E2C(R2) Sections 1–19,
- * Section 20 (response to previous NAFDAC queries) and Section 21
- * (appendices). The same structure the administrative screening checklist
- * (items 4 and 11) and the V4 evaluation form check for.
+ * Sections 1–19, Section 20 (references), Section 21 (appendices), and a
+ * separate response to previous NAFDAC queries. The report content remains
+ * specific to each draft's records and author-supplied evidence.
  *
  * Each section says where its content comes from:
  *   RECORDS  computed from the safety database only;
@@ -36,6 +36,7 @@ export type DraftSectionId =
   | "S17"
   | "S18"
   | "S19"
+  | "QUERY_RESPONSE"
   | "S20"
   | "S21";
 
@@ -69,6 +70,7 @@ export type InputKey =
   | "nonClinical"
   | "literatureSummary"
   | "literatureStrategy"
+  | "references"
   | "otherPeriodicReports"
   | "lackOfEfficacy"
   | "lateBreakingComment"
@@ -291,7 +293,14 @@ export const INPUTS: Record<InputKey, InputDef> = {
   literatureStrategy: {
     key: "literatureStrategy",
     label: "Literature search strategy",
-    hint: "Databases, search terms and dates (Appendix IV).",
+    hint: "Databases, search terms, date limits, search dates and screening approach (Appendix VI).",
+    multiline: true,
+    required: true,
+  },
+  references: {
+    key: "references",
+    label: "References",
+    hint: "Complete references cited in the report, in the order cited. Do not list sources that were not reviewed.",
     multiline: true,
     required: true,
   },
@@ -605,14 +614,23 @@ export const SECTIONS: SectionDef[] = [
     inputs: ["conclusionsActions"],
   },
   {
-    id: "S20",
-    number: "20",
+    id: "QUERY_RESPONSE",
     title: "Response to Previous NAFDAC Queries and Commitments",
     source: "AUTHOR",
     naAllowed: false,
     guidance:
-      "How each query or commitment from the previous NAFDAC assessment has been addressed, or a statement that this is the first submission (screening item 16).",
+      "Address every query or commitment from the previous NAFDAC assessment, or state that this is the first submission. This supplementary section is kept separate from the NGC-style numbered sections.",
     inputs: ["previousQueries"],
+  },
+  {
+    id: "S20",
+    number: "20",
+    title: "References",
+    source: "AUTHOR",
+    naAllowed: false,
+    guidance:
+      "List complete references cited in the report. Reference details are supplied by the author; the system does not invent or independently verify citations.",
+    inputs: ["references"],
   },
   {
     id: "S21",
@@ -621,7 +639,7 @@ export const SECTIONS: SectionDef[] = [
     source: "MIXED",
     naAllowed: false,
     guidance:
-      "I Reference safety information (SmPC); II Clinical-trial tabulation (if any); III Line listing of serious adverse events / ICSRs or a nil statement (from the records); IV Literature search strategy and references.",
+      "I Reference information (RSI/SmPC); II cumulative clinical-trial safety tabulations; III post-marketing tabulations; IV signal summary; V individual case listing; VI sources of information. The system fills only information held in this draft and clearly marks attachments or evidence it cannot access.",
     inputs: ["literatureStrategy", "rmpVersion"],
   },
 ];

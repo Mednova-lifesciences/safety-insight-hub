@@ -13,6 +13,8 @@ export interface SectionState {
 }
 
 export interface PsurDraft {
+  /** Template version used for the section review marks and export structure. */
+  formatVersion?: number | undefined;
   id: string;
   productId: string;
   productName: string;
@@ -21,9 +23,13 @@ export interface PsurDraft {
   dlp: string;
   intervalMonths: number;
   ibd?: string | undefined;
+  ibdUnavailableReason?: string | undefined;
   status: "DRAFT" | "SENT_TO_QC" | "ARCHIVED";
   inputs: Partial<Record<InputKey, string>>;
   sections: Partial<Record<DraftSectionId, SectionState>>;
+  /** Non-closed cases explicitly added by a PV Manager to this draft. */
+  manualCaseIds?: string[] | undefined;
+  manualCaseReason?: string | undefined;
   /** Facts from the safety database, as last refreshed. */
   facts?: DraftFacts | undefined;
   createdBy: string;
@@ -38,9 +44,46 @@ export class DraftsNotSetUpError extends Error {
   }
 }
 
+export const CURRENT_DRAFT_FORMAT_VERSION = 2;
+
+export function migrateDraftFormat(draft: PsurDraft): PsurDraft {
+  if ((draft.formatVersion ?? 1) >= CURRENT_DRAFT_FORMAT_VERSION) return draft;
+
+  const sections = { ...draft.sections };
+  const previousQueryReview = sections.S20;
+  delete sections.S20;
+  if (previousQueryReview) sections.QUERY_RESPONSE = previousQueryReview;
+
+  if (sections.S21?.reviewed) {
+    sections.S21 = { ...sections.S21, reviewed: undefined };
+  }
+
+  return {
+    ...draft,
+    formatVersion: CURRENT_DRAFT_FORMAT_VERSION,
+    sections,
+  };
+}
+
+function clearDataReviewMarks(sections: PsurDraft["sections"]) {
+  const next = { ...sections };
+  for (const section of SECTIONS) {
+    if (section.source !== "AUTHOR" && next[section.id]?.reviewed) {
+      next[section.id] = { ...next[section.id], reviewed: undefined };
+    }
+  }
+  return next;
+}
+
 function fromRow(row: { id: string; data: unknown }): PsurDraft {
-  const d = row.data as PsurDraft;
-  return { ...d, id: row.id, inputs: d.inputs ?? {}, sections: d.sections ?? {} };
+  const d = migrateDraftFormat(row.data as PsurDraft);
+  return {
+    ...d,
+    id: row.id,
+    inputs: d.inputs ?? {},
+    sections: d.sections ?? {},
+    manualCaseIds: d.manualCaseIds ?? [],
+  };
 }
 
 async function save(draft: PsurDraft): Promise<void> {
@@ -80,16 +123,19 @@ export const psurDrafts = {
     dlp: string;
     intervalMonths: number;
     ibd?: string | undefined;
+    ibdUnavailableReason?: string | undefined;
     inputs?: Partial<Record<InputKey, string>>;
   }): Promise<PsurDraft> => {
     const actor = currentActor();
     const now = new Date().toISOString();
     const draft: PsurDraft = {
       id: newId("psurdraft"),
+      formatVersion: CURRENT_DRAFT_FORMAT_VERSION,
       ...input,
       status: "DRAFT",
       inputs: input.inputs ?? {},
       sections: {},
+      manualCaseIds: [],
       createdBy: actor.name,
       createdAt: now,
       updatedAt: now,
@@ -163,13 +209,54 @@ export const psurDrafts = {
   },
 
   saveFacts: async (draft: PsurDraft, facts: DraftFacts): Promise<PsurDraft> => {
-    const next: PsurDraft = { ...draft, facts, updatedAt: new Date().toISOString() };
+    const next: PsurDraft = {
+      ...draft,
+      facts,
+      sections: clearDataReviewMarks(draft.sections),
+      updatedAt: new Date().toISOString(),
+    };
     await save(next);
     await recordAudit({
       action: "PSUR_DRAFT_DATA_REFRESHED",
       entity: "PsurDraft",
       entityId: draft.id,
       newValue: `${facts.interval.total} case(s) in the interval, extracted ${facts.takenAt}`,
+    });
+    return next;
+  },
+
+  setManualCaseIds: async (
+    draft: PsurDraft,
+    caseIds: string[],
+    reason: string,
+  ): Promise<PsurDraft> => {
+    const manualCaseIds = [...new Set(caseIds)].sort();
+    const previousIds = [...(draft.manualCaseIds ?? [])].sort();
+    const manualCaseReason = reason.trim();
+    if (manualCaseIds.length && !manualCaseReason)
+      throw new Error("Record why these non-closed cases belong in this PSUR.");
+    if (
+      manualCaseIds.join("\n") === previousIds.join("\n") &&
+      manualCaseReason === (draft.manualCaseReason ?? "")
+    )
+      return draft;
+
+    const next: PsurDraft = {
+      ...draft,
+      manualCaseIds,
+      manualCaseReason: manualCaseIds.length ? manualCaseReason : undefined,
+      facts: undefined,
+      sections: clearDataReviewMarks(draft.sections),
+      updatedAt: new Date().toISOString(),
+    };
+    await save(next);
+    await recordAudit({
+      action: "PSUR_DRAFT_CASE_SCOPE_UPDATED",
+      entity: "PsurDraft",
+      entityId: draft.id,
+      newValue: `${manualCaseIds.length} manually included non-closed case(s)`,
+      reason:
+        manualCaseReason || "Authorised user removed manual cases from the PSUR inclusion scope",
     });
     return next;
   },
