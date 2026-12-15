@@ -95,6 +95,7 @@ export const NAV: NavGroup[] = [
         label: "New ICSR",
         icon: ClipboardPlus,
         permission: "case.create",
+        hiddenForRoles: ["PV_MANAGER"],
       },
       {
         to: "/cases",
@@ -115,7 +116,7 @@ export const NAV: NavGroup[] = [
         label: "WhatsApp intake",
         icon: MessageCircle,
         permission: "intake.manage",
-        hiddenForRoles: ASSESSOR_ROLES,
+        hiddenForRoles: [...ASSESSOR_ROLES, "PV_MANAGER"],
       },
       {
         to: "/follow-ups",
@@ -225,7 +226,7 @@ export const NAV: NavGroup[] = [
         label: "Literature screening",
         icon: Newspaper,
         permission: "signal.view",
-        hiddenForRoles: ASSESSOR_ROLES,
+        hiddenForRoles: [...ASSESSOR_ROLES, "PV_MANAGER"],
       },
       {
         to: "/signals",

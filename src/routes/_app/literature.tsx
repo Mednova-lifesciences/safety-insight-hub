@@ -9,11 +9,14 @@ import { signals as signalsApi } from "@/services/api/signals";
 import {
   DEMO_LITERATURE_ARTICLES,
   literatureSignalsToCsv,
+  normalizeLiteratureSourceUrl,
   screenArticles,
   type FlaggedLiteratureSignal,
   type LiteratureArticle,
 } from "@/services/literature/screener";
 import { PageHeader, Paged, StatusPill } from "@/components/pv/primitives";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 
@@ -53,6 +56,7 @@ function newUserId() {
 function LiteratureScreeningPage() {
   const [userArticles, setUserArticles] = useState<LiteratureArticle[]>([]);
   const [pastedText, setPastedText] = useState("");
+  const [sourceUrl, setSourceUrl] = useState("");
   const [screenedAt, setScreenedAt] = useState<string | null>(null);
   const [screening, setScreening] = useState(false);
   const [extractingDoc, setExtractingDoc] = useState(false);
@@ -97,11 +101,18 @@ function LiteratureScreeningPage() {
     text: string,
     ai?: { analysis: AiLiteratureAnalysis | null; note: string | null },
     sourceLabel = "Pasted by reviewer",
+    articleSourceUrl = sourceUrl,
   ) {
+    const normalizedSourceUrl = normalizeLiteratureSourceUrl(articleSourceUrl);
+    if (articleSourceUrl.trim() && !normalizedSourceUrl) {
+      toast.error("Enter a valid HTTPS link to the original article.");
+      return false;
+    }
     const article: LiteratureArticle = {
       id: newUserId(),
       title,
       publication: sourceLabel,
+      sourceUrl: normalizedSourceUrl,
       date: new Date().toISOString().slice(0, 10),
       author: "Manual submission",
       text,
@@ -111,7 +122,7 @@ function LiteratureScreeningPage() {
     const flag = screenArticles([article])[0];
     if (!flag) {
       toast.info("No safety keywords matched this text.");
-      return;
+      return true;
     }
     setResults((prev) => [
       ...prev.filter((r) => r.flag.article.id !== article.id),
@@ -130,6 +141,7 @@ function LiteratureScreeningPage() {
     ]);
     setScreenedAt((prev) => prev ?? new Date().toISOString());
     toast.success(`Added and screened — flagged (${flag.riskLevel} risk).`);
+    return true;
   }
 
   function screenPasted() {
@@ -137,8 +149,10 @@ function LiteratureScreeningPage() {
     if (!text) return;
     const firstLine = text.split("\n")[0]?.trim() ?? "";
     const title = firstLine.length > 8 ? firstLine.slice(0, 120) : "Pasted article text";
-    addUserArticle(title, text);
-    setPastedText("");
+    if (addUserArticle(title, text)) {
+      setPastedText("");
+      setSourceUrl("");
+    }
   }
 
   async function onFileChosen(file: File) {
@@ -152,12 +166,13 @@ function LiteratureScreeningPage() {
           toast.error("That file appears to be empty.");
           return;
         }
-        addUserArticle(
+        const added = addUserArticle(
           file.name.replace(/\.[^.]+$/, ""),
           text.slice(0, 20_000),
           undefined,
           "Uploaded document",
         );
+        if (added) setSourceUrl("");
       };
       reader.readAsText(file);
       return;
@@ -171,7 +186,7 @@ function LiteratureScreeningPage() {
           toast.error(res.error ?? "Could not extract text from this document.");
           return;
         }
-        addUserArticle(
+        const added = addUserArticle(
           file.name.replace(/\.[^.]+$/, ""),
           res.extracted_text,
           {
@@ -182,6 +197,7 @@ function LiteratureScreeningPage() {
           },
           "Uploaded document",
         );
+        if (added) setSourceUrl("");
         if (res.truncated) {
           toast.info("Document was long — only the first portion was screened.");
         }
@@ -234,6 +250,7 @@ function LiteratureScreeningPage() {
           articleId: result.flag.article.id,
           publication: result.flag.article.publication,
           headline: result.flag.article.title,
+          sourceUrl: normalizeLiteratureSourceUrl(result.flag.article.sourceUrl),
           publicationDate: result.flag.article.date,
           author: result.flag.article.author,
           keywords: result.flag.keywords,
@@ -341,9 +358,21 @@ function LiteratureScreeningPage() {
           <section className="panel space-y-3 p-4">
             <p className="label-caps">Screen your own article</p>
             <p className="text-xs text-muted-foreground">
-              Paste the article's text, or upload the actual document — PDFs and Word files are read
-              with AI before the keyword screen runs.
+              Paste the article's text, or upload the actual document — PDFs and Word files are
+              read with AI before the keyword screen runs. Add its original HTTPS link so
+              reviewers can open the source from Signal review.
             </p>
+            <div className="space-y-1.5">
+              <Label htmlFor="literature-source-url">Original article link (optional)</Label>
+              <Input
+                id="literature-source-url"
+                type="url"
+                inputMode="url"
+                placeholder="https://journal.example/article"
+                value={sourceUrl}
+                onChange={(e) => setSourceUrl(e.target.value)}
+              />
+            </div>
             <Textarea
               rows={5}
               placeholder="Paste the article's text here (title on the first line helps), then screen it…"

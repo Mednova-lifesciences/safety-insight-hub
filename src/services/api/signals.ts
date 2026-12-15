@@ -1,5 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
 import { currentActor, newId, recordAudit, toJson } from "./db";
+import { normalizeLiteratureSourceUrl } from "@/services/literature/screener";
 import type { Signal } from "@/types/pv";
 
 const norm = (s: string) => s.trim().toLowerCase();
@@ -129,6 +130,28 @@ export const signals = {
   },
 
   get: (signalId: string) => readSignal(signalId),
+
+  setLiteratureSourceUrl: async (signalId: string, value: string): Promise<Signal> => {
+    const sourceUrl = normalizeLiteratureSourceUrl(value);
+    if (!sourceUrl) throw new Error("Enter a valid HTTPS link to the original article.");
+
+    const signal = await readSignal(signalId);
+    if (!signal.literature) throw new Error("This signal has no literature source.");
+
+    const next: Signal = {
+      ...signal,
+      literature: { ...signal.literature, sourceUrl },
+    };
+    await saveSignal(next);
+    await recordAudit({
+      action: "SIGNAL_SOURCE_LINK_UPDATED",
+      entity: "Signal",
+      entityId: signalId,
+      previousValue: signal.literature.sourceUrl ?? "No source URL",
+      newValue: sourceUrl,
+    });
+    return next;
+  },
 
   startReview: async (signalId: string): Promise<Signal> => {
     const signal = await readSignal(signalId);

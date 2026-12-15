@@ -1961,6 +1961,7 @@ export interface Signal {
         articleId: string;
         publication: string;
         headline: string;
+        sourceUrl?: string | undefined;
         publicationDate: string;
         author: string;
         keywords: string[];
