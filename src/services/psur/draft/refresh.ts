@@ -32,14 +32,18 @@ export async function refreshDraftFacts(
   ]);
   const drug = catalog.find((d) => d.id === draft.productId);
   if (!drug) throw new Error(`${draft.productName} is no longer in the Drug Catalog.`);
-  const meddra = await meddraLookup(
-    codedReactionCodes((allCases as CaseRecord[]).filter((c) => isProductCase(c, drug))),
+  const includedCases = (allCases as CaseRecord[]).filter(
+    (c) =>
+      isProductCase(c, drug) &&
+      (c.workflowStep === "CLOSED" || draft.manualCaseIds?.includes(c.id)),
   );
+  const meddra = await meddraLookup(codedReactionCodes(includedCases));
   const facts = buildDraftFacts({
     drug,
     periodStart: draft.periodStart,
     dlp: draft.dlp,
     cases: allCases as CaseRecord[],
+    manualCaseIds: draft.manualCaseIds ?? [],
     signals: signalList,
     registrations: regs,
     organisation,

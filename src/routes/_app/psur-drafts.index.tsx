@@ -32,7 +32,7 @@ function DraftsPage() {
     <>
       <PageHeader
         title="PSUR drafts"
-        description="PSURs being written for your own-brand products. Start one from the PSUR calendar."
+        description="Each draft is built for its selected product and reporting interval from that draft’s records and author-supplied evidence."
         actions={
           <Button asChild size="sm" variant="outline">
             <Link to="/psur-calendar">
@@ -42,6 +42,11 @@ function DraftsPage() {
         }
       />
       <div className="space-y-4 p-6">
+        <div className="rounded-md border border-warning/40 bg-warning-soft px-4 py-3 text-sm">
+          The NGC report informs the section and appendix layout only. Its product facts and
+          conclusions are never copied into another product’s PSUR. Missing evidence is flagged for
+          the author to supply or verify.
+        </div>
         {query.error ? (
           <div className="flex gap-2 rounded-md border border-warning/40 bg-warning-soft px-4 py-3 text-sm">
             <AlertTriangle className="mt-0.5 size-4 text-warning" />

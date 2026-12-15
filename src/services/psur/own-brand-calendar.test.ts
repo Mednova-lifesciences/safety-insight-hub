@@ -33,6 +33,7 @@ describe("windowDaysFor", () => {
     expect(windowDaysFor(6)).toBe(70);
     expect(windowDaysFor(12)).toBe(70);
     expect(windowDaysFor(36)).toBe(90);
+    expect(windowDaysFor(60)).toBe(90);
   });
 });
 
@@ -70,6 +71,51 @@ describe("calendarEntry", () => {
     expect(e).toMatchObject({ nextDlp: "2026-09-01", deadline: "2026-11-10", fromBirthDate: true });
     expect(e.status).toBe("DUE_SOON");
   });
+
+  it("uses a five-year manual period when the source records no IBD", () => {
+    const e = calendarEntry(
+      drug({
+        intervalMonths: 60,
+        ibdUnavailableReason: "The supplied report records the IBD as NIL.",
+        manualPeriod: {
+          startDate: "2019-01-31",
+          dlp: "2024-01-30",
+          rationale: "Manually anchored from the supplied report.",
+        },
+      }),
+      "2024-02-01",
+    );
+    expect(e).toMatchObject({
+      periodStart: "2019-01-30",
+      nextDlp: "2024-01-30",
+      fromBirthDate: false,
+      fromManualPeriod: true,
+      status: "IN_PREPARATION",
+    });
+  });
+
+  it("rejects manual periods without an IBD basis or matching interval", () => {
+    const missingBasis = drug({
+      intervalMonths: 60,
+      manualPeriod: {
+        startDate: "2019-01-31",
+        dlp: "2024-01-30",
+        rationale: "Manual dates.",
+      },
+    });
+    expect(calendarEntry(missingBasis, "2024-02-01").status).toBe("NOT_SET_UP");
+
+    const mismatchedPeriod = drug({
+      intervalMonths: 60,
+      ibdUnavailableReason: "The supplied report records the IBD as NIL.",
+      manualPeriod: {
+        startDate: "2019-02-01",
+        dlp: "2024-01-30",
+        rationale: "Manual dates.",
+      },
+    });
+    expect(calendarEntry(mismatchedPeriod, "2024-02-01").status).toBe("NOT_SET_UP");
+  });
 });
 
 describe("buildCalendar", () => {
@@ -91,7 +137,7 @@ const kase = (id: string, receivedDate: string, extra: Partial<CaseSummary> = {}
   reaction: "Rash, itchy",
   seriousness: "NON_SERIOUS",
   outcome: "RECOVERED",
-  workflowStep: "INTAKE",
+  workflowStep: "CLOSED",
   assignedTo: "x",
   receivedDate,
   dueDate: receivedDate,
@@ -102,7 +148,7 @@ const kase = (id: string, receivedDate: string, extra: Partial<CaseSummary> = {}
 });
 
 describe("casesInPeriod", () => {
-  it("takes the product's cases received after the period start up to the DLP", () => {
+  it("takes only closed product cases received after the period start up to the DLP", () => {
     const rows = [
       kase("1", "2026-06-30"),
       kase("2", "2026-07-01"),
@@ -111,6 +157,7 @@ describe("casesInPeriod", () => {
       kase("5", "2026-08-01", { product: "Other" }),
       kase("6", "2026-08-01", { product: "Renamed", productId: "d1" }),
       kase("7", "2026-08-01", { productId: "other-id" }),
+      kase("8", "2026-08-01", { workflowStep: "REVIEW" }),
     ];
     const got = casesInPeriod(rows, drug({}), "2026-06-30", "2026-12-30").map((c) => c.id);
     expect(got).toEqual(["2", "6", "3"]);
