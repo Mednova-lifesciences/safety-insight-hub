@@ -9,12 +9,11 @@
  *
  * Dates are relative to the given day (default today) so the demo always
  * shows the same picture:
- *   - 1 OVERDUE        TEST Amlodipine / TEST Alpha Pharma (6-month cycle)
- *   - 2 DUE SOON       TEST Metformin / TEST Beta Labs (window open now)
- *                      TEST Ceftriaxone / TEST Gamma Health (officer-recorded next DLP)
- *   - 1 CANNOT FORECAST TEST Artemether / TEST Delta Medicines (interval unreadable)
- *   - 1 due later      TEST Losartan / TEST Alpha Pharma
- * 9 reports across 4 MAHs; TEST Alpha Pharma has 2 of 3 submissions late.
+ *   - 1 OVERDUE        Oxus artesunate/amodiaquine (6-month cycle)
+ *   - 2 DUE SOON       Oxus dolutegravir and DLT/LAM/TDF (window open now)
+ *   - 1 CANNOT FORECAST Oxus fixed-dose TB combination (interval unreadable)
+ *   - 1 due later      Oxus artesunate/amodiaquine
+ * 9 reports across Oxus Pharma's registered portfolio.
  */
 import { buildPsurSeed } from "./psur-seed-data.mjs";
 

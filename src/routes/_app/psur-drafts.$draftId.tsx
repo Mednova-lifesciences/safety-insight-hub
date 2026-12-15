@@ -33,6 +33,9 @@ import {
 } from "@/services/psur/draft/presubmission";
 import { recordAudit } from "@/services/api/db";
 import { ClipboardCheck, Download } from "lucide-react";
+import { monitoring, type EvidenceRecord } from "@/services/api/monitoring";
+import { Checkbox } from "@/components/ui/checkbox";
+import type { ApprovedExternalEvidence } from "@/services/psur/draft/drafts";
 
 const CHECK_TONE: Record<CheckResult, Tone> = {
   PASS: "success",
@@ -106,6 +109,128 @@ const SOURCE_LABEL = {
   AUTHOR: "Written by the author",
 } as const;
 
+function ApprovedEvidenceSelector({
+  draft,
+  sectionId,
+  onChange,
+}: {
+  draft: PsurDraft;
+  sectionId: DraftSectionId;
+  onChange: (draft: PsurDraft) => void;
+}) {
+  const [evidence, setEvidence] = useState<EvidenceRecord[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [searched, setSearched] = useState(false);
+
+  if (!(["S11", "S14", "S15"] as DraftSectionId[]).includes(sectionId)) return null;
+
+  async function search() {
+    setBusy(true);
+    try {
+      const result = await monitoring.sync({
+        product: draft.productName,
+        sources: ["pubmed", "europepmc", "openfda_drug", "openfda_device", "clinicaltrials", "fda_recalls", "nafdac"],
+      });
+      setEvidence(result.evidence);
+      setSearched(true);
+      toast.success(`${result.evidence.length} external evidence record(s) returned.`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not search external evidence.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function toggle(record: EvidenceRecord, checked: boolean) {
+    const actor = currentActor();
+    const now = new Date().toISOString();
+    const existing = draft.approvedExternalEvidence ?? [];
+    let next: ApprovedExternalEvidence[];
+
+    if (checked) {
+      const found = existing.find((item) => item.internalId === record.internal_id);
+      if (found) {
+        next = existing.map((item) => item.internalId === record.internal_id
+          ? { ...item, psurSections: [...new Set([...item.psurSections, sectionId])] }
+          : item);
+      } else {
+        next = [...existing, {
+          internalId: record.internal_id,
+          title: record.title,
+          sourceName: record.source_name,
+          sourceType: record.source_type,
+          evidenceClass: record.evidence_class,
+          jurisdiction: record.jurisdiction,
+          publicationDate: record.publication_date,
+          retrievedAt: record.retrieved_at,
+          originalUrl: record.original_url,
+          doi: record.doi,
+          pmid: record.pmid,
+          abstract: record.abstract,
+          psurSections: [sectionId],
+          signalStatus: record.signal_status,
+          reviewer: actor.name,
+          approvedAt: now,
+        }];
+      }
+    } else {
+      next = existing
+        .map((item) => item.internalId === record.internal_id
+          ? { ...item, psurSections: item.psurSections.filter((id) => id !== sectionId) }
+          : item)
+        .filter((item) => item.psurSections.length > 0);
+    }
+
+    try {
+      onChange(await psurDrafts.update(draft, { approvedExternalEvidence: next }, `External evidence selection updated for ${sectionHeading(SECTION_BY_ID[sectionId])}`));
+      toast.success(checked ? "External evidence approved for this PSUR section." : "Evidence removed from this PSUR section.");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not save evidence selection.");
+    }
+  }
+
+  const approved = draft.approvedExternalEvidence ?? [];
+
+  return (
+    <Section
+      title="Reviewer-approved external evidence"
+      description="Search live scientific and public-safety sources, then select the records to include in this PSUR section. Multiple selections are allowed."
+      actions={<Button size="sm" variant="outline" disabled={busy} onClick={search}>{busy ? "Searching…" : "Search external sources"}</Button>}
+    >
+      {!searched ? (
+        <p className="text-sm text-muted-foreground">No live search has been run for this section yet.</p>
+      ) : evidence.length === 0 ? (
+        <p className="text-sm text-muted-foreground">No evidence was returned. The source-health results remain visible on the Literature & Global Safety Monitoring page.</p>
+      ) : (
+        <div className="max-h-96 space-y-2 overflow-y-auto">
+          {evidence.map((record) => {
+            const isApproved = approved.some((item) => item.internalId === record.internal_id && item.psurSections.includes(sectionId));
+            return (
+              <label key={record.internal_id} className="flex cursor-pointer items-start gap-3 rounded-md border border-border p-3">
+                <Checkbox
+                  checked={isApproved}
+                  onCheckedChange={(checked) => void toggle(record, checked === true)}
+                  aria-label={`Approve ${record.title}`}
+                />
+                <span className="min-w-0 flex-1">
+                  <span className="block text-sm font-medium">{record.title}</span>
+                  <span className="mono-num block text-xs text-muted-foreground">
+                    {record.source_name} · {record.jurisdiction} · {record.publication_date ?? "Date not reported"}
+                  </span>
+                  {record.evidence_class === "PASSIVE_SURVEILLANCE" ? (
+                    <span className="mt-1 block text-xs text-warning">Suspected association; not proof of causality or incidence.</span>
+                  ) : null}
+                  <a className="mt-1 block text-xs text-primary underline" href={record.original_url} target="_blank" rel="noreferrer">Open original source</a>
+                </span>
+              </label>
+            );
+          })}
+        </div>
+      )}
+    </Section>
+  );
+}
+
 function SectionEditor({
   draft,
   id,
@@ -148,6 +273,7 @@ function SectionEditor({
 
   return (
     <div className="space-y-4">
+      <ApprovedEvidenceSelector draft={draft} sectionId={id} onChange={onChange} />
       <Section
         title={sectionHeading(s)}
         description={s.guidance}

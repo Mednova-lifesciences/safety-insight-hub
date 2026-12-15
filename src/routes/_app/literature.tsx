@@ -19,11 +19,12 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+import { monitoring, type EvidenceRecord, type SourceSyncStatus } from "@/services/api/monitoring";
 
 export const Route = createFileRoute("/_app/literature")({
   head: () => ({
     meta: [
-      { title: "Literature screening — MedNova PV Assist" },
+      { title: "Literature & Global Safety Monitoring — MedNova PV Assist" },
       {
         name: "description",
         content:
@@ -61,6 +62,12 @@ function LiteratureScreeningPage() {
   const [screening, setScreening] = useState(false);
   const [extractingDoc, setExtractingDoc] = useState(false);
   const [results, setResults] = useState<ScreeningResult[]>([]);
+  const [externalEvidence, setExternalEvidence] = useState<EvidenceRecord[]>([]);
+  const [sourceStatus, setSourceStatus] = useState<SourceSyncStatus[]>([]);
+  const [sourceRunAt, setSourceRunAt] = useState<string | null>(null);
+  const [activeCategory, setActiveCategory] = useState<EvidenceRecord["source_type"] | "ALL">("ALL");
+  const [articleUrl, setArticleUrl] = useState("");
+  const [retrievingUrl, setRetrievingUrl] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const allArticles = useMemo(() => [...DEMO_LITERATURE_ARTICLES, ...userArticles], [userArticles]);
@@ -75,9 +82,20 @@ function LiteratureScreeningPage() {
 
   async function runScreening() {
     setScreening(true);
-    // A short pause makes the pass feel deliberate rather than instant —
-    // this mirrors a batch job a reviewer watches complete.
-    await new Promise((resolve) => setTimeout(resolve, 600));
+    try {
+      const synced = await monitoring.sync({
+        product: "Dolutegravir",
+        synonyms: ["Lamivudine", "Tenofovir", "Artesunate", "Amodiaquine", "Rifampicin", "Isoniazid", "Pyrazinamide", "Ethambutol", "Abacavir"],
+        sources: ["pubmed", "europepmc", "openfda_drug", "openfda_device", "clinicaltrials", "fda_recalls", "nafdac"],
+      });
+      setExternalEvidence(synced.evidence);
+      setSourceStatus(synced.source_status);
+      setSourceRunAt(synced.run_completed_at);
+      toast.success(`${synced.evidence.length} external evidence record(s) retrieved and deduplicated.`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Global safety monitoring could not start.");
+    }
+
     const flagged = screenArticles(allArticles);
     setResults(
       flagged.map((flag) => ({
@@ -152,6 +170,28 @@ function LiteratureScreeningPage() {
     if (addUserArticle(title, text)) {
       setPastedText("");
       setSourceUrl("");
+    }
+  }
+
+  async function retrieveArticleUrl() {
+    const url = articleUrl.trim();
+    if (!url) return;
+    setRetrievingUrl(true);
+    try {
+      const result = await monitoring.retrieveUrl(url);
+      addUserArticle(
+        result.title,
+        result.text || result.title,
+        undefined,
+        result.publication || "Public article / safety information",
+        result.canonical_url,
+      );
+      toast.success(result.error ?? `Article URL processed as ${result.extraction_status.toLowerCase().replaceAll("_", " ")}.`);
+      setArticleUrl("");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "The article URL could not be retrieved.");
+    } finally {
+      setRetrievingUrl(false);
     }
   }
 
@@ -294,8 +334,8 @@ function LiteratureScreeningPage() {
   return (
     <>
       <PageHeader
-        title="Literature screening"
-        description="Weekly local-literature surveillance required by NAFDAC GVP: journals and health news that global indexes never see. The keyword engine flags first; the AI assist adds a structured clinical reading; a human decides what becomes a signal."
+        title="Literature & Global Safety Monitoring"
+        description="Scientific literature, regulatory safety updates, public adverse-event data, recalls, field safety notices and clinical-trial evidence. AI supports screening but does not decide signals or PSUR inclusion."
         actions={
           <Button
             variant="outline"
@@ -317,20 +357,19 @@ function LiteratureScreeningPage() {
 
         <div className="grid gap-4 lg:grid-cols-[1fr_1fr]">
           <section className="panel space-y-3 p-4">
-            <p className="label-caps">Weekly corpus</p>
+            <p className="label-caps">Global monitoring corpus</p>
             <p className="text-sm text-muted-foreground">
-              {DEMO_LITERATURE_ARTICLES.length} indexed local publications are pre-loaded for this
-              demonstration
-              {userArticles.length > 0 ? `, plus ${userArticles.length} you added` : ""}. In
-              production this runs nightly against journal RSS feeds and health news sources.
+              {externalEvidence.length > 0
+                ? `${externalEvidence.length} retrieved evidence records across connected sources. Demo records are shown separately and never counted as live retrieval.`
+                : "Run a synchronization to retrieve real PubMed, Europe PMC, OpenFDA and ClinicalTrials.gov evidence."}
             </p>
             <div className="flex flex-wrap items-center gap-2">
               <Button size="sm" disabled={screening} onClick={runScreening}>
-                <ScanSearch className="size-4" /> {screening ? "Screening…" : "Run screening now"}
+                <ScanSearch className="size-4" /> {screening ? "Synchronizing…" : "Run monitoring now"}
               </Button>
-              {screenedAt ? (
+              {sourceRunAt ? (
                 <span className="mono-num text-xs text-muted-foreground">
-                  Last screened {screenedAt.slice(0, 16).replace("T", " ")}
+                  Last synchronized {sourceRunAt.slice(0, 16).replace("T", " ")}
                 </span>
               ) : null}
             </div>
@@ -351,22 +390,39 @@ function LiteratureScreeningPage() {
           </section>
 
           <section className="panel space-y-3 p-4">
-            <p className="label-caps">Screen your own article</p>
+            <p className="label-caps">Screen your own article or notice</p>
             <p className="text-xs text-muted-foreground">
               Paste the article's text, or upload the actual document — PDFs and Word files are
               extracted server-side and read with AI before the keyword screen runs. Add its
               original HTTPS link so reviewers can open the source from Signal review.
             </p>
-            <div className="space-y-1.5">
-              <Label htmlFor="literature-source-url">Original article link (optional)</Label>
-              <Input
-                id="literature-source-url"
-                type="url"
-                inputMode="url"
-                placeholder="https://journal.example/article"
-                value={sourceUrl}
-                onChange={(e) => setSourceUrl(e.target.value)}
-              />
+            <div className="space-y-2">
+              <div className="space-y-1.5">
+                <Label htmlFor="literature-source-url">Original article link (optional)</Label>
+                <Input
+                  id="literature-source-url"
+                  type="url"
+                  inputMode="url"
+                  placeholder="https://journal.example/article"
+                  value={sourceUrl}
+                  onChange={(e) => setSourceUrl(e.target.value)}
+                />
+              </div>
+              <div className="flex gap-2">
+                <Input
+                  value={articleUrl}
+                  onChange={(event) => setArticleUrl(event.target.value)}
+                  placeholder="https://official source or publication URL"
+                />
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={!articleUrl.trim() || retrievingUrl}
+                  onClick={retrieveArticleUrl}
+                >
+                  {retrievingUrl ? "Retrieving…" : "Retrieve URL"}
+                </Button>
+              </div>
             </div>
             <Textarea
               rows={5}
@@ -407,6 +463,101 @@ function LiteratureScreeningPage() {
             </div>
           </section>
         </div>
+
+        {sourceStatus.length > 0 ? (
+          <section className="panel p-4">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <p className="label-caps">Source synchronization health</p>
+              {sourceRunAt ? <span className="mono-num text-xs text-muted-foreground">Run completed {sourceRunAt.slice(0, 16).replace("T", " ")}</span> : null}
+            </div>
+            <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-5">
+              {sourceStatus.map((source) => (
+                <div key={source.source} className="rounded-md border border-border px-3 py-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-xs font-medium">{source.source}</p>
+                    <StatusPill tone={source.status === "OPERATIONAL" ? "success" : source.status === "NOT_CONFIGURED" ? "neutral" : "warning"}>{source.status}</StatusPill>
+                  </div>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    {source.records_retrieved} retrieved · {source.duplicates} duplicates
+                  </p>
+                  {source.message ? <p className="mt-1 text-xs text-warning">{source.message}</p> : null}
+                </div>
+              ))}
+            </div>
+          </section>
+        ) : null}
+
+        {externalEvidence.length > 0 ? (
+          <section className="space-y-3">
+            <div className="flex flex-wrap items-center gap-2">
+              {(["ALL", "SCIENTIFIC_LITERATURE", "REGULATORY_SAFETY_UPDATE", "PUBLIC_ADVERSE_EVENT", "RECALL_FSN", "CLINICAL_TRIAL"] as const).map((category) => (
+                <Button
+                  key={category}
+                  size="sm"
+                  variant={activeCategory === category ? "default" : "outline"}
+                  onClick={() => setActiveCategory(category)}
+                >
+                  {category === "ALL" ? "All evidence" : category === "PUBLIC_ADVERSE_EVENT" ? "Public adverse-event data" : category === "RECALL_FSN" ? "Recalls and FSNs" : category === "REGULATORY_SAFETY_UPDATE" ? "Regulatory updates" : category === "SCIENTIFIC_LITERATURE" ? "Scientific literature" : "Clinical trials"}
+                </Button>
+              ))}
+            </div>
+
+            {externalEvidence
+              .filter((record) => activeCategory === "ALL" || record.source_type === activeCategory)
+              .map((record) => (
+                <article key={record.internal_id} className="panel space-y-3 p-4">
+                  <div className="flex flex-wrap items-start gap-2">
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-medium">{record.title}</p>
+                      <p className="mono-num mt-1 text-xs text-muted-foreground">
+                        {record.source_name} · {record.jurisdiction} · {record.publication_date || "Publication date not reported"} · Retrieved {record.retrieved_at.slice(0, 10)}
+                      </p>
+                    </div>
+                    <StatusPill tone="assist">{record.evidence_category}</StatusPill>
+                    <StatusPill tone="neutral">{record.extraction_status.replaceAll("_", " ")}</StatusPill>
+                  </div>
+                  {record.abstract ? <p className="border-l-2 border-border pl-3 text-sm text-muted-foreground">{record.abstract}</p> : null}
+                  {record.evidence_class === "PASSIVE_SURVEILLANCE" ? (
+                    <p className="rounded-md border border-warning/30 bg-warning-soft px-3 py-2 text-xs">
+                      Passive-surveillance record: suspected association, not verified causality and not suitable for incidence calculations.
+                    </p>
+                  ) : null}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button asChild size="sm" variant="outline">
+                      <a href={record.original_url} target="_blank" rel="noreferrer">Open original source</a>
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => setExternalEvidence((items) => items.map((item) => item.internal_id === record.internal_id ? { ...item, screening_status: "INCLUDED_IN_PSUR" } : item))}
+                    >
+                      Include in PSUR
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => setExternalEvidence((items) => items.map((item) => item.internal_id === record.internal_id ? { ...item, screening_status: "EXCLUDED_FROM_PSUR" } : item))}
+                    >
+                      Exclude from PSUR
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => setExternalEvidence((items) => items.map((item) => item.internal_id === record.internal_id ? { ...item, signal_status: "POTENTIAL" } : item))}
+                    >
+                      Create signal candidate
+                    </Button>
+                    <StatusPill tone={record.screening_status === "INCLUDED_IN_PSUR" ? "success" : record.screening_status === "EXCLUDED_FROM_PSUR" ? "critical" : "neutral"}>
+                      PSUR: {record.screening_status.replaceAll("_", " ")}
+                    </StatusPill>
+                    <StatusPill tone={record.signal_status === "POTENTIAL" ? "warning" : "neutral"}>
+                      Signal: {record.signal_status.replaceAll("_", " ")}
+                    </StatusPill>
+                  </div>
+                </article>
+              ))}
+          </section>
+        ) : null}
 
         {results.length > 0 ? (
           <section className="space-y-3">

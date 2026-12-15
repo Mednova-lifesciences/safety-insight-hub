@@ -1040,6 +1040,26 @@ class AiLiteratureAnalysis(BaseModel):
     risk_level: Literal["HIGH", "MODERATE", "LOW"] = "MODERATE"
     summary: str = ""
     rationale: str = ""
+    title: str = ""
+    authors: list[str] = Field(default_factory=list)
+    journal: str = ""
+    publication_date: str = ""
+    doi: str = ""
+    pmid: str = ""
+    study_design: str = "Not reported"
+    study_population: str = "Not reported"
+    participant_count: str = "Not reported"
+    comparator: str = "Not reported"
+    exposure_period: str = "Not reported"
+    main_safety_outcomes: list[str] = Field(default_factory=list)
+    known_risk_status: Literal["KNOWN_RISK", "POTENTIAL_NEW_RISK", "CHANGE_IN_KNOWN_RISK", "UNCLEAR", "NOT_ASSESSED"] = "NOT_ASSESSED"
+    clinical_relevance: str = "Not reported"
+    limitations: list[str] = Field(default_factory=list)
+    extraction_confidence: Literal["HIGH", "MODERATE", "LOW", "UNCERTAIN"] = "UNCERTAIN"
+    potential_signal_candidate: Literal["YES", "NO", "UNCERTAIN"] = "UNCERTAIN"
+    additional_review_needed: str = ""
+    supporting_excerpts: list[dict[str, str]] = Field(default_factory=list)
+    information_gaps: list[str] = Field(default_factory=list)
 
     @model_validator(mode="before")
     @classmethod

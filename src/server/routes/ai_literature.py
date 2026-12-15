@@ -89,6 +89,26 @@ class LiteratureAnalysisOut(BaseModel):
     risk_level: Literal["HIGH", "MODERATE", "LOW"]
     summary: str
     rationale: str
+    title: str = ""
+    authors: list[str] = []
+    journal: str = ""
+    publication_date: str = ""
+    doi: str = ""
+    pmid: str = ""
+    study_design: str = "Not reported"
+    study_population: str = "Not reported"
+    participant_count: str = "Not reported"
+    comparator: str = "Not reported"
+    exposure_period: str = "Not reported"
+    main_safety_outcomes: list[str] = []
+    known_risk_status: Literal["KNOWN_RISK", "POTENTIAL_NEW_RISK", "CHANGE_IN_KNOWN_RISK", "UNCLEAR", "NOT_ASSESSED"] = "NOT_ASSESSED"
+    clinical_relevance: str = "Not reported"
+    limitations: list[str] = []
+    extraction_confidence: Literal["HIGH", "MODERATE", "LOW", "UNCERTAIN"] = "UNCERTAIN"
+    potential_signal_candidate: Literal["YES", "NO", "UNCERTAIN"] = "UNCERTAIN"
+    additional_review_needed: str = ""
+    supporting_excerpts: list[dict[str, str]] = []
+    information_gaps: list[str] = []
 
 
 class LiteratureAnalyzeResponse(BaseModel):
@@ -132,6 +152,26 @@ async def _run_analysis(
                 risk_level=parsed.risk_level,
                 summary=parsed.summary,
                 rationale=parsed.rationale,
+                title=parsed.title,
+                authors=parsed.authors,
+                journal=parsed.journal,
+                publication_date=parsed.publication_date,
+                doi=parsed.doi,
+                pmid=parsed.pmid,
+                study_design=parsed.study_design,
+                study_population=parsed.study_population,
+                participant_count=parsed.participant_count,
+                comparator=parsed.comparator,
+                exposure_period=parsed.exposure_period,
+                main_safety_outcomes=parsed.main_safety_outcomes,
+                known_risk_status=parsed.known_risk_status,
+                clinical_relevance=parsed.clinical_relevance,
+                limitations=parsed.limitations,
+                extraction_confidence=parsed.extraction_confidence,
+                potential_signal_candidate=parsed.potential_signal_candidate,
+                additional_review_needed=parsed.additional_review_needed,
+                supporting_excerpts=parsed.supporting_excerpts,
+                information_gaps=parsed.information_gaps,
             ),
             True,
             completion.model,

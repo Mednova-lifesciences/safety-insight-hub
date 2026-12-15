@@ -12,6 +12,25 @@ export interface SectionState {
   reviewed?: { by: string; at: string } | undefined;
 }
 
+export interface ApprovedExternalEvidence {
+  internalId: string;
+  title: string;
+  sourceName: string;
+  sourceType: string;
+  evidenceClass: string;
+  jurisdiction: string;
+  publicationDate?: string | null;
+  retrievedAt: string;
+  originalUrl: string;
+  doi?: string | null;
+  pmid?: string | null;
+  abstract?: string | null;
+  psurSections: DraftSectionId[];
+  signalStatus: "NOT_ASSESSED" | "POTENTIAL" | "UNDER_ASSESSMENT" | "ACCEPTED" | "NOT_VALIDATED" | "MONITOR";
+  reviewer: string;
+  approvedAt: string;
+}
+
 export interface PsurDraft {
   id: string;
   productId: string;
@@ -26,6 +45,8 @@ export interface PsurDraft {
   sections: Partial<Record<DraftSectionId, SectionState>>;
   /** Facts from the safety database, as last refreshed. */
   facts?: DraftFacts | undefined;
+  /** External evidence explicitly selected by a human reviewer for PSUR use. */
+  approvedExternalEvidence?: ApprovedExternalEvidence[] | undefined;
   createdBy: string;
   createdAt: string;
   updatedAt: string;
