@@ -27,10 +27,12 @@ import {
   type Tone,
 } from "@/components/pv/primitives";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { usePermission } from "@/lib/auth";
 import type { Signal } from "@/types/pv";
+import { normalizeLiteratureSourceUrl } from "@/services/literature/screener";
 
 export const Route = createFileRoute("/_app/signals")({
   head: () => ({
@@ -78,6 +80,7 @@ function SignalCard({
   const [rationale, setRationale] = useState("");
   const [busy, setBusy] = useState(false);
   const [expanded, setExpanded] = useState(false);
+  const [literatureSourceUrl, setLiteratureSourceUrl] = useState("");
 
   async function decide() {
     if (rationale.trim().length < 10) {
@@ -175,6 +178,58 @@ function SignalCard({
               <p className="mono-num mt-1 text-xs">
                 {s.literature.publication} · {s.literature.publicationDate} · {s.literature.author}
               </p>
+              {normalizeLiteratureSourceUrl(s.literature.sourceUrl) ? (
+                <a
+                  href={normalizeLiteratureSourceUrl(s.literature.sourceUrl)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="mt-1 inline-block text-xs text-primary underline underline-offset-2"
+                >
+                  Open original source
+                </a>
+              ) : (
+                <div className="mt-1 space-y-2">
+                  <p className="text-xs text-muted-foreground">
+                    No original article link was supplied with this record.
+                  </p>
+                  {canDecide ? (
+                    <form
+                      className="flex flex-wrap gap-2"
+                      onSubmit={async (e) => {
+                        e.preventDefault();
+                        setBusy(true);
+                        try {
+                          await signalsApi.setLiteratureSourceUrl(s.id, literatureSourceUrl);
+                          toast.success("Original source link saved to the signal history.");
+                          setLiteratureSourceUrl("");
+                          onChanged();
+                        } catch (err) {
+                          toast.error(
+                            err instanceof Error
+                              ? err.message
+                              : "Could not save the original source link.",
+                          );
+                        } finally {
+                          setBusy(false);
+                        }
+                      }}
+                    >
+                      <Input
+                        type="url"
+                        inputMode="url"
+                        aria-label="Original article HTTPS link"
+                        placeholder="https://journal.example/article"
+                        value={literatureSourceUrl}
+                        onChange={(e) => setLiteratureSourceUrl(e.target.value)}
+                        required
+                      />
+                      <Button size="sm" type="submit" variant="outline" disabled={busy}>
+                        Save source link
+                      </Button>
+                    </form>
+                  ) : null}
+                </div>
+              )}
               <p className="mt-0.5 text-xs">{s.literature.headline}</p>
               <p className="mt-1.5 border-l-2 border-border pl-2 text-xs italic text-muted-foreground">
                 {s.literature.contextSnippet}

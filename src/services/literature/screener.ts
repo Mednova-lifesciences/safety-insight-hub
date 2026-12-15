@@ -11,11 +11,22 @@ export interface LiteratureArticle {
   id: string;
   title: string;
   publication: string;
+  sourceUrl?: string | undefined;
   /** YYYY-MM-DD */
   date: string;
   author: string;
   text: string;
   origin: "demo" | "user";
+}
+
+export function normalizeLiteratureSourceUrl(value: string | undefined): string | undefined {
+  if (!value?.trim()) return undefined;
+  try {
+    const url = new URL(value.trim());
+    return url.protocol === "https:" && !url.username && !url.password ? url.toString() : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 export type LiteratureRiskLevel = "HIGH" | "MODERATE";

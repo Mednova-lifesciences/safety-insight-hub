@@ -1174,12 +1174,12 @@ function SettingsPage() {
         <ProfileSection />
         <ChangePasswordSection />
         {canConfigureIntake ? <WhatsAppIntakeSection /> : null}
-        {isManager || isAssessor ? <RegulatoryProfileSection /> : null}
+        {isAssessor ? <RegulatoryProfileSection /> : null}
         {isManager ? <OrganizationSection /> : null}
         {canDeleteOrganization ? <DangerZone /> : null}
         {/* Last on purpose: this list only grows, one row per new word. */}
-        {isManager || isAssessor ? <C17RuleSection canEdit={isAssessor} /> : null}
-        {isManager || isAssessor ? <OutcomeTermsSection /> : null}
+        {isAssessor ? <C17RuleSection canEdit /> : null}
+        {isAssessor ? <OutcomeTermsSection /> : null}
         {isAssessor ? <ProductIbdsSection /> : null}
       </div>
     </>

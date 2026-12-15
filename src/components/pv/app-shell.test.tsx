@@ -128,3 +128,15 @@ describe("the Processing pages", () => {
     expect(seen("PEER_REVIEWER")).toEqual(["/e2b", "/line-list", "/psur"]);
   });
 });
+
+describe("the PV Manager sidebar", () => {
+  it.each(["/icsr/new", "/whatsapp-intake", "/literature"])(
+    "hides %s from the Manager without hiding it from Coordinators",
+    (path) => {
+      const item = navItems.find((i) => i.to === path);
+      expect(item).toBeDefined();
+      expect(canSee("PV_MANAGER", item!)).toBe(false);
+      expect(canSee("PV_COORDINATOR", item!)).toBe(true);
+    },
+  );
+});
