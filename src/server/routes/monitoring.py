@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import ipaddress
 import logging
@@ -22,7 +23,9 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 MAX_RESULTS = 25
+SOURCE_SEARCH_TIMEOUT_SECONDS = 10.0
 HTTP_TIMEOUT = httpx.Timeout(20.0, connect=8.0)
+SOURCE_HTTP_TIMEOUT = httpx.Timeout(SOURCE_SEARCH_TIMEOUT_SECONDS, connect=4.0)
 NCBI_EMAIL = ""
 
 
@@ -180,7 +183,7 @@ async def _pubmed_search(product: str, synonyms: list[str], from_date: Optional[
 
     headers = {"User-Agent": "SafetyCore/1.0 (global pharmacovigilance monitoring)"}
     try:
-        async with httpx.AsyncClient(timeout=HTTP_TIMEOUT, headers=headers) as client:
+        async with httpx.AsyncClient(timeout=SOURCE_HTTP_TIMEOUT, headers=headers) as client:
             search = await client.get("https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi", params=params)
             search.raise_for_status()
             ids = search.json().get("esearchresult", {}).get("idlist", [])
@@ -271,7 +274,7 @@ async def _europepmc_search(product: str, synonyms: list[str], from_date: Option
         query = f"({term}) AND FIRST_PDATE:[{first} TO {last}]"
     params = {"query": query, "format": "json", "pageSize": str(MAX_RESULTS), "resultType": "core"}
     try:
-        async with httpx.AsyncClient(timeout=HTTP_TIMEOUT, headers={"User-Agent": "SafetyCore/1.0 (global pharmacovigilance monitoring)"}) as client:
+        async with httpx.AsyncClient(timeout=SOURCE_HTTP_TIMEOUT, headers={"User-Agent": "SafetyCore/1.0 (global pharmacovigilance monitoring)"}) as client:
             response = await client.get("https://www.ebi.ac.uk/europepmc/webservices/rest/search", params=params)
             response.raise_for_status()
             payload = response.json()
@@ -327,7 +330,7 @@ async def _openfda_search(product: str, synonyms: list[str], device: bool = Fals
     if api_key:
         params["api_key"] = api_key
     try:
-        async with httpx.AsyncClient(timeout=HTTP_TIMEOUT, headers={"User-Agent": "SafetyCore/1.0 (public safety monitoring)"}) as client:
+        async with httpx.AsyncClient(timeout=SOURCE_HTTP_TIMEOUT, headers={"User-Agent": "SafetyCore/1.0 (public safety monitoring)"}) as client:
             response = await client.get(endpoint, params=params)
             response.raise_for_status()
             payload = response.json()
@@ -395,7 +398,7 @@ async def _clinicaltrials_search(product: str, synonyms: list[str]) -> tuple[lis
     term = _query_term(product, synonyms)
     params = {"query.term": term, "pageSize": str(MAX_RESULTS), "format": "json"}
     try:
-        async with httpx.AsyncClient(timeout=HTTP_TIMEOUT, headers={"User-Agent": "SafetyCore/1.0 (global safety monitoring)"}) as client:
+        async with httpx.AsyncClient(timeout=SOURCE_HTTP_TIMEOUT, headers={"User-Agent": "SafetyCore/1.0 (global safety monitoring)"}) as client:
             response = await client.get("https://clinicaltrials.gov/api/v2/studies", params=params)
             response.raise_for_status()
             payload = response.json()
@@ -447,7 +450,7 @@ async def _openfda_recall_search(product: str, synonyms: list[str]) -> tuple[lis
     if api_key:
         params["api_key"] = api_key
     try:
-        async with httpx.AsyncClient(timeout=HTTP_TIMEOUT, headers={"User-Agent": "SafetyCore/1.0 (public safety monitoring)"}) as client:
+        async with httpx.AsyncClient(timeout=SOURCE_HTTP_TIMEOUT, headers={"User-Agent": "SafetyCore/1.0 (public safety monitoring)"}) as client:
             response = await client.get("https://api.fda.gov/drug/enforcement.json", params=params)
             response.raise_for_status()
             payload = response.json()
@@ -492,7 +495,7 @@ async def _nafdac_page_search(product: str, synonyms: list[str]) -> tuple[list[E
     term = _query_term(product, synonyms)
     url = "https://nafdac.gov.ng/our-services/pharmacovigilance-post-market-surveillance/recalls-safety-alerts/"
     try:
-        async with httpx.AsyncClient(timeout=HTTP_TIMEOUT, follow_redirects=True, headers={"User-Agent": "SafetyCore/1.0 (Nigeria safety monitoring)"}) as client:
+        async with httpx.AsyncClient(timeout=SOURCE_HTTP_TIMEOUT, follow_redirects=True, headers={"User-Agent": "SafetyCore/1.0 (Nigeria safety monitoring)"}) as client:
             response = await client.get(url)
             response.raise_for_status()
             html = response.text
@@ -541,7 +544,7 @@ async def _ema_search(product: str, synonyms: list[str]) -> tuple[list[EvidenceR
     terms = _unique_strings([product, *synonyms])
     url = "https://www.ema.europa.eu/en/news"
     try:
-        async with httpx.AsyncClient(timeout=HTTP_TIMEOUT, follow_redirects=True, headers={"User-Agent": "SafetyCore/1.0 (official EMA public safety monitoring)"}) as client:
+        async with httpx.AsyncClient(timeout=SOURCE_HTTP_TIMEOUT, follow_redirects=True, headers={"User-Agent": "SafetyCore/1.0 (official EMA public safety monitoring)"}) as client:
             response = await client.get(url)
             response.raise_for_status()
         from bs4 import BeautifulSoup
@@ -593,7 +596,7 @@ async def _mhra_search(product: str, synonyms: list[str]) -> tuple[list[Evidence
     terms = _unique_strings([product, *synonyms])
     url = "https://www.gov.uk/drug-device-alerts.atom"
     try:
-        async with httpx.AsyncClient(timeout=HTTP_TIMEOUT, follow_redirects=True, headers={"User-Agent": "SafetyCore/1.0 (MHRA public safety monitoring)"}) as client:
+        async with httpx.AsyncClient(timeout=SOURCE_HTTP_TIMEOUT, follow_redirects=True, headers={"User-Agent": "SafetyCore/1.0 (MHRA public safety monitoring)"}) as client:
             response = await client.get(url)
             response.raise_for_status()
         import xml.etree.ElementTree as ET
@@ -648,7 +651,7 @@ async def _tga_search(product: str, synonyms: list[str]) -> tuple[list[EvidenceR
     url = "https://www.tga.gov.au/search"
     params = {"search_api_fulltext": query}
     try:
-        async with httpx.AsyncClient(timeout=HTTP_TIMEOUT, follow_redirects=True, headers={"User-Agent": "SafetyCore/1.0 (TGA public safety monitoring)"}) as client:
+        async with httpx.AsyncClient(timeout=SOURCE_HTTP_TIMEOUT, follow_redirects=True, headers={"User-Agent": "SafetyCore/1.0 (TGA public safety monitoring)"}) as client:
             response = await client.get(url, params=params)
             response.raise_for_status()
         from bs4 import BeautifulSoup
@@ -702,7 +705,7 @@ async def _healthcanada_search(product: str, synonyms: list[str]) -> tuple[list[
     url = "https://recalls-rappels.canada.ca/en/search/site"
     params = {"search_api_fulltext": query}
     try:
-        async with httpx.AsyncClient(timeout=HTTP_TIMEOUT, follow_redirects=True, headers={"User-Agent": "SafetyCore/1.0 (Health Canada public safety monitoring)"}) as client:
+        async with httpx.AsyncClient(timeout=SOURCE_HTTP_TIMEOUT, follow_redirects=True, headers={"User-Agent": "SafetyCore/1.0 (Health Canada public safety monitoring)"}) as client:
             response = await client.get(url, params=params)
             response.raise_for_status()
         from bs4 import BeautifulSoup
@@ -770,31 +773,43 @@ def _deduplicate(records: list[EvidenceRecord]) -> tuple[list[EvidenceRecord], i
 
 
 async def _persist_external_evidence(db, organization_id: str, product_id: Optional[str], records: list[EvidenceRecord]) -> dict[str, str]:
-    persisted: dict[str, str] = {}
-    for record in records:
-        existing = await db.query(
+    if not records:
+        return {}
+
+    fingerprints = list(dict.fromkeys(record.duplicate_fingerprint for record in records))
+    existing_rows = []
+    for offset in range(0, len(fingerprints), 100):
+        existing_rows.extend(await db.query(
             "pv_external_evidence",
-            filters={"organization_id": organization_id, "duplicate_fingerprint": record.duplicate_fingerprint},
-            select="id",
-        )
-        if existing:
-            persisted[record.internal_id] = existing[0]["id"]
-            continue
+            filters={
+                "organization_id": organization_id,
+                "duplicate_fingerprint": fingerprints[offset : offset + 100],
+            },
+            select="id,duplicate_fingerprint",
+        ))
+    persisted_by_fingerprint = {
+        row["duplicate_fingerprint"]: row["id"] for row in existing_rows
+    }
 
-        def iso_date(value: Optional[str]) -> Optional[str]:
-            if not value:
-                return None
-            if len(value) >= 10:
-                candidate = value[:10]
-                try:
-                    datetime.strptime(candidate, "%Y-%m-%d")
-                    return candidate
-                except ValueError:
-                    return None
+    def iso_date(value: Optional[str]) -> Optional[str]:
+        if not value:
             return None
+        if len(value) >= 10:
+            candidate = value[:10]
+            try:
+                datetime.strptime(candidate, "%Y-%m-%d")
+                return candidate
+            except ValueError:
+                return None
+        return None
 
+    inserts = []
+    for record in records:
+        if record.duplicate_fingerprint in persisted_by_fingerprint:
+            continue
         evidence_id = f"evidence-{uuid.uuid4().hex[:16]}"
-        await db.query("pv_external_evidence", method="POST", data={
+        persisted_by_fingerprint[record.duplicate_fingerprint] = evidence_id
+        inserts.append({
             "id": evidence_id,
             "organization_id": organization_id,
             "product_id": product_id,
@@ -832,8 +847,17 @@ async def _persist_external_evidence(db, organization_id: str, product_id: Optio
             "is_demo": record.is_demo,
             "data": record.model_dump(),
         })
-        persisted[record.internal_id] = evidence_id
-    return persisted
+    for offset in range(0, len(inserts), 100):
+        await db.query(
+            "pv_external_evidence",
+            method="POST",
+            data=inserts[offset : offset + 100],
+        )
+
+    return {
+        record.internal_id: persisted_by_fingerprint[record.duplicate_fingerprint]
+        for record in records
+    }
 
 
 @router.post("/sync", response_model=MonitoringSyncResponse)
@@ -881,72 +905,60 @@ async def sync_monitoring(request: MonitorRequest, user: AuthenticatedUser = Dep
             return _unique_strings([*plan.get("primaryTerms", []), *plan.get("tier2", [])])
         return effective_synonyms
 
-    if "pubmed" in selected:
-        records, status = await _pubmed_search(effective_product, source_terms("pubmed"), request.from_date, request.to_date)
+    source_searches = [
+        ("pubmed", "PubMed", lambda: _pubmed_search(effective_product, source_terms("pubmed"), request.from_date, request.to_date)),
+        ("europepmc", "Europe PMC", lambda: _europepmc_search(effective_product, source_terms("europepmc"), request.from_date, request.to_date)),
+        ("openfda_drug", "FDA FAERS", lambda: _openfda_search(effective_product, source_terms("openfda_drug"), device=False)),
+        ("openfda_device", "FDA MAUDE", lambda: _openfda_search(effective_product, source_terms("openfda_device"), device=True)),
+        ("clinicaltrials", "ClinicalTrials.gov", lambda: _clinicaltrials_search(effective_product, source_terms("clinicaltrials"))),
+        ("fda_recalls", "FDA Drug Recalls", lambda: _openfda_recall_search(effective_product, source_terms("fda_recalls"))),
+        ("nafdac", "NAFDAC", lambda: _nafdac_page_search(effective_product, source_terms("nafdac"))),
+        ("ema", "EMA", lambda: _ema_search(effective_product, source_terms("ema"))),
+        ("mhra", "MHRA", lambda: _mhra_search(effective_product, source_terms("mhra"))),
+        ("tga", "TGA", lambda: _tga_search(effective_product, source_terms("tga"))),
+        ("health_canada", "Health Canada", lambda: _healthcanada_search(effective_product, source_terms("health_canada"))),
+    ]
+    selected_searches = [
+        (
+            key,
+            name,
+            asyncio.create_task(
+                asyncio.wait_for(search(), timeout=SOURCE_SEARCH_TIMEOUT_SECONDS)
+            ),
+        )
+        for key, name, search in source_searches
+        if key in selected
+    ]
+    for key, name, _ in source_searches:
+        if key not in selected:
+            statuses.append(SyncSourceStatus(source=name, status="NOT_CONFIGURED"))
+
+    source_results = await asyncio.gather(
+        *(task for _, _, task in selected_searches),
+        return_exceptions=True,
+    )
+    for (key, name, _), result in zip(selected_searches, source_results):
+        if isinstance(result, asyncio.CancelledError):
+            raise result
+        if isinstance(result, BaseException):
+            logger.error(
+                "Monitoring source %s failed",
+                key,
+                exc_info=(type(result), result, result.__traceback__),
+            )
+            statuses.append(SyncSourceStatus(
+                source=name,
+                status="TEMPORARILY_UNAVAILABLE" if isinstance(result, TimeoutError) else "ERROR",
+                message=(
+                    "The source did not respond before the monitoring timeout."
+                    if isinstance(result, TimeoutError)
+                    else "The source request failed."
+                ),
+            ))
+            continue
+        records, status = result
         evidence.extend(records)
         statuses.append(status)
-    else:
-        statuses.append(SyncSourceStatus(source="PubMed", status="NOT_CONFIGURED"))
-    if "europepmc" in selected:
-        records, status = await _europepmc_search(effective_product, source_terms("europepmc"), request.from_date, request.to_date)
-        evidence.extend(records)
-        statuses.append(status)
-    else:
-        statuses.append(SyncSourceStatus(source="Europe PMC", status="NOT_CONFIGURED"))
-    if "openfda_drug" in selected:
-        records, status = await _openfda_search(effective_product, source_terms("openfda_drug"), device=False)
-        evidence.extend(records)
-        statuses.append(status)
-    else:
-        statuses.append(SyncSourceStatus(source="FDA FAERS", status="NOT_CONFIGURED"))
-    if "openfda_device" in selected:
-        records, status = await _openfda_search(effective_product, source_terms("openfda_device"), device=True)
-        evidence.extend(records)
-        statuses.append(status)
-    else:
-        statuses.append(SyncSourceStatus(source="FDA MAUDE", status="NOT_CONFIGURED"))
-    if "clinicaltrials" in selected:
-        records, status = await _clinicaltrials_search(effective_product, source_terms("clinicaltrials"))
-        evidence.extend(records)
-        statuses.append(status)
-    else:
-        statuses.append(SyncSourceStatus(source="ClinicalTrials.gov", status="NOT_CONFIGURED"))
-    if "fda_recalls" in selected:
-        records, status = await _openfda_recall_search(effective_product, source_terms("fda_recalls"))
-        evidence.extend(records)
-        statuses.append(status)
-    else:
-        statuses.append(SyncSourceStatus(source="FDA Drug Recalls", status="NOT_CONFIGURED"))
-    if "nafdac" in selected:
-        records, status = await _nafdac_page_search(effective_product, source_terms("nafdac"))
-        evidence.extend(records)
-        statuses.append(status)
-    else:
-        statuses.append(SyncSourceStatus(source="NAFDAC", status="NOT_CONFIGURED"))
-    if "ema" in selected:
-        records, status = await _ema_search(effective_product, source_terms("ema"))
-        evidence.extend(records)
-        statuses.append(status)
-    else:
-        statuses.append(SyncSourceStatus(source="EMA", status="NOT_CONFIGURED"))
-    if "mhra" in selected:
-        records, status = await _mhra_search(effective_product, source_terms("mhra"))
-        evidence.extend(records)
-        statuses.append(status)
-    else:
-        statuses.append(SyncSourceStatus(source="MHRA", status="NOT_CONFIGURED"))
-    if "tga" in selected:
-        records, status = await _tga_search(effective_product, source_terms("tga"))
-        evidence.extend(records)
-        statuses.append(status)
-    else:
-        statuses.append(SyncSourceStatus(source="TGA", status="NOT_CONFIGURED"))
-    if "health_canada" in selected:
-        records, status = await _healthcanada_search(effective_product, source_terms("health_canada"))
-        evidence.extend(records)
-        statuses.append(status)
-    else:
-        statuses.append(SyncSourceStatus(source="Health Canada", status="NOT_CONFIGURED"))
 
     evidence, duplicate_count = _deduplicate(evidence)
 
@@ -969,7 +981,15 @@ async def sync_monitoring(request: MonitorRequest, user: AuthenticatedUser = Dep
         status.duplicates = duplicate_count if status.source == "PubMed" else 0
     for status in statuses:
         if status.status == "OPERATIONAL":
-            status.new_records = sum(1 for record in evidence if status.source in record.source_name)
+            status.new_records = sum(
+                1
+                for record in evidence
+                if status.source.lower() in record.source_name.lower()
+                or (
+                    status.source == "FDA Drug Recalls"
+                    and record.source_name.startswith("FDA Drug Enforcement")
+                )
+            )
 
     if request.product_id and profile_snapshot:
         db = get_supabase_client()
@@ -986,25 +1006,27 @@ async def sync_monitoring(request: MonitorRequest, user: AuthenticatedUser = Dep
             "tga": "TGA",
             "health_canada": "Health Canada",
         }
+        status_name_by_key = {"fda_recalls": "FDA Drug Recalls"}
+        monitoring_run_rows = []
+        evidence_match_rows = []
         for source in sorted(selected):
             plan = build_product_search_query(request.product_id, {
                 **profile_snapshot,
                 "version": profile_version,
             }, source)
             source_name = source_name_by_key.get(source, source)
-            status_row = next((row for row in statuses if row.source == source_name or row.source.lower() in source_name.lower()), None)
+            status_name = status_name_by_key.get(source, source_name)
+            status_row = next((row for row in statuses if row.source == status_name or row.source.lower() in source_name.lower()), None)
             source_status = status_row.status if status_row else "NOT_CONFIGURED"
             records_returned = status_row.records_retrieved if status_row else 0
 
             matches = [record for record in evidence if record.source_name == source_name or (source == "openfda_drug" and record.source_name.startswith("FDA FAERS")) or (source == "openfda_device" and record.source_name.startswith("FDA MAUDE")) or (source == "fda_recalls" and record.source_name.startswith("FDA Drug Enforcement"))]
-            match_counts = {"EXACT_PRODUCT": 0, "STRONG_POTENTIAL": 0, "RELATED_PRODUCT": 0, "UNCERTAIN": 0, "IRRELEVANT": 0}
-
             run_id = f"pmr-{uuid.uuid4().hex[:12]}"
             relevant = sum(1 for record in matches if record.match_class in {"EXACT_PRODUCT", "STRONG_POTENTIAL", "RELATED_PRODUCT"})
             uncertain = sum(1 for record in matches if record.match_class == "UNCERTAIN")
             irrelevant = sum(1 for record in matches if record.match_class == "IRRELEVANT")
 
-            await db.query("pv_product_monitoring_runs", method="POST", data={
+            monitoring_run_rows.append({
                 "id": run_id,
                 "organization_id": user.organization_id,
                 "product_id": request.product_id,
@@ -1029,8 +1051,7 @@ async def sync_monitoring(request: MonitorRequest, user: AuthenticatedUser = Dep
 
             for record in matches:
                 match = classify_product_match(profile_snapshot, record.model_dump())
-                match_counts[match["matchClass"]] = match_counts.get(match["matchClass"], 0) + 1
-                await db.query("pv_product_evidence_matches", method="POST", data={
+                evidence_match_rows.append({
                     "id": f"pem-{uuid.uuid4().hex[:12]}",
                     "organization_id": user.organization_id,
                     "product_id": request.product_id,
@@ -1046,6 +1067,14 @@ async def sync_monitoring(request: MonitorRequest, user: AuthenticatedUser = Dep
                     "confidence": match["confidence"],
                     "reviewer_status": "PENDING_REVIEW",
                 })
+        if monitoring_run_rows:
+            await db.query("pv_product_monitoring_runs", method="POST", data=monitoring_run_rows)
+        for offset in range(0, len(evidence_match_rows), 100):
+            await db.query(
+                "pv_product_evidence_matches",
+                method="POST",
+                data=evidence_match_rows[offset : offset + 100],
+            )
 
     return MonitoringSyncResponse(
         evidence=evidence,
