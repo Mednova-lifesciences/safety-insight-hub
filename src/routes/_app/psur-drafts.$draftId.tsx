@@ -758,6 +758,11 @@ function DraftWorkspace() {
 
   async function exportDocx(version: DraftVersion) {
     setExporting(version);
+    toast.message(
+      version === "clean"
+        ? "Preparing clean PSUR draft…"
+        : "Preparing working PSUR draft…",
+    );
     try {
       await downloadDraftDocx(draft, version);
       await recordAudit({
