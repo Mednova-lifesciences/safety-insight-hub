@@ -304,11 +304,12 @@ function DrugFormDialog({ drug, onSaved }: { drug?: CatalogDrug; onSaved: () => 
                 <Label>Maintained identifiers</Label>
                 <Button size="sm" variant="ghost" onClick={() => setIdentifiers((items) => [...items, { id: "", productId: drug?.id ?? "", identifierType: "OTHER", value: "", verificationStatus: "SUGGESTED", active: true }])}>Add identifier</Button>
               </div>
-              {identifiers.map((identifier, index) => (
-                <div key={identifier.id || index} className="grid gap-2 sm:grid-cols-[10rem_1fr_9rem]">
+              {identifiers.filter((identifier) => identifier.active).map((identifier, index) => (
+                <div key={identifier.id || index} className="grid gap-2 sm:grid-cols-[10rem_1fr_9rem_auto]">
                   <Input value={identifier.identifierType} onChange={(e) => setIdentifiers((items) => items.map((item, i) => i === index ? { ...item, identifierType: e.target.value } : item))} placeholder="Identifier type" />
                   <Input value={identifier.value} onChange={(e) => setIdentifiers((items) => items.map((item, i) => i === index ? { ...item, value: e.target.value } : item))} placeholder="Identifier value" />
-                  <Button size="sm" variant={identifier.verificationStatus === "VERIFIED" ? "default" : "outline"} onClick={() => setIdentifiers((items) => items.map((item, i) => i === index ? { ...item, verificationStatus: item.verificationStatus === "VERIFIED" ? "SUGGESTED" : "VERIFIED" } : item))}>{identifier.verificationStatus}</Button>
+                  <Button size="sm" variant={identifier.verificationStatus === "VERIFIED" ? "default" : "outline"} onClick={() => setIdentifiers((items) => items.map((item, i) => i === index ? { ...item, verificationStatus: item.verificationStatus === "VERIFIED" ? "SUGGESTED" : item.verificationStatus === "SUGGESTED" ? "REJECTED" : "VERIFIED" } : item))}>{identifier.verificationStatus}</Button>
+                  <Button size="sm" variant="ghost" onClick={() => setIdentifiers((items) => items.map((item, i) => i === index ? { ...item, active: false, verificationStatus: "REJECTED" } : item))}>Remove</Button>
                 </div>
               ))}
             </div>

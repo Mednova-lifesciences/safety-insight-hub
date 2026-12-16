@@ -22,6 +22,11 @@ import { Textarea } from "@/components/ui/textarea";
 import { monitoring, type EvidenceRecord, type SourceSyncStatus } from "@/services/api/monitoring";
 import { products as productsApi, type CatalogDrug } from "@/services/api/products";
 import { usePvQuery } from "@/lib/data-source";
+import {
+  productSearchProfiles,
+  type ProductIdentifier,
+  type ProductSearchProfile,
+} from "@/services/api/product-search-profile";
 
 export const Route = createFileRoute("/_app/literature")({
   head: () => ({
@@ -71,6 +76,8 @@ function LiteratureScreeningPage() {
   const [articleUrl, setArticleUrl] = useState("");
   const [retrievingUrl, setRetrievingUrl] = useState(false);
   const [selectedProductId, setSelectedProductId] = useState("");
+  const [selectedProfile, setSelectedProfile] = useState<ProductSearchProfile | null>(null);
+  const [selectedIdentifiers, setSelectedIdentifiers] = useState<ProductIdentifier[]>([]);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const productQuery = usePvQuery(
@@ -390,15 +397,49 @@ function LiteratureScreeningPage() {
                 id="literature-product"
                 className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
                 value={selectedProductId}
-                onChange={(event) => setSelectedProductId(event.target.value)}
+                onChange={async (event) => {
+                  const productId = event.target.value;
+                  setSelectedProductId(productId);
+                  setSelectedProfile(null);
+                  setSelectedIdentifiers([]);
+                  if (productId) {
+                    try {
+                      const [profile, identifiers] = await Promise.all([
+                        productSearchProfiles.get(productId),
+                        productSearchProfiles.listIdentifiers(productId),
+                      ]);
+                      setSelectedProfile(profile);
+                      setSelectedIdentifiers(identifiers.filter((identifier) => identifier.active));
+                    } catch (err) {
+                      toast.error(err instanceof Error ? err.message : "Could not load the product search profile.");
+                    }
+                  }
+                }}
               >
                 <option value="">Select a registered product</option>
                 {(productQuery.data?.data ?? []).map((drug) => (
                   <option key={drug.id} value={drug.id}>{drug.name}</option>
                 ))}
               </select>
-              {selectedProductId ? (
-                <p className="text-xs text-muted-foreground">Searches use this registered product's Product Search Profile.</p>
+              {selectedProductId && selectedProfile ? (
+                <div className="space-y-1 rounded-md border border-border p-2">
+                  <p className="text-xs text-muted-foreground">Verified profile identities</p>
+                  <div className="flex flex-wrap gap-1">
+                    {[selectedProfile.registeredName, selectedProfile.inn, selectedProfile.genericName, ...selectedProfile.brandNames, ...selectedProfile.activeIngredients]
+                      .filter((value, index, values): value is string => !!value && values.indexOf(value) === index)
+                      .map((value) => <StatusPill key={value} tone="success">{value}</StatusPill>) }
+                  </div>
+                  {selectedIdentifiers.filter((identifier) => identifier.verificationStatus === "VERIFIED").length > 0 ? (
+                    <p className="text-xs text-muted-foreground">
+                      Verified identifiers: {selectedIdentifiers.filter((identifier) => identifier.verificationStatus === "VERIFIED").map((identifier) => `${identifier.identifierType}: ${identifier.value}`).join(" · ")}
+                    </p>
+                  ) : null}
+                  {selectedIdentifiers.filter((identifier) => identifier.verificationStatus === "SUGGESTED").length > 0 ? (
+                    <p className="text-xs text-warning">
+                      Suggested, unverified: {selectedIdentifiers.filter((identifier) => identifier.verificationStatus === "SUGGESTED").map((identifier) => identifier.value).join(" · ")}
+                    </p>
+                  ) : null}
+                </div>
               ) : (
                 <p className="text-xs text-warning">A registered product is required for production global monitoring.</p>
               )}

@@ -65,6 +65,10 @@ class EvidenceRecord(BaseModel):
     ai_relevance: Optional[str] = None
     ai_rationale: Optional[str] = None
     is_demo: bool = False
+    match_class: Optional[Literal["EXACT_PRODUCT", "STRONG_POTENTIAL", "RELATED_PRODUCT", "UNCERTAIN", "IRRELEVANT"]] = None
+    matched_identifier: Optional[str] = None
+    match_reason: Optional[str] = None
+    match_confidence: Optional[float] = None
 
 
 class SyncSourceStatus(BaseModel):
@@ -527,6 +531,73 @@ def _deduplicate(records: list[EvidenceRecord]) -> tuple[list[EvidenceRecord], i
     return unique, duplicates
 
 
+async def _persist_external_evidence(db, organization_id: str, product_id: Optional[str], records: list[EvidenceRecord]) -> dict[str, str]:
+    persisted: dict[str, str] = {}
+    for record in records:
+        existing = await db.query(
+            "pv_external_evidence",
+            filters={"organization_id": organization_id, "duplicate_fingerprint": record.duplicate_fingerprint},
+            select="id",
+        )
+        if existing:
+            persisted[record.internal_id] = existing[0]["id"]
+            continue
+
+        def iso_date(value: Optional[str]) -> Optional[str]:
+            if not value:
+                return None
+            if len(value) >= 10:
+                candidate = value[:10]
+                try:
+                    datetime.strptime(candidate, "%Y-%m-%d")
+                    return candidate
+                except ValueError:
+                    return None
+            return None
+
+        evidence_id = f"evidence-{uuid.uuid4().hex[:16]}"
+        await db.query("pv_external_evidence", method="POST", data={
+            "id": evidence_id,
+            "organization_id": organization_id,
+            "product_id": product_id,
+            "source_name": record.source_name,
+            "source_type": record.source_type,
+            "evidence_class": record.evidence_class,
+            "evidence_category": record.evidence_category,
+            "source_record_id": record.source_record_id,
+            "original_url": record.original_url,
+            "canonical_url": record.canonical_url,
+            "title": record.title,
+            "authors": record.authors,
+            "publisher": record.publisher,
+            "abstract": record.abstract,
+            "content": record.content,
+            "doi": record.doi,
+            "pmid": record.pmid,
+            "pmcid": record.pmcid,
+            "jurisdiction": record.jurisdiction,
+            "publication_date": iso_date(record.publication_date),
+            "retrieved_at": record.retrieved_at,
+            "search_query": record.search_query,
+            "retrieval_method": record.retrieval_method,
+            "full_text_available": record.full_text_available,
+            "extraction_status": record.extraction_status,
+            "duplicate_fingerprint": record.duplicate_fingerprint,
+            "product_match_evidence": {
+                "matchClass": record.match_class,
+                "matchedIdentifier": record.matched_identifier,
+                "reason": record.match_reason,
+                "confidence": record.match_confidence,
+            },
+            "ai_relevance": record.ai_relevance,
+            "ai_rationale": record.ai_rationale,
+            "is_demo": record.is_demo,
+            "data": record.model_dump(),
+        })
+        persisted[record.internal_id] = evidence_id
+    return persisted
+
+
 @router.post("/sync", response_model=MonitoringSyncResponse)
 async def sync_monitoring(request: MonitorRequest, user: AuthenticatedUser = Depends(get_current_user)):
     evidence: list[EvidenceRecord] = []
@@ -555,53 +626,83 @@ async def sync_monitoring(request: MonitorRequest, user: AuthenticatedUser = Dep
         ])
 
     term = _query_term(effective_product, effective_synonyms)
-    source_query_plans: list[dict] = []
 
     selected = {source.lower() for source in request.sources}
+    source_query_plans: list[dict] = []
+    if request.product_id and profile_snapshot:
+        for source in sorted(selected):
+            source_query_plans.append(build_product_search_query(request.product_id, {
+                **profile_snapshot,
+                "version": profile_version,
+            }, source))
+
+    plan_by_source = {plan["source"]: plan for plan in source_query_plans}
+    def source_terms(source: str) -> list[str]:
+        plan = plan_by_source.get(source)
+        if plan:
+            return _unique_strings([*plan.get("primaryTerms", []), *plan.get("tier2", [])])
+        return effective_synonyms
+
     if "pubmed" in selected:
-        records, status = await _pubmed_search(effective_product, effective_synonyms, request.from_date, request.to_date)
+        records, status = await _pubmed_search(effective_product, source_terms("pubmed"), request.from_date, request.to_date)
         evidence.extend(records)
         statuses.append(status)
     else:
         statuses.append(SyncSourceStatus(source="PubMed", status="NOT_CONFIGURED"))
     if "europepmc" in selected:
-        records, status = await _europepmc_search(effective_product, effective_synonyms, request.from_date, request.to_date)
+        records, status = await _europepmc_search(effective_product, source_terms("europepmc"), request.from_date, request.to_date)
         evidence.extend(records)
         statuses.append(status)
     else:
         statuses.append(SyncSourceStatus(source="Europe PMC", status="NOT_CONFIGURED"))
     if "openfda_drug" in selected:
-        records, status = await _openfda_search(effective_product, effective_synonyms, device=False)
+        records, status = await _openfda_search(effective_product, source_terms("openfda_drug"), device=False)
         evidence.extend(records)
         statuses.append(status)
     else:
         statuses.append(SyncSourceStatus(source="FDA FAERS", status="NOT_CONFIGURED"))
     if "openfda_device" in selected:
-        records, status = await _openfda_search(effective_product, effective_synonyms, device=True)
+        records, status = await _openfda_search(effective_product, source_terms("openfda_device"), device=True)
         evidence.extend(records)
         statuses.append(status)
     else:
         statuses.append(SyncSourceStatus(source="FDA MAUDE", status="NOT_CONFIGURED"))
     if "clinicaltrials" in selected:
-        records, status = await _clinicaltrials_search(effective_product, effective_synonyms)
+        records, status = await _clinicaltrials_search(effective_product, source_terms("clinicaltrials"))
         evidence.extend(records)
         statuses.append(status)
     else:
         statuses.append(SyncSourceStatus(source="ClinicalTrials.gov", status="NOT_CONFIGURED"))
     if "fda_recalls" in selected:
-        records, status = await _openfda_recall_search(effective_product, effective_synonyms)
+        records, status = await _openfda_recall_search(effective_product, source_terms("fda_recalls"))
         evidence.extend(records)
         statuses.append(status)
     else:
         statuses.append(SyncSourceStatus(source="FDA Drug Recalls", status="NOT_CONFIGURED"))
     if "nafdac" in selected:
-        records, status = await _nafdac_page_search(effective_product, effective_synonyms)
+        records, status = await _nafdac_page_search(effective_product, source_terms("nafdac"))
         evidence.extend(records)
         statuses.append(status)
     else:
         statuses.append(SyncSourceStatus(source="NAFDAC", status="NOT_CONFIGURED"))
 
     evidence, duplicate_count = _deduplicate(evidence)
+
+    if request.product_id and profile_snapshot:
+        matched_evidence: list[EvidenceRecord] = []
+        for record in evidence:
+            match = classify_product_match(profile_snapshot, record.model_dump())
+            matched_evidence.append(record.model_copy(update={
+                "match_class": match["matchClass"],
+                "matched_identifier": effective_product,
+                "match_reason": match["reason"],
+                "match_confidence": match["confidence"],
+            }))
+        evidence = matched_evidence
+
+    db = get_supabase_client()
+    persisted_evidence_ids = await _persist_external_evidence(db, user.organization_id, request.product_id, evidence)
+
     for status in statuses:
         status.duplicates = duplicate_count if status.source == "PubMed" else 0
     for status in statuses:
@@ -610,22 +711,33 @@ async def sync_monitoring(request: MonitorRequest, user: AuthenticatedUser = Dep
 
     if request.product_id and profile_snapshot:
         db = get_supabase_client()
+        source_name_by_key = {
+            "pubmed": "PubMed / NCBI",
+            "europepmc": "Europe PMC",
+            "openfda_drug": "FDA FAERS / OpenFDA",
+            "openfda_device": "FDA MAUDE / OpenFDA",
+            "clinicaltrials": "ClinicalTrials.gov",
+            "fda_recalls": "FDA Drug Enforcement / Recall",
+            "nafdac": "NAFDAC",
+        }
         for source in sorted(selected):
             plan = build_product_search_query(request.product_id, {
                 **profile_snapshot,
                 "version": profile_version,
             }, source)
-            source_query_plans.append(plan)
-
-            status_row = next((row for row in statuses if row.source.lower().replace(" / ", " ") in source or source in row.source.lower()), None)
-            source_name = status_row.source if status_row else source
+            source_name = source_name_by_key.get(source, source)
+            status_row = next((row for row in statuses if row.source == source_name or row.source.lower() in source_name.lower()), None)
             source_status = status_row.status if status_row else "NOT_CONFIGURED"
             records_returned = status_row.records_retrieved if status_row else 0
 
-            matches = [record for record in evidence if record.source_name == source_name]
+            matches = [record for record in evidence if record.source_name == source_name or (source == "openfda_drug" and record.source_name.startswith("FDA FAERS")) or (source == "openfda_device" and record.source_name.startswith("FDA MAUDE")) or (source == "fda_recalls" and record.source_name.startswith("FDA Drug Enforcement"))]
             match_counts = {"EXACT_PRODUCT": 0, "STRONG_POTENTIAL": 0, "RELATED_PRODUCT": 0, "UNCERTAIN": 0, "IRRELEVANT": 0}
 
             run_id = f"pmr-{uuid.uuid4().hex[:12]}"
+            relevant = sum(1 for record in matches if record.match_class in {"EXACT_PRODUCT", "STRONG_POTENTIAL", "RELATED_PRODUCT"})
+            uncertain = sum(1 for record in matches if record.match_class == "UNCERTAIN")
+            irrelevant = sum(1 for record in matches if record.match_class == "IRRELEVANT")
+
             await db.query("pv_product_monitoring_runs", method="POST", data={
                 "id": run_id,
                 "organization_id": user.organization_id,
@@ -643,6 +755,9 @@ async def sync_monitoring(request: MonitorRequest, user: AuthenticatedUser = Dep
                 "records_returned": records_returned,
                 "new_records": status_row.new_records if status_row else 0,
                 "duplicates": status_row.duplicates if status_row else 0,
+                "relevant_matches": relevant,
+                "uncertain_matches": uncertain,
+                "irrelevant_matches": irrelevant,
                 "data": {"queryPlan": plan, "sourceStatus": status_row.model_dump() if status_row else {}},
             })
 
@@ -654,7 +769,7 @@ async def sync_monitoring(request: MonitorRequest, user: AuthenticatedUser = Dep
                     "organization_id": user.organization_id,
                     "product_id": request.product_id,
                     "monitoring_run_id": run_id,
-                    "evidence_id": record.internal_id,
+                    "evidence_id": persisted_evidence_ids.get(record.internal_id, record.internal_id),
                     "source_name": record.source_name,
                     "original_source_record_id": record.source_record_id,
                     "original_url": record.original_url,

@@ -93,6 +93,19 @@ export const productSearchProfiles = {
     const actor = currentActor();
     const existing = await readProfile(profile.productId);
     const version = (existing?.version ?? 0) + 1;
+    const missingInformation = profile.productType === "MEDICAL_DEVICE"
+      ? [
+          ...(!profile.deviceName ? ["Registered device name"] : []),
+          ...(!profile.manufacturer ? ["Manufacturer"] : []),
+          ...(profile.modelNumbers.length === 0 && profile.catalogueNumbers.length === 0 && profile.udidi.length === 0 ? ["Model, catalogue or UDI identifier"] : []),
+        ]
+      : [
+          ...(!profile.registeredName ? ["Registered product name"] : []),
+          ...(profile.activeIngredients.length === 0 && !profile.inn ? ["INN or active ingredient"] : []),
+          ...(!profile.manufacturer ? ["Manufacturer"] : []),
+          ...(!profile.dosageForm ? ["Dosage form"] : []),
+        ];
+    profile = { ...profile, missingInformation };
     const now = new Date().toISOString();
 
     if (existing) {
@@ -102,7 +115,7 @@ export const productSearchProfiles = {
           profile: toJson(profile),
           product_type: profile.productType,
           version,
-          missing_required_information: toJson(profile.missingInformation),
+          missing_required_information: profile.missingInformation,
           updated_at: now,
         })
         .eq("product_id", profile.productId)
@@ -117,7 +130,7 @@ export const productSearchProfiles = {
         profile: toJson(profile),
         version,
         status: "ACTIVE",
-        missing_required_information: toJson(profile.missingInformation),
+        missing_required_information: profile.missingInformation,
         created_by: actor.name,
       });
       if (error) throw new Error(error.message);
