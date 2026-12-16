@@ -543,6 +543,23 @@ function PsurCalendarPage() {
     () => demoCases,
   );
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["products"] });
+  async function refreshCalendar() {
+    const result = await productsQuery.refetch();
+    if (result.isError) {
+      toast.error(`Could not refresh the PSUR calendar: ${result.error.message}`);
+      return;
+    }
+    const products = result.data?.data ?? [];
+    const ownBrandProducts = products.filter((product) => product.ownBrand);
+    const scheduledProducts = ownBrandProducts.filter(
+      (product) =>
+        product.psur?.intervalMonths &&
+        (product.psur.ibd || product.psur.lastDlp || product.psur.manualPeriod),
+    );
+    toast.success(
+      `Calendar refreshed — ${ownBrandProducts.length} own-brand product(s), ${scheduledProducts.length} with a schedule.`,
+    );
+  }
 
   return (
     <>
@@ -555,9 +572,10 @@ function PsurCalendarPage() {
               size="sm"
               variant="outline"
               disabled={productsQuery.isFetching}
-              onClick={() => void productsQuery.refetch()}
+              onClick={() => void refreshCalendar()}
             >
-              <RefreshCw className="size-4" /> Refresh
+              <RefreshCw className={`size-4 ${productsQuery.isFetching ? "animate-spin" : ""}`} />
+              {productsQuery.isFetching ? "Refreshing…" : "Refresh"}
             </Button>
             <Button asChild size="sm" variant="outline">
               <Link to="/psur">

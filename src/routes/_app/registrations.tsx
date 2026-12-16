@@ -446,6 +446,17 @@ function RegistrationsPage() {
     retry: (count, err) => !(err instanceof RegistrationsNotSetUpError) && count < 2,
   });
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["registrations"] });
+  async function refreshRegistrations() {
+    const result = await query.refetch();
+    if (result.isError) {
+      toast.error(`Could not refresh registrations: ${result.error.message}`);
+      return;
+    }
+    const refreshed = result.data ?? [];
+    toast.success(
+      `Registrations refreshed — ${refreshed.filter((item) => item.status === "ACTIVE").length} active, ${refreshed.filter((item) => item.status === "WITHDRAWN").length} withdrawn.`,
+    );
+  }
   const notSetUp =
     query.error instanceof RegistrationsNotSetUpError ||
     (query.error ? isNotConfigured(query.error) : false);
@@ -467,9 +478,10 @@ function RegistrationsPage() {
               size="sm"
               variant="outline"
               disabled={query.isFetching}
-              onClick={() => void query.refetch()}
+              onClick={() => void refreshRegistrations()}
             >
-              <RefreshCw className="size-4" /> Refresh
+              <RefreshCw className={`size-4 ${query.isFetching ? "animate-spin" : ""}`} />
+              {query.isFetching ? "Refreshing…" : "Refresh"}
             </Button>
             {query.isSuccess ? <RegistrationDialog onSaved={refresh} /> : null}
           </div>
