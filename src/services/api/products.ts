@@ -15,6 +15,13 @@ export interface CatalogDrug {
   ownBrand?: boolean | undefined;
   /** PSUR schedule, for own-brand products. */
   psur?: PsurSchedule | undefined;
+  nafdacRegistrationNumber?: string | undefined;
+  sourceReportedStatus?: string | undefined;
+  approvalDate?: string | undefined;
+  expiryDate?: string | undefined;
+  sourceUrl?: string | undefined;
+  /** Presentation-only provenance for schedules supplied by the Oxus demo overlay. */
+  psurScheduleSource?: "EXISTING_DRAFT" | "ILLUSTRATIVE" | undefined;
 }
 
 export interface PsurSchedule {

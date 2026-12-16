@@ -38,6 +38,7 @@ import { usePermission } from "@/lib/auth";
 import { products as productsApi, type CatalogDrug } from "@/services/api/products";
 import { cases as casesApi } from "@/services/api/cases";
 import { demoCases, demoProducts } from "@/services/demo/dataset";
+import { oxusCalendarCatalog } from "@/services/demo/oxus-regulatory-presentation";
 import { addDaysIso, todayIso } from "@/services/api/regulatory-clock";
 import {
   PSUR_INTERVALS,
@@ -142,7 +143,9 @@ function ScheduleDialog({ drug, onSaved }: { drug: CatalogDrug; onSaved: () => v
         ? {
             startDate: manualStartDate,
             dlp: manualDlp,
-            rationale: "Manually anchored because no IBD or previous DLP is available.",
+            rationale:
+              drug.psur?.manualPeriod?.rationale ??
+              "Manually anchored because no IBD or previous DLP is available.",
           }
         : undefined,
     };
@@ -409,20 +412,17 @@ function DraftButton({ entry, drafts }: { entry: CalendarEntry; drafts: PsurDraf
 function CalendarTable({
   entries,
   cases,
+  drafts,
   onSaved,
 }: {
   entries: CalendarEntry[];
   cases: CaseSummary[];
+  drafts: PsurDraft[];
   onSaved: () => void;
 }) {
   const canManage = usePermission("catalog.manage");
   const canRecord = usePermission("psur.review");
   const canDraft = usePermission("case.assign");
-  const draftsQuery = useQuery({
-    queryKey: ["psur-drafts"],
-    queryFn: () => psurDrafts.list(),
-    retry: false,
-  });
   const today = todayIso();
 
   return (
@@ -458,6 +458,16 @@ function CalendarTable({
                   <tr key={e.drug.id} className="border-b border-border last:border-0">
                     <td className="px-3 py-2">
                       <p className="font-medium">{e.drug.name}</p>
+                      {e.drug.psurScheduleSource === "ILLUSTRATIVE" ? (
+                        <p className="text-xs font-medium text-warning-foreground">
+                          Illustrative demo schedule — verify before use
+                        </p>
+                      ) : null}
+                      {e.drug.psurScheduleSource === "EXISTING_DRAFT" ? (
+                        <p className="text-xs text-muted-foreground">
+                          Anchored to saved PSUR draft
+                        </p>
+                      ) : null}
                       {e.drug.psur?.lastSubmittedOn ? (
                         <p className="text-xs text-muted-foreground">
                           Last submitted {e.drug.psur.lastSubmittedOn}
@@ -515,7 +525,7 @@ function CalendarTable({
                             onSaved={onSaved}
                           />
                         ) : null}
-                        {canDraft ? <DraftButton entry={e} drafts={draftsQuery.data} /> : null}
+                        {canDraft ? <DraftButton entry={e} drafts={drafts} /> : null}
                         {canManage ? <ScheduleDialog drug={e.drug} onSaved={onSaved} /> : null}
                       </div>
                     </td>
@@ -542,14 +552,30 @@ function PsurCalendarPage() {
     () => casesApi.list(),
     () => demoCases,
   );
+  const draftsQuery = useQuery({
+    queryKey: ["psur-drafts"],
+    queryFn: () => psurDrafts.list(),
+    retry: false,
+  });
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["products"] });
   async function refreshCalendar() {
-    const result = await productsQuery.refetch();
+    const [result, draftResult] = await Promise.all([
+      productsQuery.refetch(),
+      draftsQuery.refetch(),
+    ]);
     if (result.isError) {
       toast.error(`Could not refresh the PSUR calendar: ${result.error.message}`);
       return;
     }
-    const products = result.data?.data ?? [];
+    if (draftResult.isError) {
+      toast.error(`Could not refresh saved PSUR drafts: ${draftResult.error.message}`);
+      return;
+    }
+    const products = oxusCalendarCatalog(
+      result.data?.data ?? [],
+      draftResult.data ?? [],
+      todayIso(),
+    );
     const ownBrandProducts = products.filter((product) => product.ownBrand);
     const scheduledProducts = ownBrandProducts.filter(
       (product) =>
@@ -571,11 +597,13 @@ function PsurCalendarPage() {
             <Button
               size="sm"
               variant="outline"
-              disabled={productsQuery.isFetching}
+              disabled={productsQuery.isFetching || draftsQuery.isFetching}
               onClick={() => void refreshCalendar()}
             >
-              <RefreshCw className={`size-4 ${productsQuery.isFetching ? "animate-spin" : ""}`} />
-              {productsQuery.isFetching ? "Refreshing…" : "Refresh"}
+              <RefreshCw
+                className={`size-4 ${productsQuery.isFetching || draftsQuery.isFetching ? "animate-spin" : ""}`}
+              />
+              {productsQuery.isFetching || draftsQuery.isFetching ? "Refreshing…" : "Refresh"}
             </Button>
             <Button asChild size="sm" variant="outline">
               <Link to="/psur">
@@ -586,9 +614,17 @@ function PsurCalendarPage() {
         }
       />
       <div className="space-y-4 p-6">
+        {draftsQuery.error ? (
+          <p className="rounded-md border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm">
+            Could not load saved PSUR drafts: {draftsQuery.error.message}. The Abacavir sample
+            schedule may be shown as illustrative instead.
+          </p>
+        ) : null}
         <QueryBoundary query={productsQuery} loadingLabel="Loading products">
           {(catalog) => {
-            const entries = buildCalendar(catalog, todayIso());
+            const today = todayIso();
+            const presentedCatalog = oxusCalendarCatalog(catalog, draftsQuery.data ?? [], today);
+            const entries = buildCalendar(presentedCatalog, today);
             if (entries.length === 0) {
               return (
                 <Section title="No own-brand products yet">
@@ -611,8 +647,16 @@ function PsurCalendarPage() {
                 <CalendarTable
                   entries={entries}
                   cases={casesQuery.data?.data ?? []}
+                  drafts={draftsQuery.data ?? []}
                   onSaved={refresh}
                 />
+                {entries.some((entry) => entry.drug.psurScheduleSource === "ILLUSTRATIVE") ? (
+                  <p className="rounded-md border border-warning/40 bg-warning-soft px-4 py-3 text-sm text-warning-foreground">
+                    Illustrative demo schedules are shown for presentation only. Confirm each
+                    product&apos;s IBD, interval, and prior DLP before using these dates for
+                    regulatory work.
+                  </p>
+                ) : null}
                 <p className="text-xs text-muted-foreground">
                   Deadline = data lock point + 70 days for intervals up to 12 months, + 90 days for
                   longer ones. The line listing holds this organisation&apos;s cases for the product

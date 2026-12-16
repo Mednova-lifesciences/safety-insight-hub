@@ -39,6 +39,9 @@ export interface Registration {
   variations: Variation[];
   commitments: Commitment[];
   notes?: string | undefined;
+  sourceUrl?: string | undefined;
+  /** Presentation-only marker for a registration derived from catalog metadata. */
+  displaySource?: "CATALOG" | undefined;
 }
 
 export type RegistrationInput = Omit<Registration, "id">;
