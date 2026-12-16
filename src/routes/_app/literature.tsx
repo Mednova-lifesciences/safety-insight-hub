@@ -18,7 +18,12 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { monitoring, type EvidenceRecord } from "@/services/api/monitoring";
+import {
+  monitoring,
+  type EvidenceRecord,
+  type EvidenceCategory,
+  type SourceSyncStatus,
+} from "@/services/api/monitoring";
 import { products as productsApi } from "@/services/api/products";
 import { literatureRuns } from "@/services/api/literature-runs";
 import type { LiteratureRun } from "@/services/api/literature-runs";
@@ -57,6 +62,62 @@ interface ScreeningResult {
   signalReference: string | null;
 }
 
+const MONITORING_SOURCES: Record<string, { owner: string; url: string }> = {
+  PubMed: {
+    owner: "U.S. National Library of Medicine",
+    url: "https://pubmed.ncbi.nlm.nih.gov",
+  },
+  "Europe PMC": {
+    owner: "EMBL-EBI",
+    url: "https://europepmc.org",
+  },
+  "FDA FAERS": {
+    owner: "U.S. Food and Drug Administration",
+    url: "https://open.fda.gov/apis/drug/event/",
+  },
+  "FDA MAUDE": {
+    owner: "U.S. Food and Drug Administration",
+    url: "https://open.fda.gov/apis/device/event/",
+  },
+  "ClinicalTrials.gov": {
+    owner: "U.S. National Library of Medicine",
+    url: "https://clinicaltrials.gov",
+  },
+  "FDA Drug Recalls": {
+    owner: "U.S. Food and Drug Administration",
+    url: "https://www.fda.gov/safety/recalls-market-withdrawals-safety-alerts",
+  },
+  NAFDAC: {
+    owner: "National Agency for Food and Drug Administration and Control",
+    url: "https://nafdac.gov.ng",
+  },
+  EMA: {
+    owner: "European Medicines Agency",
+    url: "https://www.ema.europa.eu",
+  },
+  MHRA: {
+    owner: "Medicines and Healthcare products Regulatory Agency",
+    url: "https://www.gov.uk/government/organisations/medicines-and-healthcare-products-regulatory-agency",
+  },
+  TGA: {
+    owner: "Therapeutic Goods Administration, Australian Government",
+    url: "https://www.tga.gov.au",
+  },
+  "Health Canada": {
+    owner: "Health Canada",
+    url: "https://www.canada.ca/en/health-canada.html",
+  },
+};
+
+const EVIDENCE_FILTERS: { value: EvidenceCategory | "ALL"; label: string }[] = [
+  { value: "ALL", label: "All evidence" },
+  { value: "SCIENTIFIC_LITERATURE", label: "Scientific literature" },
+  { value: "REGULATORY_SAFETY_UPDATE", label: "Regulatory updates" },
+  { value: "PUBLIC_ADVERSE_EVENT", label: "Public adverse-event data" },
+  { value: "RECALL_FSN", label: "Recalls and FSNs" },
+  { value: "CLINICAL_TRIAL", label: "Clinical trials" },
+];
+
 function newUserId() {
   if (typeof crypto !== "undefined" && "randomUUID" in crypto) return crypto.randomUUID();
   return `usr-${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
@@ -70,6 +131,10 @@ function LiteratureScreeningPage() {
   const [extractingDoc, setExtractingDoc] = useState(false);
   const [results, setResults] = useState<ScreeningResult[]>([]);
   const [savedEvidence, setSavedEvidence] = useState<EvidenceRecord[]>([]);
+  const [sourceStatuses, setSourceStatuses] = useState<SourceSyncStatus[]>([]);
+  const [activeEvidenceCategory, setActiveEvidenceCategory] = useState<EvidenceCategory | "ALL">(
+    "ALL",
+  );
   const [sourceRunAt, setSourceRunAt] = useState<string | null>(null);
   const [articleUrl, setArticleUrl] = useState("");
   const [retrievingUrl, setRetrievingUrl] = useState(false);
@@ -87,10 +152,19 @@ function LiteratureScreeningPage() {
 
   const activeResults = useMemo(() => results.filter((r) => !r.dismissed), [results]);
   const highRiskCount = activeResults.filter((r) => r.flag.riskLevel === "HIGH").length;
+  const visibleEvidence = useMemo(
+    () =>
+      activeEvidenceCategory === "ALL"
+        ? savedEvidence
+        : savedEvidence.filter((record) => record.source_type === activeEvidenceCategory),
+    [activeEvidenceCategory, savedEvidence],
+  );
 
   const applyMonitoringRun = useCallback((run: LiteratureRun | null) => {
     setSavedEvidence(run?.response.evidence ?? []);
+    setSourceStatuses(run?.response.source_status ?? []);
     setSourceRunAt(run?.response.run_completed_at ?? null);
+    setActiveEvidenceCategory("ALL");
   }, []);
 
   const loadProductProfile = useCallback(async (productId: string) => {
@@ -766,44 +840,126 @@ function LiteratureScreeningPage() {
 
         {sourceRunAt ? (
           <section className="space-y-3">
+            {sourceStatuses.length > 0 ? (
+              <div className="panel space-y-3 p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="label-caps">Monitoring sources</p>
+                  <span className="text-xs text-muted-foreground">
+                    Reachability checked during the latest run
+                  </span>
+                </div>
+                <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">
+                  {sourceStatuses.map((source) => {
+                    const sourceInfo = MONITORING_SOURCES[source.source];
+                    const reachable = source.status === "OPERATIONAL";
+                    const notChecked = source.status === "NOT_CONFIGURED";
+                    return (
+                      <article
+                        key={source.source}
+                        className="rounded-md border border-border px-3 py-2.5"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="text-sm font-medium">{source.source}</p>
+                            <p className="mt-1 text-xs text-muted-foreground">
+                              Owner: {sourceInfo?.owner ?? "Source provider"}
+                            </p>
+                          </div>
+                          <StatusPill
+                            tone={reachable ? "success" : notChecked ? "neutral" : "warning"}
+                          >
+                            {reachable ? "Reachable" : notChecked ? "Not checked" : "Not reachable"}
+                          </StatusPill>
+                        </div>
+                        <p className="mt-2 text-xs text-muted-foreground">
+                          {source.records_retrieved} record
+                          {source.records_retrieved === 1 ? "" : "s"} retrieved ·{" "}
+                          {source.duplicates} duplicate
+                          {source.duplicates === 1 ? "" : "s"}
+                        </p>
+                        {sourceInfo ? (
+                          <a
+                            className="mt-2 inline-block text-xs text-primary underline-offset-4 hover:underline"
+                            href={sourceInfo.url}
+                            target="_blank"
+                            rel="noreferrer"
+                          >
+                            Visit source website
+                          </a>
+                        ) : null}
+                      </article>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : null}
+
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="label-caps">Global monitoring results</p>
               <span className="mono-num text-xs text-muted-foreground">
                 {savedEvidence.length} saved record{savedEvidence.length === 1 ? "" : "s"}
               </span>
             </div>
+            <div
+              className="flex flex-wrap items-center gap-2"
+              aria-label="Filter evidence by category"
+            >
+              {EVIDENCE_FILTERS.map((filter) => {
+                const count =
+                  filter.value === "ALL"
+                    ? savedEvidence.length
+                    : savedEvidence.filter((record) => record.source_type === filter.value).length;
+                return (
+                  <Button
+                    key={filter.value}
+                    size="sm"
+                    variant={activeEvidenceCategory === filter.value ? "default" : "outline"}
+                    aria-pressed={activeEvidenceCategory === filter.value}
+                    onClick={() => setActiveEvidenceCategory(filter.value)}
+                  >
+                    {filter.label} ({count})
+                  </Button>
+                );
+              })}
+            </div>
             {savedEvidence.length > 0 ? (
-              <Paged items={savedEvidence}>
-                {(pageItems) =>
-                  pageItems.map((record) => (
-                    <article key={record.internal_id} className="panel space-y-3 p-4">
-                      <div className="flex flex-wrap items-start gap-2">
-                        <div className="min-w-0 flex-1">
-                          <p className="text-sm font-medium">{record.title}</p>
-                          <p className="mono-num mt-1 text-xs text-muted-foreground">
-                            {record.source_name} · {record.jurisdiction} ·{" "}
-                            {record.publication_date || "Publication date not reported"}
-                          </p>
+              visibleEvidence.length > 0 ? (
+                <Paged items={visibleEvidence}>
+                  {(pageItems) =>
+                    pageItems.map((record) => (
+                      <article key={record.internal_id} className="panel space-y-3 p-4">
+                        <div className="flex flex-wrap items-start gap-2">
+                          <div className="min-w-0 flex-1">
+                            <p className="text-sm font-medium">{record.title}</p>
+                            <p className="mono-num mt-1 text-xs text-muted-foreground">
+                              {record.source_name} · {record.jurisdiction} ·{" "}
+                              {record.publication_date || "Publication date not reported"}
+                            </p>
+                          </div>
+                          <StatusPill tone="assist">{record.evidence_category}</StatusPill>
+                          <StatusPill tone="neutral">
+                            {record.extraction_status.replaceAll("_", " ")}
+                          </StatusPill>
                         </div>
-                        <StatusPill tone="assist">{record.evidence_category}</StatusPill>
-                        <StatusPill tone="neutral">
-                          {record.extraction_status.replaceAll("_", " ")}
-                        </StatusPill>
-                      </div>
-                      {record.abstract || record.content ? (
-                        <p className="border-l-2 border-border pl-3 text-sm text-muted-foreground">
-                          {record.abstract || record.content}
-                        </p>
-                      ) : null}
-                      <Button asChild size="sm" variant="outline">
-                        <a href={record.original_url} target="_blank" rel="noreferrer">
-                          Open original source
-                        </a>
-                      </Button>
-                    </article>
-                  ))
-                }
-              </Paged>
+                        {record.abstract || record.content ? (
+                          <p className="border-l-2 border-border pl-3 text-sm text-muted-foreground">
+                            {record.abstract || record.content}
+                          </p>
+                        ) : null}
+                        <Button asChild size="sm" variant="outline">
+                          <a href={record.original_url} target="_blank" rel="noreferrer">
+                            Open original source
+                          </a>
+                        </Button>
+                      </article>
+                    ))
+                  }
+                </Paged>
+              ) : (
+                <div className="panel px-4 py-6 text-sm text-muted-foreground">
+                  No saved evidence in this category for the latest monitoring run.
+                </div>
+              )
             ) : (
               <div className="panel px-4 py-6 text-sm text-muted-foreground">
                 Monitoring finished, but no matching records were returned for this product. Try
