@@ -1,0 +1,254 @@
+import { supabase } from "@/integrations/supabase/client";
+import { normalizeLiteratureSourceUrl } from "@/services/literature/screener";
+import type { Json } from "@/integrations/supabase/types";
+import { newId, recordAudit, toJson } from "./db";
+import type { EvidenceRecord, MonitoringSyncResponse } from "./monitoring";
+
+export type EvidenceReviewUpdate = Partial<
+  Pick<EvidenceRecord, "screening_status" | "signal_status" | "signal_id" | "signal_reference">
+>;
+
+export interface LiteratureRun {
+  id: string;
+  productId: string;
+  productName: string;
+  response: MonitoringSyncResponse;
+  createdAt: string;
+  updatedAt: string;
+}
+
+interface LiteratureRunData {
+  productName: string;
+  response: MonitoringSyncResponse;
+}
+
+interface LiteratureRunRow {
+  id: string;
+  product_id: string;
+  data: Json;
+  created_at: string;
+  updated_at: string;
+}
+
+function isJsonObject(value: Json | undefined): value is { [key: string]: Json | undefined } {
+  return value !== undefined && value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function parseRunData(value: Json): LiteratureRunData {
+  if (
+    !isJsonObject(value) ||
+    typeof value["productName"] !== "string" ||
+    !isJsonObject(value["response"])
+  ) {
+    throw new Error("The saved Literature search has invalid data.");
+  }
+  const response = value["response"];
+  if (
+    !Array.isArray(response["evidence"]) ||
+    !Array.isArray(response["source_status"]) ||
+    typeof response["search_query"] !== "string" ||
+    typeof response["run_started_at"] !== "string" ||
+    typeof response["run_completed_at"] !== "string"
+  ) {
+    throw new Error("The saved Literature search has an invalid monitoring response.");
+  }
+  return {
+    productName: value["productName"],
+    response: response as unknown as MonitoringSyncResponse,
+  };
+}
+
+async function evidenceForProduct(productId: string): Promise<EvidenceRecord[]> {
+  const { data, error } = await supabase
+    .from("pv_literature_runs")
+    .select("id, product_id, data, created_at, updated_at")
+    .eq("product_id", productId)
+    .order("created_at", { ascending: false });
+  if (error) throw new Error(error.message);
+
+  const latestById = new Map<string, EvidenceRecord>();
+  for (const row of data ?? []) {
+    const run = fromRow(row);
+    for (const record of run.response.evidence) {
+      if (!latestById.has(record.internal_id)) latestById.set(record.internal_id, record);
+    }
+  }
+  return [...latestById.values()];
+}
+
+export function updateEvidenceInRun(
+  response: MonitoringSyncResponse,
+  internalId: string,
+  update: EvidenceReviewUpdate,
+): MonitoringSyncResponse {
+  let found = false;
+  const evidence = response.evidence.map((record) => {
+    if (record.internal_id !== internalId) return record;
+    found = true;
+    return { ...record, ...update };
+  });
+  if (!found) throw new Error("The evidence record is no longer in this monitoring run.");
+  return { ...response, evidence };
+}
+
+function fromRow(row: LiteratureRunRow): LiteratureRun {
+  const data = parseRunData(row.data);
+  return {
+    id: row.id,
+    productId: row.product_id,
+    productName: data.productName,
+    response: data.response,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+async function findRun(id: string): Promise<LiteratureRun> {
+  const { data, error } = await supabase
+    .from("pv_literature_runs")
+    .select("id, product_id, data, created_at, updated_at")
+    .eq("id", id)
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  if (!data) throw new Error("The saved literature search could not be found.");
+  return fromRow(data);
+}
+
+export const literatureRuns = {
+  latest: async (productId?: string): Promise<LiteratureRun | null> => {
+    let query = supabase
+      .from("pv_literature_runs")
+      .select("id, product_id, data, created_at, updated_at")
+      .order("created_at", { ascending: false })
+      .limit(1);
+    if (productId) query = query.eq("product_id", productId);
+    const { data, error } = await query.maybeSingle();
+    if (error) throw new Error(error.message);
+    return data ? fromRow(data) : null;
+  },
+
+  evidenceForProduct: async (productId: string): Promise<EvidenceRecord[]> => {
+    return evidenceForProduct(productId);
+  },
+
+  save: async (
+    productId: string,
+    productName: string,
+    response: MonitoringSyncResponse,
+  ): Promise<LiteratureRun> => {
+    const previous = await evidenceForProduct(productId);
+    const previousById = new Map(previous.map((record) => [record.internal_id, record]));
+    const mergedResponse: MonitoringSyncResponse = {
+      ...response,
+      evidence: response.evidence.map((record) => {
+        const saved = previousById.get(record.internal_id);
+        return saved
+          ? {
+              ...record,
+              screening_status: saved.screening_status,
+              signal_status: saved.signal_status,
+              ...(saved.signal_id !== undefined ? { signal_id: saved.signal_id } : {}),
+              ...(saved.signal_reference !== undefined
+                ? { signal_reference: saved.signal_reference }
+                : {}),
+            }
+          : record;
+      }),
+    };
+    const id = newId("literature-run");
+    const now = new Date().toISOString();
+    const { data, error } = await supabase
+      .from("pv_literature_runs")
+      .insert({
+        id,
+        product_id: productId,
+        data: toJson({ productName, response: mergedResponse }),
+        updated_at: now,
+      })
+      .select("id, product_id, data, created_at, updated_at")
+      .single();
+    if (error) throw new Error(error.message);
+    return fromRow(data as LiteratureRunRow);
+  },
+
+  updateEvidence: async (
+    runId: string,
+    evidence: EvidenceRecord,
+    update: EvidenceReviewUpdate,
+    action: string,
+    newValue: string,
+  ): Promise<LiteratureRun> => {
+    const run = await findRun(runId);
+    const previous = run.response.evidence.find((item) => item.internal_id === evidence.internal_id);
+    if (!previous) throw new Error("The evidence record is no longer in this monitoring run.");
+    const response = updateEvidenceInRun(run.response, evidence.internal_id, update);
+    const updatedAt = new Date().toISOString();
+    const { data, error } = await supabase
+      .from("pv_literature_runs")
+      .update({ data: toJson({ productName: run.productName, response }), updated_at: updatedAt })
+      .eq("id", run.id)
+      .eq("updated_at", run.updatedAt)
+      .select("id")
+      .maybeSingle();
+    if (error) throw new Error(error.message);
+    if (!data) throw new Error("Another reviewer changed this search. Reload it and try again.");
+
+    await recordAudit({
+      action,
+      entity: "LiteratureEvidence",
+      entityId: evidence.internal_id,
+      previousValue: update.screening_status ? previous.screening_status : previous.signal_status,
+      newValue,
+      reason: `Product ${run.productName}; source ${evidence.source_name}`,
+    });
+
+    return { ...run, response, updatedAt };
+  },
+};
+
+export function literatureSignalPayload(
+  productName: string,
+  evidence: EvidenceRecord,
+): {
+  product: string;
+  reaction: string;
+  literature: {
+    articleId: string;
+    publication: string;
+    headline: string;
+    sourceUrl?: string;
+    publicationDate: string;
+    author: string;
+    keywords: string[];
+    contextSnippet: string;
+    riskLevel: "UNASSESSED";
+    sourceType: string;
+    jurisdiction: string;
+    psurInclusionStatus: "PENDING_REVIEW" | "INCLUDE_IN_PSUR" | "EXCLUDE_FROM_PSUR";
+  };
+} {
+  const sourceUrl = normalizeLiteratureSourceUrl(evidence.original_url);
+  return {
+    product: productName,
+    reaction: "Unspecified reaction",
+    literature: {
+      articleId: evidence.internal_id,
+      publication: evidence.publisher || evidence.source_name,
+      headline: evidence.title,
+      ...(sourceUrl ? { sourceUrl } : {}),
+      publicationDate: evidence.publication_date || evidence.retrieved_at.slice(0, 10),
+      author: evidence.authors.join(", ") || "Not reported",
+      keywords: [evidence.source_type, evidence.search_query].filter(Boolean),
+      contextSnippet: (evidence.abstract || evidence.content || evidence.title).slice(0, 500),
+      riskLevel: "UNASSESSED",
+      sourceType: evidence.source_type,
+      jurisdiction: evidence.jurisdiction,
+      psurInclusionStatus:
+        evidence.screening_status === "INCLUDED_IN_PSUR"
+          ? "INCLUDE_IN_PSUR"
+          : evidence.screening_status === "EXCLUDED_FROM_PSUR"
+            ? "EXCLUDE_FROM_PSUR"
+            : "PENDING_REVIEW",
+    },
+  };
+}

@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { ChevronRight, Download, Newspaper, ScanSearch, Sparkles, Upload, X } from "lucide-react";
 import { ai, type AiLiteratureAnalysis } from "@/services/api/ai";
@@ -21,6 +21,8 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { monitoring, type EvidenceRecord, type SourceSyncStatus } from "@/services/api/monitoring";
 import { products as productsApi, type CatalogDrug } from "@/services/api/products";
+import { literatureRuns, literatureSignalPayload } from "@/services/api/literature-runs";
+import type { EvidenceReviewUpdate, LiteratureRun } from "@/services/api/literature-runs";
 import { usePvQuery } from "@/lib/data-source";
 import {
   productSearchProfiles,
@@ -78,23 +80,10 @@ function LiteratureScreeningPage() {
   const [selectedProductId, setSelectedProductId] = useState("");
   const [selectedProfile, setSelectedProfile] = useState<ProductSearchProfile | null>(null);
   const [selectedIdentifiers, setSelectedIdentifiers] = useState<ProductIdentifier[]>([]);
+  const [currentRunId, setCurrentRunId] = useState<string | null>(null);
+  const [savingEvidenceId, setSavingEvidenceId] = useState<string | null>(null);
+  const runLoadSequence = useRef(0);
   const fileRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    if (!selectedProductId) {
-      setExternalEvidence([]);
-      return;
-    }
-    let cancelled = false;
-    monitoring.saved(selectedProductId)
-      .then((result) => {
-        if (!cancelled) setExternalEvidence(result.evidence);
-      })
-      .catch((err) => {
-        if (!cancelled) toast.error(err instanceof Error ? err.message : "Could not load saved evidence.");
-      });
-    return () => { cancelled = true; };
-  }, [selectedProductId]);
 
   const productQuery = usePvQuery(
     ["literature-products"],
@@ -106,6 +95,175 @@ function LiteratureScreeningPage() {
   const activeResults = useMemo(() => results.filter((r) => !r.dismissed), [results]);
   const highRiskCount = activeResults.filter((r) => r.flag.riskLevel === "HIGH").length;
 
+  const applyMonitoringRun = useCallback((run: LiteratureRun | null) => {
+    setCurrentRunId(run?.id ?? null);
+    setExternalEvidence(run?.response.evidence ?? []);
+    setSourceStatus(run?.response.source_status ?? []);
+    setSourceRunAt(run?.response.run_completed_at ?? null);
+  }, []);
+
+  const loadProductProfile = useCallback(async (productId: string) => {
+    setSelectedProfile(null);
+    setSelectedIdentifiers([]);
+    if (!productId) return;
+    try {
+      const [profile, identifiers] = await Promise.all([
+        productSearchProfiles.get(productId),
+        productSearchProfiles.listIdentifiers(productId),
+      ]);
+      setSelectedProfile(profile);
+      setSelectedIdentifiers(identifiers.filter((identifier) => identifier.active));
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not load the product search profile.");
+    }
+  }, []);
+
+  useEffect(() => {
+    const availableProducts = productQuery.data?.data;
+    if (!availableProducts) return;
+
+    let active = true;
+    const requestId = ++runLoadSequence.current;
+    void literatureRuns
+      .latest()
+      .then((run) => {
+        if (
+          !active ||
+          requestId !== runLoadSequence.current ||
+          !run ||
+          !availableProducts.some((product) => product.id === run.productId)
+        ) {
+          return;
+        }
+        setSelectedProductId(run.productId);
+        applyMonitoringRun(run);
+        void loadProductProfile(run.productId);
+      })
+      .catch((err: unknown) => {
+        if (active) {
+          toast.error(
+            err instanceof Error
+              ? `Saved Literature results could not be loaded: ${err.message}`
+              : "Saved Literature results could not be loaded.",
+          );
+        }
+      });
+
+    return () => {
+      active = false;
+      runLoadSequence.current += 1;
+    };
+  }, [applyMonitoringRun, loadProductProfile, productQuery.data]);
+
+  async function restoreMonitoringRun(productId: string) {
+    const requestId = ++runLoadSequence.current;
+    if (!productId) {
+      applyMonitoringRun(null);
+      return;
+    }
+
+    applyMonitoringRun(null);
+    try {
+      const run = await literatureRuns.latest(productId);
+      if (requestId === runLoadSequence.current) applyMonitoringRun(run);
+    } catch (err) {
+      if (requestId === runLoadSequence.current) {
+        toast.error(
+          err instanceof Error
+            ? `Saved Literature results could not be loaded: ${err.message}`
+            : "Saved Literature results could not be loaded.",
+        );
+      }
+    }
+  }
+
+  async function updateEvidenceReview(
+    record: EvidenceRecord,
+    update: EvidenceReviewUpdate,
+    action: string,
+    newValue: string,
+    successMessage: string,
+  ) {
+    if (!currentRunId) {
+      toast.error("Run global monitoring before changing saved evidence.");
+      return;
+    }
+    setSavingEvidenceId(record.internal_id);
+    try {
+      const saved = await literatureRuns.updateEvidence(
+        currentRunId,
+        record,
+        update,
+        action,
+        newValue,
+      );
+      setExternalEvidence(saved.response.evidence);
+      toast.success(successMessage);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "The evidence review could not be saved.");
+    } finally {
+      setSavingEvidenceId(null);
+    }
+  }
+
+  async function createExternalSignal(record: EvidenceRecord) {
+    if (record.signal_reference) return;
+    const product = productQuery.data?.data.find((item) => item.id === selectedProductId);
+    if (!product) {
+      toast.error("Select a registered product before creating a signal candidate.");
+      return;
+    }
+    if (!currentRunId) {
+      toast.error("Run and save global monitoring before creating a signal candidate.");
+      return;
+    }
+
+    setSavingEvidenceId(record.internal_id);
+    try {
+      const created = await signalsApi.createLiteratureSignal(
+        literatureSignalPayload(product.name, record),
+      );
+      const update = {
+        signal_status: "POTENTIAL" as const,
+        signal_id: created.id,
+        signal_reference: created.reference,
+      };
+      setExternalEvidence((items) =>
+        items.map((item) =>
+          item.internal_id === record.internal_id ? { ...item, ...update } : item,
+        ),
+      );
+
+      try {
+        const saved = await literatureRuns.updateEvidence(
+          currentRunId,
+          record,
+          update,
+          "LITERATURE_SIGNAL_CANDIDATE_CREATED",
+          created.reference,
+        );
+        setExternalEvidence(saved.response.evidence);
+        toast.success(`Signal ${created.reference} created and saved for Signal review.`);
+      } catch (err) {
+        toast.error(
+          `Signal ${created.reference} was created, but its link could not be saved with the Literature results: ${
+            err instanceof Error ? err.message : "unknown error"
+          }`,
+        );
+      }
+    } catch (err) {
+      toast.error(
+        isNotConfigured(err)
+          ? "Service temporarily unavailable — the signal was not created."
+          : err instanceof Error
+            ? `Could not create the signal candidate: ${err.message}`
+            : "Could not create the signal candidate.",
+      );
+    } finally {
+      setSavingEvidenceId(null);
+    }
+  }
+
   function updateResult(articleId: string, patch: Partial<ScreeningResult>) {
     setResults((prev) =>
       prev.map((r) => (r.flag.article.id === articleId ? { ...r, ...patch } : r)),
@@ -115,7 +273,7 @@ function LiteratureScreeningPage() {
   async function runScreening() {
     setScreening(true);
     try {
-      const selectedProduct = productQuery.data?.find((drug) => drug.id === selectedProductId);
+      const selectedProduct = productQuery.data?.data.find((drug) => drug.id === selectedProductId);
       if (!selectedProductId || !selectedProduct) {
         toast.error("Select a registered product before running global monitoring.");
         setScreening(false);
@@ -130,7 +288,20 @@ function LiteratureScreeningPage() {
       setExternalEvidence(synced.evidence);
       setSourceStatus(synced.source_status);
       setSourceRunAt(synced.run_completed_at);
-      toast.success(`${synced.evidence.length} external evidence record(s) retrieved and deduplicated.`);
+      try {
+        const saved = await literatureRuns.save(selectedProduct.id, selectedProduct.name, synced);
+        applyMonitoringRun(saved);
+        toast.success(
+          `${synced.evidence.length} external evidence record(s) retrieved and saved for your organisation.`,
+        );
+      } catch (err) {
+        setCurrentRunId(null);
+        toast.error(
+          `Evidence was retrieved, but could not be saved for your organisation: ${
+            err instanceof Error ? err.message : "unknown error"
+          }`,
+        );
+      }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Global safety monitoring could not start.");
     }
@@ -176,29 +347,6 @@ function LiteratureScreeningPage() {
       origin: "user",
     };
     setUserArticles((prev) => [...prev, article]);
-    if (selectedProductId) {
-      void monitoring.addManual({
-        product_id: selectedProductId,
-        title,
-        authors: ["Manual submission"],
-        publication: sourceLabel,
-        publication_date: article.date,
-        original_url: normalizedSourceUrl || undefined,
-        content: text,
-      }).then((record) => {
-        setExternalEvidence((items) => [record, ...items.filter((item) => item.internal_id !== record.internal_id)]);
-        void recordAudit({
-          action: "LITERATURE_MANUAL_EVIDENCE_ADDED",
-          entity: "ExternalEvidence",
-          entityId: record.internal_id,
-          newValue: record.title,
-          reason: "Manually supplied by reviewer",
-        });
-        toast.success("Manual literature was saved to the tenant evidence store.");
-      }).catch((err) => {
-        toast.error(err instanceof Error ? err.message : "Could not save manual literature.");
-      });
-    }
     const flag = screenArticles([article])[0];
     if (!flag) {
       toast.info("No safety keywords matched this text.");
@@ -427,7 +575,7 @@ function LiteratureScreeningPage() {
             <p className="label-caps">Global monitoring corpus</p>
             <p className="text-sm text-muted-foreground">
               {externalEvidence.length > 0
-                ? `${externalEvidence.length} retrieved evidence records across connected sources. Demo records are shown separately and never counted as live retrieval.`
+                ? `${externalEvidence.length} retrieved evidence records across connected sources. Search results and review decisions are saved for your organisation.`
                 : "Run a synchronization to retrieve real PubMed, Europe PMC, OpenFDA and ClinicalTrials.gov evidence."}
             </p>
             <div className="space-y-1.5">
@@ -436,27 +584,16 @@ function LiteratureScreeningPage() {
                 id="literature-product"
                 className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
                 value={selectedProductId}
+                disabled={screening}
                 onChange={async (event) => {
                   const productId = event.target.value;
                   setSelectedProductId(productId);
-                  setSelectedProfile(null);
-                  setSelectedIdentifiers([]);
-                  if (productId) {
-                    try {
-                      const [profile, identifiers] = await Promise.all([
-                        productSearchProfiles.get(productId),
-                        productSearchProfiles.listIdentifiers(productId),
-                      ]);
-                      setSelectedProfile(profile);
-                      setSelectedIdentifiers(identifiers.filter((identifier) => identifier.active));
-                    } catch (err) {
-                      toast.error(err instanceof Error ? err.message : "Could not load the product search profile.");
-                    }
-                  }
+                  void restoreMonitoringRun(productId);
+                  await loadProductProfile(productId);
                 }}
               >
                 <option value="">Select a registered product</option>
-                {(productQuery.data ?? []).map((drug) => (
+                {(productQuery.data?.data ?? []).map((drug) => (
                   <option key={drug.id} value={drug.id}>{drug.name}</option>
                 ))}
               </select>
@@ -649,42 +786,47 @@ function LiteratureScreeningPage() {
                     <Button
                       size="sm"
                       variant="ghost"
-                      onClick={() => {
-                        void monitoring.decide({
-                          evidence_id: record.internal_id,
-                          inclusion_status: "INCLUDE_IN_PSUR",
-                        }).then(() => {
-                          setExternalEvidence((items) => items.map((item) => item.internal_id === record.internal_id ? { ...item, screening_status: "INCLUDED_IN_PSUR" } : item));
-                          toast.success("Evidence included in PSUR review.");
-                        }).catch((err) => toast.error(err instanceof Error ? err.message : "Could not save the inclusion decision."));
-                      }}
+                      disabled={savingEvidenceId === record.internal_id || record.screening_status === "INCLUDED_IN_PSUR"}
+                      onClick={() => void updateEvidenceReview(
+                        record,
+                        { screening_status: "INCLUDED_IN_PSUR" },
+                        "LITERATURE_EVIDENCE_MARKED_FOR_PSUR",
+                        "Marked for PSUR review",
+                        "Evidence saved for PSUR review. Select it in a specific PSUR draft section to include it in that draft.",
+                      )}
                     >
-                      Include in PSUR
+                      {savingEvidenceId === record.internal_id ? "Saving…" : "Mark for PSUR review"}
                     </Button>
                     <Button
                       size="sm"
                       variant="ghost"
-                      onClick={() => {
-                        void monitoring.decide({
-                          evidence_id: record.internal_id,
-                          inclusion_status: "EXCLUDE_FROM_PSUR",
-                        }).then(() => {
-                          setExternalEvidence((items) => items.map((item) => item.internal_id === record.internal_id ? { ...item, screening_status: "EXCLUDED_FROM_PSUR" } : item));
-                          toast.success("Evidence excluded from PSUR review.");
-                        }).catch((err) => toast.error(err instanceof Error ? err.message : "Could not save the exclusion decision."));
-                      }}
+                      disabled={savingEvidenceId === record.internal_id || record.screening_status === "EXCLUDED_FROM_PSUR"}
+                      onClick={() => void updateEvidenceReview(
+                        record,
+                        { screening_status: "EXCLUDED_FROM_PSUR" },
+                        "LITERATURE_EVIDENCE_EXCLUDED_FROM_PSUR",
+                        "Excluded from PSUR review",
+                        "Evidence exclusion saved.",
+                      )}
                     >
                       Exclude from PSUR
                     </Button>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => setExternalEvidence((items) => items.map((item) => item.internal_id === record.internal_id ? { ...item, signal_status: "POTENTIAL" } : item))}
-                    >
-                      Create signal candidate
-                    </Button>
+                    {record.signal_reference ? (
+                      <Button asChild size="sm" variant="ghost">
+                        <Link to="/signals">View signal {record.signal_reference}</Link>
+                      </Button>
+                    ) : (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={savingEvidenceId === record.internal_id}
+                        onClick={() => void createExternalSignal(record)}
+                      >
+                        {savingEvidenceId === record.internal_id ? "Saving…" : "Create signal candidate"}
+                      </Button>
+                    )}
                     <StatusPill tone={record.screening_status === "INCLUDED_IN_PSUR" ? "success" : record.screening_status === "EXCLUDED_FROM_PSUR" ? "critical" : "neutral"}>
-                      PSUR: {record.screening_status.replaceAll("_", " ")}
+                      PSUR: {record.screening_status === "INCLUDED_IN_PSUR" ? "MARKED FOR REVIEW" : record.screening_status.replaceAll("_", " ")}
                     </StatusPill>
                     <StatusPill tone={record.signal_status === "POTENTIAL" ? "warning" : "neutral"}>
                       Signal: {record.signal_status.replaceAll("_", " ")}

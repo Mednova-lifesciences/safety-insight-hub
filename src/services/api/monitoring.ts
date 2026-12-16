@@ -40,6 +40,8 @@ export interface EvidenceRecord {
   duplicate_fingerprint: string;
   screening_status: "PENDING" | "LIKELY_RELEVANT" | "POTENTIALLY_RELEVANT" | "NEEDS_HUMAN_REVIEW" | "LIKELY_IRRELEVANT" | "INCLUDED_IN_PSUR" | "EXCLUDED_FROM_PSUR";
   signal_status: "NOT_ASSESSED" | "POTENTIAL" | "UNDER_ASSESSMENT" | "ACCEPTED" | "NOT_VALIDATED" | "MONITOR";
+  signal_id?: string;
+  signal_reference?: string;
   ai_relevance?: string | null;
   ai_rationale?: string | null;
   is_demo: boolean;
