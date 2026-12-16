@@ -109,7 +109,7 @@ export const NAV: NavGroup[] = [
         label: "Inbound intake",
         icon: MessageSquare,
         permission: "intake.manage",
-        hiddenForRoles: ASSESSOR_ROLES,
+        hiddenForRoles: [...ASSESSOR_ROLES, "PV_MANAGER"],
       },
       {
         to: "/whatsapp-intake",

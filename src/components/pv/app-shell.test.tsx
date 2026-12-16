@@ -130,7 +130,7 @@ describe("the Processing pages", () => {
 });
 
 describe("the PV Manager sidebar", () => {
-  it.each(["/icsr/new", "/whatsapp-intake", "/literature"])(
+  it.each(["/icsr/new", "/intake", "/whatsapp-intake", "/literature"])(
     "hides %s from the Manager without hiding it from Coordinators",
     (path) => {
       const item = navItems.find((i) => i.to === path);
