@@ -31,7 +31,7 @@ export function missingInputs(draft: PsurDraft, s: SectionDef): InputKey[] {
 export function sectionStatus(draft: PsurDraft, s: SectionDef): SectionStatus {
   const state = draft.sections[s.id];
   if (s.naAllowed && state?.notApplicable?.reason.trim()) return "NOT_APPLICABLE";
-  if (missingInputs(draft, s).length > 0) return "NEEDS_AUTHOR";
+  if (missingInputs(draft, s).length > 0 && !draft.sectionNarratives?.[s.id]?.trim()) return "NEEDS_AUTHOR";
   if (s.source !== "AUTHOR" && !draft.facts) return "NEEDS_DATA";
   // Judged on what will print, so a section that borrows another's input
   // (the executive summary) is incomplete while that input is empty.

@@ -210,7 +210,7 @@ function naOr(draft: PsurDraft, s: SectionDef, key: InputKey): Block[] {
   return input(draft, key);
 }
 
-export function sectionBlocks(draft: PsurDraft, id: DraftSectionId): Block[] {
+function sectionBlocksGenerated(draft: PsurDraft, id: DraftSectionId): Block[] {
   const f = draft.facts;
   const s = SECTIONS.find((x) => x.id === id)!;
   const reg = value(draft, "nafdacRegNo") ?? f?.registration?.registrationNumber;
@@ -757,6 +757,23 @@ export function sectionBlocks(draft: PsurDraft, id: DraftSectionId): Block[] {
       return blocks;
     }
   }
+}
+
+export function sectionBlocks(draft: PsurDraft, id: DraftSectionId): Block[] {
+  const override = draft.sectionNarratives?.[id]?.trim();
+  if (!override) return sectionBlocksGenerated(draft, id);
+  return [
+    {
+      kind: "subheading",
+      text: "Author revision (authoritative for this report)",
+      origin: "AUTHOR",
+    },
+    {
+      kind: "para",
+      text: override,
+      origin: "AUTHOR",
+    },
+  ];
 }
 
 /** Whether a block prints in the given version of the draft. */

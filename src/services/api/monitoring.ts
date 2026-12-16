@@ -96,4 +96,27 @@ export const monitoring = {
       method: "POST",
       body: { url },
     }),
+  saved: (productId: string) =>
+    apiRequest<{ evidence: EvidenceRecord[]; run: { id: string; status: string; started_at: string; completed_at?: string | null; records_retrieved: number; exact_search_query: string } | null }>(
+      `/api/monitoring/saved?product_id=${encodeURIComponent(productId)}`,
+      { method: "GET" },
+    ),
+  addManual: (body: {
+    product_id: string;
+    title: string;
+    authors?: string[];
+    publication?: string;
+    publication_date?: string;
+    doi?: string;
+    pmid?: string;
+    original_url?: string;
+    abstract?: string;
+    content?: string;
+  }) => apiRequest<EvidenceRecord>("/api/monitoring/manual", { method: "POST", body }),
+  decide: (body: {
+    evidence_id: string;
+    inclusion_status: "PENDING_REVIEW" | "INCLUDE_IN_PSUR" | "EXCLUDE_FROM_PSUR" | "CONTEXTUAL_EVIDENCE";
+    reviewer_comment?: string;
+    psur_interpretation?: string;
+  }) => apiRequest<{ id: string; status: string; reviewedAt: string }>("/api/monitoring/decision", { method: "POST", body }),
 };

@@ -111,6 +111,31 @@ class ArticleUrlResponse(BaseModel):
     error: Optional[str] = None
 
 
+class SavedEvidenceResponse(BaseModel):
+    evidence: list[EvidenceRecord]
+    run: Optional[dict] = None
+
+
+class ManualEvidenceRequest(BaseModel):
+    product_id: str = Field(min_length=1)
+    title: str = Field(min_length=1, max_length=1000)
+    authors: list[str] = Field(default_factory=list)
+    publication: Optional[str] = None
+    publication_date: Optional[str] = None
+    doi: Optional[str] = None
+    pmid: Optional[str] = None
+    original_url: Optional[str] = None
+    abstract: Optional[str] = None
+    content: Optional[str] = None
+
+
+class EvidenceDecisionRequest(BaseModel):
+    evidence_id: str = Field(min_length=1)
+    inclusion_status: Literal["PENDING_REVIEW", "INCLUDE_IN_PSUR", "EXCLUDE_FROM_PSUR", "CONTEXTUAL_EVIDENCE"]
+    reviewer_comment: Optional[str] = None
+    psur_interpretation: Optional[str] = None
+
+
 def _fingerprint(source_name: str, record_id: Optional[str], url: str, title: str) -> str:
     seed = record_id or url or re.sub(r"\W+", " ", title).strip().lower()
     return hashlib.sha256(f"{source_name.lower()}:{seed}".encode("utf-8")).hexdigest()[:32]
@@ -1050,6 +1075,166 @@ def _safe_public_url(raw_url: str) -> tuple[bool, str]:
         if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast:
             return False, "Private, loopback and local-network URLs are not allowed."
     return True, ""
+
+
+@router.get("/saved", response_model=SavedEvidenceResponse)
+async def get_saved_evidence(product_id: str, user: AuthenticatedUser = Depends(get_current_user)):
+    db = get_supabase_client()
+    rows = await db.query(
+        "pv_external_evidence",
+        filters={"organization_id": user.organization_id, "product_id": product_id},
+        select="*",
+    )
+    evidence: list[EvidenceRecord] = []
+    for row in rows:
+        data = row.get("data") or {}
+        match = row.get("product_match_evidence") or {}
+        evidence.append(EvidenceRecord(
+            internal_id=row["id"],
+            source_name=row["source_name"],
+            source_type=row["source_type"],
+            evidence_class=row["evidence_class"],
+            evidence_category=row["evidence_category"],
+            source_record_id=row.get("source_record_id"),
+            original_url=row.get("original_url") or "",
+            canonical_url=row.get("canonical_url") or row.get("original_url") or "",
+            title=row["title"],
+            authors=row.get("authors") or [],
+            publisher=row.get("publisher"),
+            abstract=row.get("abstract"),
+            content=row.get("content"),
+            doi=row.get("doi"),
+            pmid=row.get("pmid"),
+            pmcid=row.get("pmcid"),
+            jurisdiction=row.get("jurisdiction") or "Global / International",
+            publication_date=row.get("publication_date"),
+            retrieved_at=row["retrieved_at"],
+            search_query=row.get("search_query") or "",
+            retrieval_method=row.get("retrieval_method") or "Persisted monitoring evidence",
+            full_text_available=bool(row.get("full_text_available")),
+            extraction_status=row.get("extraction_status") or "METADATA_ONLY",
+            duplicate_fingerprint=row["duplicate_fingerprint"],
+            screening_status=row.get("screening_status") or "PENDING",
+            signal_status=row.get("signal_status") or "NOT_ASSESSED",
+            ai_relevance=row.get("ai_relevance"),
+            ai_rationale=row.get("ai_rationale"),
+            is_demo=bool(row.get("is_demo")),
+            match_class=match.get("matchClass"),
+            matched_identifier=match.get("matchedIdentifier"),
+            match_reason=match.get("reason"),
+            match_confidence=match.get("confidence"),
+        ))
+
+    runs = await db.query(
+        "pv_monitoring_runs",
+        filters={"organization_id": user.organization_id, "product_id": product_id},
+        select="id,status,started_at,completed_at,records_retrieved,exact_search_query",
+    )
+    runs.sort(key=lambda row: row.get("started_at") or "", reverse=True)
+    return SavedEvidenceResponse(evidence=evidence, run=runs[0] if runs else None)
+
+
+@router.post("/manual", response_model=EvidenceRecord)
+async def add_manual_evidence(request: ManualEvidenceRequest, user: AuthenticatedUser = Depends(get_current_user)):
+    db = get_supabase_client()
+    if request.original_url:
+        parsed = urlparse(request.original_url)
+        if parsed.scheme != "https":
+            raise HTTPException(status_code=422, detail="The original source URL must use HTTPS.")
+
+    seed = request.doi or request.pmid or request.original_url or f"{request.title}:{request.publication_date or ''}"
+    fingerprint = hashlib.sha256(f"manual:{seed.strip().lower()}".encode("utf-8")).hexdigest()[:32]
+    evidence_id = f"evidence-manual-{uuid.uuid4().hex[:16]}"
+    now = datetime.now(timezone.utc).isoformat()
+    record = EvidenceRecord(
+        internal_id=evidence_id,
+        source_name=request.publication or "Manual reviewer submission",
+        source_type="SCIENTIFIC_LITERATURE",
+        evidence_class="PEER_REVIEWED_SCIENCE",
+        evidence_category="Scientifically Reviewed Literature",
+        original_url=request.original_url or "",
+        canonical_url=request.original_url or "",
+        title=request.title,
+        authors=request.authors,
+        publication_date=request.publication_date,
+        abstract=request.abstract,
+        content=request.content,
+        doi=request.doi,
+        pmid=request.pmid,
+        publisher=request.publication,
+        jurisdiction="Global / International",
+        retrieved_at=now,
+        search_query=f"Manual evidence for product {request.product_id}",
+        retrieval_method="Manually supplied by reviewer",
+        full_text_available=bool(request.content),
+        extraction_status="TEXT_EXTRACTED" if request.content else "ABSTRACT_AVAILABLE" if request.abstract else "METADATA_ONLY",
+        duplicate_fingerprint=fingerprint,
+        screening_status="NEEDS_HUMAN_REVIEW",
+        is_demo=False,
+    )
+    await db.query("pv_external_evidence", method="POST", data={
+        "id": evidence_id,
+        "organization_id": user.organization_id,
+        "product_id": request.product_id,
+        "source_name": record.source_name,
+        "source_type": record.source_type,
+        "evidence_class": record.evidence_class,
+        "evidence_category": record.evidence_category,
+        "original_url": record.original_url or None,
+        "canonical_url": record.canonical_url or None,
+        "title": record.title,
+        "authors": record.authors,
+        "publisher": record.publisher,
+        "abstract": record.abstract,
+        "content": record.content,
+        "doi": record.doi,
+        "pmid": record.pmid,
+        "jurisdiction": record.jurisdiction,
+        "publication_date": request.publication_date,
+        "retrieved_at": now,
+        "search_query": record.search_query,
+        "retrieval_method": record.retrieval_method,
+        "full_text_available": record.full_text_available,
+        "extraction_status": record.extraction_status,
+        "duplicate_fingerprint": fingerprint,
+        "screening_status": record.screening_status,
+        "psur_inclusion_status": "PENDING_REVIEW",
+        "signal_status": "NOT_ASSESSED",
+        "is_demo": False,
+        "data": record.model_dump(),
+    })
+    return record
+
+
+@router.post("/decision", response_model=dict)
+async def decide_external_evidence(request: EvidenceDecisionRequest, user: AuthenticatedUser = Depends(get_current_user)):
+    db = get_supabase_client()
+    rows = await db.query(
+        "pv_external_evidence",
+        filters={"id": request.evidence_id, "organization_id": user.organization_id},
+        select="id,data",
+    )
+    if not rows:
+        raise HTTPException(status_code=404, detail="Evidence record not found.")
+    data = rows[0].get("data") or {}
+    data["reviewerComment"] = request.reviewer_comment
+    data["psurInterpretation"] = request.psur_interpretation
+    now = datetime.now(timezone.utc).isoformat()
+    await db.query(
+        "pv_external_evidence",
+        method="PATCH",
+        filters={"id": request.evidence_id, "organization_id": user.organization_id},
+        data={
+            "psur_inclusion_status": request.inclusion_status,
+            "screening_status": "INCLUDED_IN_PSUR" if request.inclusion_status == "INCLUDE_IN_PSUR" else "EXCLUDED_FROM_PSUR" if request.inclusion_status == "EXCLUDE_FROM_PSUR" else "NEEDS_HUMAN_REVIEW",
+            "reviewer": user.email,
+            "reviewed_at": now,
+            "exclusion_reason": request.reviewer_comment if request.inclusion_status == "EXCLUDE_FROM_PSUR" else None,
+            "data": data,
+            "updated_at": now,
+        },
+    )
+    return {"id": request.evidence_id, "status": request.inclusion_status, "reviewedAt": now}
 
 
 @router.post("/article-url", response_model=ArticleUrlResponse)

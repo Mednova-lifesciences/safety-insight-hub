@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { ChevronRight, Download, Newspaper, ScanSearch, Sparkles, Upload, X } from "lucide-react";
 import { ai, type AiLiteratureAnalysis } from "@/services/api/ai";
@@ -79,6 +79,22 @@ function LiteratureScreeningPage() {
   const [selectedProfile, setSelectedProfile] = useState<ProductSearchProfile | null>(null);
   const [selectedIdentifiers, setSelectedIdentifiers] = useState<ProductIdentifier[]>([]);
   const fileRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!selectedProductId) {
+      setExternalEvidence([]);
+      return;
+    }
+    let cancelled = false;
+    monitoring.saved(selectedProductId)
+      .then((result) => {
+        if (!cancelled) setExternalEvidence(result.evidence);
+      })
+      .catch((err) => {
+        if (!cancelled) toast.error(err instanceof Error ? err.message : "Could not load saved evidence.");
+      });
+    return () => { cancelled = true; };
+  }, [selectedProductId]);
 
   const productQuery = usePvQuery(
     ["literature-products"],
@@ -160,6 +176,29 @@ function LiteratureScreeningPage() {
       origin: "user",
     };
     setUserArticles((prev) => [...prev, article]);
+    if (selectedProductId) {
+      void monitoring.addManual({
+        product_id: selectedProductId,
+        title,
+        authors: ["Manual submission"],
+        publication: sourceLabel,
+        publication_date: article.date,
+        original_url: normalizedSourceUrl || undefined,
+        content: text,
+      }).then((record) => {
+        setExternalEvidence((items) => [record, ...items.filter((item) => item.internal_id !== record.internal_id)]);
+        void recordAudit({
+          action: "LITERATURE_MANUAL_EVIDENCE_ADDED",
+          entity: "ExternalEvidence",
+          entityId: record.internal_id,
+          newValue: record.title,
+          reason: "Manually supplied by reviewer",
+        });
+        toast.success("Manual literature was saved to the tenant evidence store.");
+      }).catch((err) => {
+        toast.error(err instanceof Error ? err.message : "Could not save manual literature.");
+      });
+    }
     const flag = screenArticles([article])[0];
     if (!flag) {
       toast.info("No safety keywords matched this text.");
@@ -610,14 +649,30 @@ function LiteratureScreeningPage() {
                     <Button
                       size="sm"
                       variant="ghost"
-                      onClick={() => setExternalEvidence((items) => items.map((item) => item.internal_id === record.internal_id ? { ...item, screening_status: "INCLUDED_IN_PSUR" } : item))}
+                      onClick={() => {
+                        void monitoring.decide({
+                          evidence_id: record.internal_id,
+                          inclusion_status: "INCLUDE_IN_PSUR",
+                        }).then(() => {
+                          setExternalEvidence((items) => items.map((item) => item.internal_id === record.internal_id ? { ...item, screening_status: "INCLUDED_IN_PSUR" } : item));
+                          toast.success("Evidence included in PSUR review.");
+                        }).catch((err) => toast.error(err instanceof Error ? err.message : "Could not save the inclusion decision."));
+                      }}
                     >
                       Include in PSUR
                     </Button>
                     <Button
                       size="sm"
                       variant="ghost"
-                      onClick={() => setExternalEvidence((items) => items.map((item) => item.internal_id === record.internal_id ? { ...item, screening_status: "EXCLUDED_FROM_PSUR" } : item))}
+                      onClick={() => {
+                        void monitoring.decide({
+                          evidence_id: record.internal_id,
+                          inclusion_status: "EXCLUDE_FROM_PSUR",
+                        }).then(() => {
+                          setExternalEvidence((items) => items.map((item) => item.internal_id === record.internal_id ? { ...item, screening_status: "EXCLUDED_FROM_PSUR" } : item));
+                          toast.success("Evidence excluded from PSUR review.");
+                        }).catch((err) => toast.error(err instanceof Error ? err.message : "Could not save the exclusion decision."));
+                      }}
                     >
                       Exclude from PSUR
                     </Button>

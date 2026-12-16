@@ -123,73 +123,81 @@ function ApprovedEvidenceSelector({
 }) {
   const [evidence, setEvidence] = useState<EvidenceRecord[]>([]);
   const [busy, setBusy] = useState(false);
-  const [searched, setSearched] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  const [comments, setComments] = useState<Record<string, string>>({});
+  const [interpretations, setInterpretations] = useState<Record<string, string>>({});
 
   if (!(["S11", "S14", "S15"] as DraftSectionId[]).includes(sectionId)) return null;
 
-  async function search() {
-    setBusy(true);
-    try {
-      const result = await monitoring.sync({
-        product_id: draft.productId,
-        product: draft.productName,
-        sources: ["pubmed", "europepmc", "openfda_drug", "openfda_device", "clinicaltrials", "fda_recalls", "nafdac", "ema", "mhra", "tga", "health_canada"],
+  useEffect(() => {
+    let cancelled = false;
+    monitoring.saved(draft.productId)
+      .then((result) => {
+        if (cancelled) return;
+        setEvidence(result.evidence);
+        setLoaded(true);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setLoaded(true);
+        toast.error(err instanceof Error ? err.message : "Could not load persisted monitoring evidence.");
       });
-      setEvidence(result.evidence);
-      setSearched(true);
-      toast.success(`${result.evidence.length} external evidence record(s) returned.`);
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not search external evidence.");
-    } finally {
-      setBusy(false);
-    }
-  }
+    return () => { cancelled = true; };
+  }, [draft.productId]);
 
-  async function toggle(record: EvidenceRecord, checked: boolean) {
+  async function decide(record: EvidenceRecord, status: "INCLUDE_IN_PSUR" | "EXCLUDE_FROM_PSUR") {
     const actor = currentActor();
     const now = new Date().toISOString();
     const existing = draft.approvedExternalEvidence ?? [];
-    let next: ApprovedExternalEvidence[];
-
-    if (checked) {
-      const found = existing.find((item) => item.internalId === record.internal_id);
-      if (found) {
-        next = existing.map((item) => item.internalId === record.internal_id
-          ? { ...item, psurSections: [...new Set([...item.psurSections, sectionId])] }
-          : item);
-      } else {
-        next = [...existing, {
-          internalId: record.internal_id,
-          title: record.title,
-          sourceName: record.source_name,
-          sourceType: record.source_type,
-          evidenceClass: record.evidence_class,
-          jurisdiction: record.jurisdiction,
-          publicationDate: record.publication_date,
-          retrievedAt: record.retrieved_at,
-          originalUrl: record.original_url,
-          doi: record.doi,
-          pmid: record.pmid,
-          abstract: record.abstract,
-          psurSections: [sectionId],
-          signalStatus: record.signal_status,
-          reviewer: actor.name,
-          approvedAt: now,
-        }];
-      }
-    } else {
-      next = existing
-        .map((item) => item.internalId === record.internal_id
-          ? { ...item, psurSections: item.psurSections.filter((id) => id !== sectionId) }
-          : item)
-        .filter((item) => item.psurSections.length > 0);
-    }
-
+    const found = existing.find((item) => item.internalId === record.internal_id);
+    const item: ApprovedExternalEvidence = found ? {
+      ...found,
+      psurSections: status === "INCLUDE_IN_PSUR"
+        ? [...new Set([...found.psurSections, sectionId])]
+        : found.psurSections.filter((id) => id !== sectionId),
+      inclusionStatus: status,
+      reviewerComment: comments[record.internal_id]?.trim() || found.reviewerComment,
+      psurInterpretation: interpretations[record.internal_id]?.trim() || found.psurInterpretation,
+      reviewer: actor.name,
+      approvedAt: now,
+    } : {
+      internalId: record.internal_id,
+      title: record.title,
+      sourceName: record.source_name,
+      sourceType: record.source_type,
+      evidenceClass: record.evidence_class,
+      jurisdiction: record.jurisdiction,
+      publicationDate: record.publication_date,
+      retrievedAt: record.retrieved_at,
+      originalUrl: record.original_url,
+      doi: record.doi,
+      pmid: record.pmid,
+      abstract: record.abstract,
+      psurSections: status === "INCLUDE_IN_PSUR" ? [sectionId] : [],
+      signalStatus: record.signal_status,
+      reviewer: actor.name,
+      approvedAt: now,
+      inclusionStatus: status,
+      reviewerComment: comments[record.internal_id]?.trim(),
+      psurInterpretation: interpretations[record.internal_id]?.trim(),
+    };
+    const next = status === "INCLUDE_IN_PSUR"
+      ? [...existing.filter((entry) => entry.internalId !== record.internal_id), item]
+      : [...existing.filter((entry) => entry.internalId !== record.internal_id), ...(item.psurSections.length ? [item] : [])];
+    setBusy(true);
     try {
+      await monitoring.decide({
+        evidence_id: record.internal_id,
+        inclusion_status: status,
+        reviewer_comment: item.reviewerComment,
+        psur_interpretation: item.psurInterpretation,
+      });
       onChange(await psurDrafts.update(draft, { approvedExternalEvidence: next }, `External evidence selection updated for ${sectionHeading(SECTION_BY_ID[sectionId])}`));
-      toast.success(checked ? "External evidence approved for this PSUR section." : "Evidence removed from this PSUR section.");
+      toast.success(status === "INCLUDE_IN_PSUR" ? "Evidence included in the PSUR." : "Evidence excluded from the PSUR.");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not save evidence selection.");
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -198,35 +206,56 @@ function ApprovedEvidenceSelector({
   return (
     <Section
       title="Reviewer-approved external evidence"
-      description="Search live scientific and public-safety sources, then select the records to include in this PSUR section. Multiple selections are allowed."
-      actions={<Button size="sm" variant="outline" disabled={busy} onClick={search}>{busy ? "Searching…" : "Search external sources"}</Button>}
+      description="Persisted, retrieved evidence for this product. Inclusion decisions do not change formal signal decisions."
     >
-      {!searched ? (
-        <p className="text-sm text-muted-foreground">No live search has been run for this section yet.</p>
+      {!loaded ? (
+        <p className="text-sm text-muted-foreground">Loading persisted monitoring evidence…</p>
       ) : evidence.length === 0 ? (
-        <p className="text-sm text-muted-foreground">No evidence was returned. The source-health results remain visible on the Literature & Global Safety Monitoring page.</p>
+        <p className="text-sm text-muted-foreground">No persisted evidence is available for this product. Run monitoring on the Literature page to retrieve and save evidence.</p>
       ) : (
         <div className="max-h-96 space-y-2 overflow-y-auto">
           {evidence.map((record) => {
             const isApproved = approved.some((item) => item.internalId === record.internal_id && item.psurSections.includes(sectionId));
             return (
-              <label key={record.internal_id} className="flex cursor-pointer items-start gap-3 rounded-md border border-border p-3">
-                <Checkbox
-                  checked={isApproved}
-                  onCheckedChange={(checked) => void toggle(record, checked === true)}
-                  aria-label={`Approve ${record.title}`}
-                />
-                <span className="min-w-0 flex-1">
-                  <span className="block text-sm font-medium">{record.title}</span>
-                  <span className="mono-num block text-xs text-muted-foreground">
-                    {record.source_name} · {record.jurisdiction} · {record.publication_date ?? "Date not reported"}
-                  </span>
-                  {record.evidence_class === "PASSIVE_SURVEILLANCE" ? (
-                    <span className="mt-1 block text-xs text-warning">Suspected association; not proof of causality or incidence.</span>
-                  ) : null}
-                  <a className="mt-1 block text-xs text-primary underline" href={record.original_url} target="_blank" rel="noreferrer">Open original source</a>
-                </span>
-              </label>
+              <div key={record.internal_id} className="space-y-2 rounded-md border border-border p-3">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <span className="block text-sm font-medium">{record.title}</span>
+                    <span className="mono-num block text-xs text-muted-foreground">
+                      {record.source_name} · {record.jurisdiction} · {record.publication_date ?? "Date not reported"}
+                    </span>
+                    {record.doi ? <span className="block text-xs text-muted-foreground">DOI: {record.doi}</span> : null}
+                    {record.pmid ? <span className="block text-xs text-muted-foreground">PMID: {record.pmid}</span> : null}
+                    {record.evidence_class === "PASSIVE_SURVEILLANCE" ? (
+                      <span className="mt-1 block text-xs text-warning">Suspected association; not proof of causality or incidence.</span>
+                    ) : null}
+                  </div>
+                  <StatusPill tone={isApproved ? "success" : "neutral"}>
+                    {isApproved ? "Included" : "Not included"}
+                  </StatusPill>
+                </div>
+                {record.original_url ? (
+                  <a className="block text-xs text-primary underline" href={record.original_url} target="_blank" rel="noreferrer">Open original source</a>
+                ) : null}
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <Textarea
+                    rows={2}
+                    value={comments[record.internal_id] ?? ""}
+                    onChange={(e) => setComments((v) => ({ ...v, [record.internal_id]: e.target.value }))}
+                    placeholder="Reviewer comment"
+                  />
+                  <Textarea
+                    rows={2}
+                    value={interpretations[record.internal_id] ?? ""}
+                    onChange={(e) => setInterpretations((v) => ({ ...v, [record.internal_id]: e.target.value }))}
+                    placeholder="PSUR interpretation"
+                  />
+                </div>
+                <div className="flex gap-2">
+                  <Button size="sm" disabled={busy} onClick={() => void decide(record, "INCLUDE_IN_PSUR")}>Include in PSUR</Button>
+                  <Button size="sm" variant="outline" disabled={busy} onClick={() => void decide(record, "EXCLUDE_FROM_PSUR")}>Exclude</Button>
+                </div>
+              </div>
             );
           })}
         </div>
@@ -252,10 +281,14 @@ function SectionEditor({
   const [values, setValues] = useState<Partial<Record<InputKey, string>>>({});
   const [naReason, setNaReason] = useState("");
   const [busy, setBusy] = useState(false);
+  const [narrative, setNarrative] = useState("");
+  const [narrativeDirty, setNarrativeDirty] = useState(false);
 
   useEffect(() => {
     setValues(Object.fromEntries(s.inputs.map((k) => [k, draft.inputs[k] ?? ""])));
     setNaReason(draft.sections[id]?.notApplicable?.reason ?? "");
+    setNarrative(draft.sectionNarratives?.[id] ?? "");
+    setNarrativeDirty(false);
     // Reset only when switching section, not on every save of this one.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
@@ -336,6 +369,53 @@ function SectionEditor({
               >
                 {busy ? "Saving…" : "Save"}
               </Button>
+            ) : null}
+          </div>
+        </Section>
+      ) : null}
+
+      {!isNa ? (
+        <Section
+          title="Report-specific section narrative"
+          description="This saved text is authoritative for this PSUR and is used in the Word export. It does not change the source case, catalog or signal records."
+        >
+          <div className="space-y-2">
+            <Textarea
+              rows={8}
+              disabled={!canEdit}
+              value={narrative}
+              onChange={(e) => {
+                setNarrative(e.target.value);
+                setNarrativeDirty(true);
+              }}
+              placeholder="Write or revise the complete narrative for this report section."
+            />
+            {canEdit ? (
+              <div className="flex gap-2">
+                <Button
+                  size="sm"
+                  disabled={busy || !narrativeDirty}
+                  onClick={() =>
+                    run(
+                      () => psurDrafts.saveSectionNarrative(draft, id, narrative),
+                      "Section narrative saved.",
+                    )
+                  }
+                >
+                  {busy ? "Saving…" : "Save narrative"}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  disabled={busy || !narrativeDirty}
+                  onClick={() => {
+                    setNarrative(draft.sectionNarratives?.[id] ?? "");
+                    setNarrativeDirty(false);
+                  }}
+                >
+                  Cancel changes
+                </Button>
+              </div>
             ) : null}
           </div>
         </Section>

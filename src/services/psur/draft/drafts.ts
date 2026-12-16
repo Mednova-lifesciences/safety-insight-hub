@@ -29,6 +29,9 @@ export interface ApprovedExternalEvidence {
   signalStatus: "NOT_ASSESSED" | "POTENTIAL" | "UNDER_ASSESSMENT" | "ACCEPTED" | "NOT_VALIDATED" | "MONITOR";
   reviewer: string;
   approvedAt: string;
+  inclusionStatus?: "PENDING_REVIEW" | "INCLUDE_IN_PSUR" | "EXCLUDE_FROM_PSUR" | "CONTEXTUAL_EVIDENCE" | undefined;
+  reviewerComment?: string | undefined;
+  psurInterpretation?: string | undefined;
 }
 
 export interface PsurDraft {
@@ -46,6 +49,9 @@ export interface PsurDraft {
   status: "DRAFT" | "SENT_TO_QC" | "ARCHIVED";
   inputs: Partial<Record<InputKey, string>>;
   sections: Partial<Record<DraftSectionId, SectionState>>;
+  /** Report-specific authored overrides. Unlike catalog/record facts, these
+   *  remain authoritative until the author deliberately replaces them. */
+  sectionNarratives?: Partial<Record<DraftSectionId, string>> | undefined;
   /** Non-closed cases explicitly added by a PV Manager to this draft. */
   manualCaseIds?: string[] | undefined;
   manualCaseReason?: string | undefined;
@@ -204,6 +210,40 @@ export const psurDrafts = {
       entityId: draft.id,
       newValue: changedKeys.map((k) => INPUTS[k].label).join(", "),
       reason: "Author inputs saved",
+    });
+    return next;
+  },
+
+  saveSectionNarrative: async (
+    draft: PsurDraft,
+    id: DraftSectionId,
+    narrative: string,
+  ): Promise<PsurDraft> => {
+    const nextNarrative = narrative.trim();
+    if ((draft.sectionNarratives?.[id] ?? "") === nextNarrative) return draft;
+    const next: PsurDraft = {
+      ...draft,
+      sectionNarratives: {
+        ...(draft.sectionNarratives ?? {}),
+        [id]: nextNarrative,
+      },
+      sections: {
+        ...draft.sections,
+        [id]: {
+          ...draft.sections[id],
+          reviewed: undefined,
+        },
+      },
+      updatedAt: new Date().toISOString(),
+    };
+    await save(next);
+    await recordAudit({
+      action: "PSUR_DRAFT_SECTION_EDITED",
+      entity: "PsurDraft",
+      entityId: draft.id,
+      newValue: `${SECTION_BY_ID[id].title}: narrative saved`,
+      previousValue: draft.sectionNarratives?.[id] ?? "",
+      reason: "Report-specific section narrative saved",
     });
     return next;
   },

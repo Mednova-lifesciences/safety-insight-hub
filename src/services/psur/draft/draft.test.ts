@@ -290,6 +290,14 @@ describe("section status", () => {
     expect(r.total).toBe(25);
     expect(r.blocking).toContain("TITLE_PAGE");
   });
+  it("uses a saved report-specific narrative for a section with no structured inputs", () => {
+    const d = draft({
+      sectionNarratives: {
+        EXEC_SUMMARY: "The benefit-risk balance remains favourable for the approved indication.",
+      },
+    });
+    expect(sectionStatus(d, SECTION_BY_ID.EXEC_SUMMARY)).not.toBe("NEEDS_AUTHOR");
+  });
 });
 
 describe("draft structure migration", () => {
