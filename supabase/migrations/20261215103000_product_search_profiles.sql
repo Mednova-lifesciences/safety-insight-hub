@@ -32,9 +32,11 @@ create table if not exists public.pv_product_identifiers (
   verified_by text,
   verified_at timestamptz,
   created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now(),
-  unique (organization_id, product_id, identifier_type, lower(value))
+  updated_at timestamptz not null default now()
 );
+
+create unique index if not exists uq_pv_product_identifier
+  on public.pv_product_identifiers(organization_id, product_id, identifier_type, lower(value));
 
 create table if not exists public.pv_product_profile_versions (
   id text primary key,
