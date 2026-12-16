@@ -439,6 +439,7 @@ function ValidityPill({ r, today }: { r: Registration; today: string }) {
 
 function RegistrationsPage() {
   const queryClient = useQueryClient();
+  const [showWithdrawn, setShowWithdrawn] = useState(false);
   const query = useQuery({
     queryKey: ["registrations"],
     queryFn: () => registrationsApi.list(),
@@ -449,6 +450,9 @@ function RegistrationsPage() {
     query.error instanceof RegistrationsNotSetUpError ||
     (query.error ? isNotConfigured(query.error) : false);
   const list = query.data ?? [];
+  const activeList = list.filter((registration) => registration.status === "ACTIVE");
+  const withdrawnList = list.filter((registration) => registration.status === "WITHDRAWN");
+  const displayedList = showWithdrawn ? list : activeList;
   const today = todayIso();
   const alerts = allAlerts(list, today);
 
@@ -510,14 +514,28 @@ function RegistrationsPage() {
               )}
             </Section>
 
-            <Section title={`${list.length} registration${list.length === 1 ? "" : "s"}`}>
-              {list.length === 0 ? (
+            <Section
+              title={`${displayedList.length} registration${displayedList.length === 1 ? "" : "s"}`}
+              actions={
+                withdrawnList.length > 0 ? (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    aria-pressed={showWithdrawn}
+                    onClick={() => setShowWithdrawn((shown) => !shown)}
+                  >
+                    {showWithdrawn ? "Hide withdrawn" : `Show withdrawn (${withdrawnList.length})`}
+                  </Button>
+                ) : undefined
+              }
+            >
+              {displayedList.length === 0 ? (
                 <p className="py-6 text-center text-sm text-muted-foreground">
                   No registrations yet. Add each product&apos;s NAFDAC registration to get renewal
                   alerts.
                 </p>
               ) : (
-                <Paged items={list}>
+                <Paged items={displayedList}>
                   {(pageList) => (
                     <div className="overflow-x-auto">
                       <table className="w-full min-w-[900px] text-sm">
