@@ -86,16 +86,28 @@ export function presubmissionCheck(draft: PsurDraft, today = todayIso()): Presub
     PDF_OPENS_AND_FOLLOWS_TEMPLATE: {
       result: "MANUAL",
       detail:
-        "The draft follows the NAFDAC template (title page, executive summary, Sections 1–21, appendices). Save the clean draft as a single PDF and check it opens fully.",
+        "The draft contains the title page, executive summary, Sections 1–21, the separate previous-query response, and appendices. Save the clean draft as one PDF and check it opens fully.",
     },
     IBD_AND_FIRST_REGISTRATION_STATED: (() => {
-      if (!draft.ibd)
+      if (!draft.ibd && !draft.ibdUnavailableReason?.trim())
         return {
           result: "ACTION",
           detail: "Set the international birth date on the PSUR calendar schedule.",
         };
       if (!filled(draft, "firstNigerianRegistration"))
         return { result: "ACTION", detail: "Complete: Date of first NAFDAC registration." };
+      if (!draft.ibd) {
+        const expectedBoundary = addMonthsIso(draft.dlp, -draft.intervalMonths);
+        if (expectedBoundary !== draft.periodStart)
+          return {
+            result: "ACTION",
+            detail: `IBD is recorded as unavailable, but the manually entered reporting period does not match ${draft.intervalMonths} months ending on the DLP. Check the dates.`,
+          };
+        return {
+          result: "MANUAL",
+          detail: `IBD is recorded as unavailable. Confirm the stated basis and manually anchored ${draft.intervalMonths}-month reporting period with the applicable regulatory requirements.`,
+        };
+      }
       for (let k = 1; k <= 400; k++) {
         const anniversary = addMonthsIso(draft.ibd, k * draft.intervalMonths);
         if (!anniversary || anniversary > draft.dlp) break;
@@ -119,12 +131,12 @@ export function presubmissionCheck(draft: PsurDraft, today = todayIso()): Presub
     INTERVAL_CONTIGUOUS: filled(draft, "previousQueries")
       ? {
           result: "MANUAL",
-          detail: `This interval starts the day after ${draft.periodStart}. Confirm that was the DLP of the last PSUR NAFDAC holds, or that Section 20 states this is a first submission.`,
+          detail: `This interval starts the day after ${draft.periodStart}. Confirm that was the DLP of the last PSUR NAFDAC holds, or that the previous-query response states this is a first submission.`,
         }
       : {
           result: "ACTION",
           detail:
-            "Complete Section 20: respond to the previous assessment, or state this is the first submission.",
+            "Complete the previous-query response: address the previous assessment, or state this is the first submission.",
         },
     RECEIVED_WITHIN_TIMEFRAME:
       daysLeft < 0
@@ -164,15 +176,15 @@ export function presubmissionCheck(draft: PsurDraft, today = todayIso()): Presub
         : {
             result: "PASS",
             detail:
-              "Sections 1–21 are populated or marked not applicable with a reason; contents and abbreviations are included.",
+              "Sections 1–21 are populated or marked not applicable with a reason; previous queries, contents and abbreviations are included.",
           };
     })(),
     LINE_LISTING_OR_NIL_STATEMENT: draft.facts
       ? {
           result: "PASS",
           detail: draft.facts.lineListing.length
-            ? `Appendix III lists ${draft.facts.lineListing.length} ICSR(s).`
-            : "Appendix III carries the nil statement.",
+            ? `Appendix V lists ${draft.facts.lineListing.length} ICSR(s).`
+            : "Appendix V states that no matching cases are in the included database snapshot.",
         }
       : { result: "ACTION", detail: "Refresh data from records to build the line listing." },
     LITERATURE_IN_OWN_WORDS: fromInputs(
@@ -196,7 +208,7 @@ export function presubmissionCheck(draft: PsurDraft, today = todayIso()): Presub
     PREVIOUS_QUERIES_ADDRESSED: fromInputs(
       draft,
       ["previousQueries"],
-      "Section 20 responds to the previous assessment.",
+      "The separate response section addresses the previous assessment.",
       "Check every query and commitment from the last NAFDAC assessment is covered.",
     ),
   };

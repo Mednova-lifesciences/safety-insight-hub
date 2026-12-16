@@ -4,6 +4,11 @@
 any file this pipeline produces. Nothing in this repository may be read as
 evidence that VigiFlow accepts these files.
 
+On 4 December 2026, a synthetic line list passed the deployed administrator
+workflow and produced `MEDNOVA_E2B_R3_NAFDAC_20261204_BATCH_001.xml`. That
+download passed `scripts/validate-e2b-xml.py` against the official ICH XSD.
+This verifies the live export path and XML structure, not VigiFlow acceptance.
+
 This document exists to make that statement falsifiable: it names the file
 to submit, the steps, and exactly what to paste back here afterwards.
 
@@ -15,7 +20,7 @@ These get conflated constantly, so they are spelled out:
 |---|---|---|
 | **Mapped** | The source value reaches the normalized model | Yes — covered by `source-to-xml-coverage.test.ts`, `sample-source-coverage.test.ts` |
 | **Serialized** | It reaches the XML in the right E2B(R3) element | Yes — asserted against the serialized bytes, not the model |
-| **Schema-valid** | The file validates against the official ICH XSD | Yes — 12/12 artifacts against `MCCI_IN200100UV01.xsd` from `ICH_ICSR_XML_Schema_Set_v2.5.zip` |
+| **Schema-valid** | The file validates against the official ICH XSD | Yes — 14/14 checked-in XML artifacts against `MCCI_IN200100UV01.xsd` from `ICH_ICSR_XML_Schema_Set_v2.5.zip` |
 | **VigiFlow-validated** | UMC's validated import accepted it | **No. Not attempted.** |
 
 A TypeScript property existing is not any of these. Schema validity is not
@@ -46,11 +51,10 @@ Two of these deserve a note rather than silent compliance:
   an E2B element. We therefore treat an identifiable reporter as a *named*
   one (C.2.r.1) and record this as an open question for the import test to
   settle — see "Questions the test should answer" below.
-- **MedDRA coding** is currently BLOCKING for every case, because no
-  licensed MedDRA provider is configured. That is the honest state: a
-  reaction cannot be coded without a dictionary. It also means no file can
-  presently pass preflight with real coded reactions, which the test
-  procedure has to work around (step 2).
+- **MedDRA coding** uses the deployed MedDRA 29.1 server dictionary. A
+  reaction that cannot be resolved to an exact LLT still blocks that case.
+  Source-specific local reaction codes must first be decoded with an
+  authoritative source codebook; MedDRA cannot infer their meanings.
 
 ## Procedure
 
@@ -68,10 +72,11 @@ including transmission configuration.
 
 **2. Satisfy the coded-reaction prerequisite.**
 
-A validated import needs MedDRA-coded reactions. Either configure a
-licensed MedDRA provider, or — if the purpose is to test the structure
-rather than the coding — agree with UMC that the test file may carry
-uncoded terms, and record that agreement here.
+Use the deployed MedDRA 29.1 dictionary to code reactions in a synthetic
+line list and confirm each clinical term before export. If the source uses
+local numeric or abbreviated reaction codes, load its authoritative codebook
+first. An uncoded reaction cannot be used as proof of validated-import
+acceptance.
 
 **3. Check the file size.** At most 100 ICSRs. `splitIntoBatches()`
 already enforces this; confirm the file you are submitting is one batch.

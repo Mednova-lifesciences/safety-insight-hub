@@ -11,11 +11,13 @@
 #   PW_DIR=… CHROME_PATH=… OUT_DIR=… TEST_PASSWORD=… SUPABASE_URL=…
 #   SUPABASE_SERVICE_ROLE_KEY=… SUPABASE_PUBLISHABLE_KEY=… [BASE_URL=…] e2e/run-all.sh
 set -u
+: "${BASE_URL:?Set BASE_URL to the deployment under test before running any seed or flow}"
 cd "$(dirname "$0")/.."
 status=0
 run() { echo "=== $1"; shift; "$@" || status=1; }
 
 run "reset test org" node scripts/seed/reset-test-org.mjs
+run "generate synthetic line lists" node scripts/seed/generate-linelists.mjs
 run "line lists + E2B" env FILE_B=1 FILE_C=1 node e2e/flow-linelist.cjs
 run "new features" env EXPECT_FLAGS=1 node e2e/flow-features.cjs
 run "PSUR" node e2e/flow-psur.cjs

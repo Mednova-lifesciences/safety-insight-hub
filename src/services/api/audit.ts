@@ -20,7 +20,12 @@ export const audit = {
         // one (React keyed the timeline on it and warned on the blanks).
         .map((r) => {
           const e = r.data as unknown as AuditEvent;
-          return e.id ? e : { ...e, id: r.id };
+          return {
+            ...e,
+            id: e.id || r.id,
+            previousValue: auditValue(e.previousValue),
+            newValue: auditValue(e.newValue),
+          };
         })
         .filter((e) => {
           if (params.entity && e.entity !== params.entity) return false;
@@ -32,3 +37,9 @@ export const audit = {
   },
   record: recordAudit,
 };
+
+// Preserve structured values from older database writers as readable audit text.
+export function auditValue(value: unknown): string | null {
+  if (value == null) return null;
+  return typeof value === "string" ? value : JSON.stringify(value);
+}

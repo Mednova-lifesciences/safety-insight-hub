@@ -83,6 +83,7 @@ export const auth = {
    */
   async signin(request: SigninRequest): Promise<AuthResponse> {
     const response = await apiRequest<AuthResponse>("/api/auth/signin", {
+      sameOrigin: true,
       method: "POST",
       body: request,
     });

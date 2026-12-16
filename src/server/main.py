@@ -60,7 +60,7 @@ SUPABASE_SERVICE_ROLE_KEY = _get_env("SUPABASE_SERVICE_ROLE_KEY", "SERVICE_ROLE_
 SUPABASE_JWT_SECRET = _get_env("SUPABASE_JWT_SECRET", "JWT_SECRET")
 CORS_ORIGINS = [
     origin.strip()
-    for origin in _get_env("CORS_ORIGINS", "VITE_PV_API_BASE_URL").split(",")
+    for origin in (_get_env("CORS_ORIGINS") or "").split(",")
     if origin and origin.strip()
 ]
 

@@ -3,21 +3,23 @@ import { INPUTS, SECTIONS, SECTION_BY_ID, type InputKey } from "./template";
 import { buildDraftFacts, codedReactionCodes, type CaseRecord } from "./facts";
 import { draftReadiness, missingInputs, sectionStatus } from "./status";
 import { placeholderText, printsIn, sectionBlocks } from "./content";
-import type { PsurDraft } from "./drafts";
+import { migrateDraftFormat, type PsurDraft } from "./drafts";
 import type { CatalogDrug } from "@/services/api/products";
 import type { Signal } from "@/types/pv";
 
 describe("template", () => {
-  it("follows the NAFDAC Full Template: front matter, then Sections 1–21 in order", () => {
+  it("uses the NGC-style numbered sections while keeping previous queries separate", () => {
     expect(SECTIONS.slice(0, 3).map((s) => s.id)).toEqual([
       "COVER_LETTER",
       "TITLE_PAGE",
       "EXEC_SUMMARY",
     ]);
-    expect(SECTIONS.slice(3).map((s) => s.number)).toEqual(
+    expect(SECTIONS.filter((s) => s.number).map((s) => s.number)).toEqual(
       Array.from({ length: 21 }, (_, i) => String(i + 1)),
     );
-    expect(SECTION_BY_ID.S20.title).toMatch(/Previous NAFDAC Queries/);
+    expect(SECTION_BY_ID.QUERY_RESPONSE.title).toMatch(/Previous NAFDAC Queries/);
+    expect(SECTION_BY_ID.S20.title).toBe("References");
+    expect(SECTION_BY_ID.S21.title).toBe("Appendices");
   });
   it("uses every author input in exactly one section", () => {
     const used = SECTIONS.flatMap((s) => s.inputs);
@@ -45,7 +47,7 @@ const kase = (id: string, extra: Partial<CaseRecord> = {}): CaseRecord => ({
   reaction: "Rash",
   seriousness: "NON_SERIOUS",
   outcome: "RECOVERED",
-  workflowStep: "TRIAGE",
+  workflowStep: "CLOSED",
   assignedTo: "x",
   receivedDate: "2026-03-01",
   dueDate: "2026-03-01",
@@ -147,6 +149,25 @@ describe("buildDraftFacts", () => {
       fatal: 1,
     });
     expect(f.cumulative.total).toBe(5);
+  });
+  it("includes closed cases automatically and only manually selected non-closed cases", () => {
+    const scoped = buildDraftFacts({
+      drug,
+      periodStart: "2025-08-31",
+      dlp: "2026-08-31",
+      cases: [
+        kase("CLOSED"),
+        kase("OPEN", { workflowStep: "REVIEW" }),
+        kase("MANUAL", { workflowStep: "QC" }),
+      ],
+      manualCaseIds: ["MANUAL"],
+      signals: [],
+      registrations: [],
+      organisation: "Demo Org",
+    });
+
+    expect(scoped.lineListing.map((row) => row.caseId)).toEqual(["CLOSED", "MANUAL"]);
+    expect(scoped.source).toContain("1 closed and 1 manually included non-closed");
   });
   it("lists cases received after the DLP as late-breaking", () => {
     expect(f.lateBreaking.map((r) => r.caseId)).toEqual(["LATE"]);
@@ -266,8 +287,26 @@ describe("section status", () => {
   it("allows the clean draft only when every section is reviewed or not applicable", () => {
     const r = draftReadiness(draft());
     expect(r.cleanAllowed).toBe(false);
-    expect(r.total).toBe(24);
+    expect(r.total).toBe(25);
     expect(r.blocking).toContain("TITLE_PAGE");
+  });
+});
+
+describe("draft structure migration", () => {
+  it("moves prior query review state and requires review of the restructured appendices", () => {
+    const migrated = migrateDraftFormat(
+      draft({
+        sections: {
+          S20: { reviewed: { by: "PV Manager", at: "2026-01-01T00:00:00Z" } },
+          S21: { reviewed: { by: "PV Manager", at: "2026-01-01T00:00:00Z" } },
+        },
+      }),
+    );
+
+    expect(migrated.formatVersion).toBe(2);
+    expect(migrated.sections.QUERY_RESPONSE?.reviewed?.by).toBe("PV Manager");
+    expect(migrated.sections.S20).toBeUndefined();
+    expect(migrated.sections.S21?.reviewed).toBeUndefined();
   });
 });
 
@@ -317,6 +356,25 @@ describe("content — nothing is invented", () => {
     ]);
   });
 
+  it("prints NIL only when the author recorded why the IBD is unavailable", () => {
+    const unavailable = draft({ ibdUnavailableReason: "The source report records IBD as NIL." });
+    expect(sectionBlocks(unavailable, "TITLE_PAGE")).toContainEqual({
+      kind: "field",
+      label: "International birth date (IBD)",
+      value: "NIL",
+      origin: "AUTHOR",
+    });
+    expect(sectionBlocks(unavailable, "TITLE_PAGE")).toContainEqual({
+      kind: "field",
+      label: "Basis for IBD unavailable",
+      value: "The source report records IBD as NIL.",
+      origin: "AUTHOR",
+    });
+    expect(sectionBlocks(draft(), "TITLE_PAGE")).toContainEqual(
+      expect.objectContaining({ origin: "PLACEHOLDER" }),
+    );
+  });
+
   it("states the counts from the facts, with the interval from the day after the last DLP", () => {
     const text = JSON.stringify(sectionBlocks(draft({ facts }), "S6"));
     expect(text).toContain("1 September 2025 to 31 August 2026");
@@ -335,9 +393,11 @@ describe("content — nothing is invented", () => {
       registrations: [],
       organisation: "O",
     });
-    expect(JSON.stringify(sectionBlocks(draft({ facts: empty }), "S21"))).toContain(
-      "Nil statement",
-    );
+    const appendix = JSON.stringify(sectionBlocks(draft({ facts: empty }), "S21"));
+    expect(appendix).toContain("Appendix III");
+    expect(appendix).toContain("Appendix V");
+    expect(appendix).toContain("No matching cases are present");
+    expect(appendix).toContain("does not confirm that no signals exist");
     expect(sectionBlocks(draft(), "S6")[0]!.origin).toBe("PLACEHOLDER");
   });
 

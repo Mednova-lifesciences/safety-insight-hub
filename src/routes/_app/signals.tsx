@@ -97,7 +97,7 @@ function SignalCard({
     } catch (err) {
       toast.error(
         isNotConfigured(err)
-          ? "Backend not connected — no signal decision was recorded."
+          ? "Service temporarily unavailable — no signal decision was recorded."
           : "The decision could not be recorded.",
       );
     } finally {
@@ -268,7 +268,7 @@ function SignalCard({
                   } catch (err) {
                     toast.error(
                       isNotConfigured(err)
-                        ? "Backend not connected — review not started."
+                        ? "Service temporarily unavailable — review not started."
                         : "Could not start review.",
                     );
                   }
@@ -398,7 +398,7 @@ function SignalsPage() {
     } catch (err) {
       toast.error(
         isNotConfigured(err)
-          ? "Backend not connected — detection did not run."
+          ? "Service temporarily unavailable — detection did not run."
           : "Detection run failed.",
       );
     } finally {

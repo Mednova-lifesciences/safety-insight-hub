@@ -85,10 +85,16 @@ describe("Word export", () => {
   it("builds a working draft at any stage, with placeholders and aids", async () => {
     const t = await docText(base, "working");
     expect(t).toContain("WORKING DRAFT");
+    expect(t).toContain("Evidence basis and review limits");
+    expect(t).toMatch(/saved author inputs/);
     expect(t).toContain("TO BE COMPLETED BY AUTHOR");
     expect(t).toContain("SECRET-AID-HEADLINE");
+    expect(t).toContain("20. References");
     expect(t).toContain("21. Appendices");
-  });
+    expect(t).toContain("Response to Previous NAFDAC Queries and Commitments");
+    expect(t).toContain("List of Tables");
+    expect(t).toContain("List of Figures");
+  }, 20_000);
 
   it("refuses the clean draft until every section is done", () => {
     expect(() => buildDraftDocx(base, "clean")).toThrow(/every section/);
@@ -104,11 +110,42 @@ describe("Word export", () => {
     expect(t).not.toContain("SECRET-AID-HEADLINE");
     expect(t).not.toContain("WORKING DRAFT");
     expect(t).toContain("Author text for worldwideStatus");
+    expect(t).toContain("Author text for references");
     expect(t).toContain("Not applicable reason S7");
-    expect(t).toContain("Nil statement");
+    expect(t).toContain("No matching cases are present");
     for (const s of SECTIONS.filter((x) => x.number))
       expect(t).toContain(`${s.number}. ${s.title}`);
-  });
+  }, 20_000);
+
+  it("uses the chosen product, interval and database snapshot rather than NGC example facts", async () => {
+    const otherFacts = buildDraftFacts({
+      drug: { id: "d2", name: "Ibuprofen", ownBrand: true },
+      periodStart: "2026-01-31",
+      dlp: "2026-07-31",
+      cases: [],
+      signals: [],
+      registrations: [],
+      organisation: "Other organisation",
+      now: new Date("2026-08-01T00:00:00Z"),
+    });
+    const otherDraft: PsurDraft = {
+      ...complete(),
+      productId: "d2",
+      productName: "Ibuprofen",
+      periodStart: "2026-01-31",
+      dlp: "2026-07-31",
+      intervalMonths: 6,
+      facts: otherFacts,
+    };
+
+    const text = await docText(otherDraft, "working");
+    expect(text).toContain("Ibuprofen");
+    expect(text).toContain("1 February 2026 to 31 July 2026");
+    expect(text).toContain("Other organisation safety database");
+    expect(text).toContain("Case inclusion: cases in Closed workflow status");
+    expect(text).not.toContain("NGC Expectorant");
+    expect(text).not.toContain("Paracetamol");
+  }, 20_000);
 });
 
 describe("pre-submission check", () => {
@@ -151,6 +188,27 @@ describe("pre-submission check", () => {
     );
     const off = presubmissionCheck({ ...complete(), ibd: "2019-07-15" }, "2026-09-10");
     expect(off.find((i) => i.key === "IBD_AND_FIRST_REGISTRATION_STATED")?.result).toBe("ACTION");
+  });
+
+  it("requires human confirmation of a manually anchored period when the IBD is NIL", () => {
+    const manual = {
+      ...complete(),
+      intervalMonths: 60,
+      periodStart: "2019-01-30",
+      dlp: "2024-01-30",
+      ibd: undefined,
+      ibdUnavailableReason: "The source report records IBD as NIL.",
+    };
+    const item = presubmissionCheck(manual, "2024-02-01").find(
+      (i) => i.key === "IBD_AND_FIRST_REGISTRATION_STATED",
+    );
+    expect(item).toMatchObject({ result: "MANUAL" });
+
+    const mismatched = presubmissionCheck(
+      { ...manual, periodStart: "2019-01-31" },
+      "2024-02-01",
+    ).find((i) => i.key === "IBD_AND_FIRST_REGISTRATION_STATED");
+    expect(mismatched).toMatchObject({ result: "ACTION" });
   });
 });
 
@@ -206,6 +264,7 @@ describe("found in the live test", () => {
         ],
       },
     ],
+    manualCaseIds: ["MN-1", "MN-12"],
     signals: [
       {
         id: "s",

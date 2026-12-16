@@ -1,3 +1,4 @@
+import { canAcceptCoding } from "@/services/api/coding-target";
 import { useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { BookOpen, Check, Search, X } from "lucide-react";
@@ -5,7 +6,7 @@ import { toast } from "sonner";
 import { coding as codingApi } from "@/services/api/coding";
 import { demoCodingHistory, demoCodingSuggestions } from "@/services/demo/dataset";
 import { usePvQuery } from "@/lib/data-source";
-import type { CodingSuggestion } from "@/types/pv";
+import type { CaseDetail, CodingSuggestion } from "@/types/pv";
 import {
   AssistLabel,
   EmptyState,
@@ -60,8 +61,10 @@ function SuggestionRow({
     } catch (err) {
       toast.error(
         isNotConfigured(err)
-          ? "Backend not connected — no coding decision was saved."
-          : "The coding decision could not be saved.",
+          ? "Service temporarily unavailable — no coding decision was saved."
+          : err instanceof Error
+            ? err.message
+            : "The coding decision could not be saved.",
       );
     } finally {
       setBusy(false);
@@ -84,11 +87,6 @@ function SuggestionRow({
         <StatusPill tone={matchTone[s.matchType]}>
           {s.matchType.replaceAll("_", " ").toLowerCase()}
         </StatusPill>
-        <StatusPill
-          tone={s.confidence >= 0.9 ? "success" : s.confidence >= 0.7 ? "info" : "warning"}
-        >
-          confidence {(s.confidence * 100).toFixed(0)}%
-        </StatusPill>
         {s.status !== "PENDING" ? (
           <StatusPill tone={s.status === "ACCEPTED" ? "success" : "critical"}>
             {s.status.toLowerCase()}
@@ -99,10 +97,19 @@ function SuggestionRow({
       <p className="text-xs text-muted-foreground">{s.evidence}</p>
 
       <div className="flex flex-wrap gap-2">
-        <Button size="sm" disabled={busy} onClick={() => act("accept")}>
+        <Button
+          size="sm"
+          disabled={busy || s.status !== "PENDING" || !canAcceptCoding(s)}
+          onClick={() => act("accept")}
+        >
           <Check className="size-4" /> Accept
         </Button>
-        <Button size="sm" variant="outline" disabled={busy} onClick={() => act("reject")}>
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={busy || s.status !== "PENDING"}
+          onClick={() => act("reject")}
+        >
           <X className="size-4" /> Reject
         </Button>
         <Button
@@ -119,7 +126,9 @@ function SuggestionRow({
   );
 }
 
-export function CodingWorkspace({ caseId }: { caseId: string }) {
+export function CodingWorkspace({ caseDetail }: { caseDetail: CaseDetail }) {
+  const caseId = caseDetail.id;
+  const [targetName, setTargetName] = useState("");
   const suggestions = usePvQuery(
     ["coding", caseId],
     () => codingApi.getSuggestions(caseId),
@@ -169,16 +178,23 @@ export function CodingWorkspace({ caseId }: { caseId: string }) {
     setPicking(`${r.dictionary}-${r.code}-${r.term}`);
     try {
       const kind = r.dictionary === "WHODrug" ? "DRUG" : "REACTION";
-      const sourceText = replacing?.sourceText ?? dictQuery;
+      const names =
+        kind === "DRUG"
+          ? caseDetail.suspectProducts.map((p) => p.reportedName)
+          : caseDetail.reactions.map((r) => r.reportedTerm);
+      const sourceText = targetName || (names.length === 1 ? names[0] : "");
+      if (!sourceText || !names.includes(sourceText))
+        throw new Error("Select the reported item to code.");
       const added = await codingApi.addCandidate(caseId, kind, sourceText, r);
-      if (replacing && r.source === "dictionary") {
-        if (replacing.status !== "REJECTED")
+      if (replacing && canAcceptCoding(added)) {
+        await codingApi.accept(caseId, added.id, `Chosen instead of ${replacing.term}`);
+        if (replacing.status === "PENDING")
           await codingApi.reject(
             caseId,
             replacing.id,
             `Replaced by ${r.term} (${r.dictionary} ${r.code})`,
           );
-        await codingApi.accept(caseId, added.id, `Chosen instead of ${replacing.term}`);
+
         toast.success(`"${sourceText}" is now coded as ${r.term} (${r.code}).`);
         setReplacing(null);
         setDictResults(null);
@@ -190,7 +206,7 @@ export function CodingWorkspace({ caseId }: { caseId: string }) {
     } catch (err) {
       toast.error(
         isNotConfigured(err)
-          ? "Backend not connected — nothing was saved."
+          ? "Service temporarily unavailable — nothing was saved."
           : "Could not save that term.",
       );
     } finally {
@@ -201,9 +217,11 @@ export function CodingWorkspace({ caseId }: { caseId: string }) {
   async function runSearch(dictionary: "MedDRA" | "WHODrug", query: string) {
     if (!query.trim()) return;
     setDictSearching(true);
+    setDictResults(null);
     try {
       setDictResults(await codingApi.searchDictionary(dictionary, query));
     } catch (err) {
+      setDictResults(null);
       toast.error(
         isNotConfigured(err)
           ? "Dictionary search requires the backend dictionary service."
@@ -217,6 +235,11 @@ export function CodingWorkspace({ caseId }: { caseId: string }) {
   function chooseAnother(s: CodingSuggestion) {
     const dictionary = s.kind === "DRUG" ? "WHODrug" : "MedDRA";
     setReplacing(s);
+    setTargetName(
+      s.kind === "DRUG" && !s.sourceScoped && caseDetail.suspectProducts.length > 1
+        ? ""
+        : s.sourceText,
+    );
     setDictDictionary(dictionary);
     setDictQuery(s.sourceText);
     void runSearch(dictionary, s.sourceText);
@@ -231,7 +254,7 @@ export function CodingWorkspace({ caseId }: { caseId: string }) {
     <div className="space-y-4">
       <Section
         title="Coding assist"
-        description="Reactions are matched against MedDRA 29.1. Products are matched against a short sample product list, not a licensed WHODrug dictionary, so product codes are placeholders until a WHODrug licence is connected. Where nothing matches, the AI may suggest a term name — always labelled, never given a code. Accept, reject, or choose another term; every decision is recorded."
+        description="Reactions are matched against the installed MedDRA 29.1 terms. Product dictionary coding is unavailable until a verified WHODrug dictionary is configured. AI may suggest a name, always labelled without a code. Text matches are suggestions for human review, not clinical accuracy scores. Every decision is recorded."
         actions={
           <div className="flex items-center gap-2">
             <AssistLabel>Recommendations — confirmation required</AssistLabel>
@@ -265,7 +288,7 @@ export function CodingWorkspace({ caseId }: { caseId: string }) {
                         } catch (err) {
                           toast.error(
                             isNotConfigured(err)
-                              ? "Backend not connected — no candidates were generated."
+                              ? "Service temporarily unavailable — no candidates were generated."
                               : "Could not generate coding candidates.",
                           );
                         } finally {
@@ -282,9 +305,7 @@ export function CodingWorkspace({ caseId }: { caseId: string }) {
             return (
               <div className="space-y-5">
                 <div>
-                  <p className="label-caps mb-1">
-                    Drug / product coding (sample list, not WHODrug)
-                  </p>
+                  <p className="label-caps mb-1">Drug / product coding (WHODrug not configured)</p>
                   <ul className="divide-y divide-border rounded-md border border-border">
                     {drugs.length ? (
                       drugs.map((s) => (
@@ -297,7 +318,8 @@ export function CodingWorkspace({ caseId }: { caseId: string }) {
                       ))
                     ) : (
                       <li className="px-3 py-4 text-sm text-muted-foreground">
-                        No product candidates.
+                        No verified product dictionary candidates. AI names, if available, still
+                        require dictionary verification.
                       </li>
                     )}
                   </ul>
@@ -356,6 +378,24 @@ export function CodingWorkspace({ caseId }: { caseId: string }) {
             void runSearch(dictDictionary, dictQuery);
           }}
         >
+          <label>
+            Reported item
+            <select
+              aria-label="Reported item to code"
+              value={targetName}
+              onChange={(e) => setTargetName(e.target.value)}
+            >
+              <option value="">Select reported item</option>
+              {(dictDictionary === "MedDRA"
+                ? caseDetail.reactions.map((r) => r.reportedTerm)
+                : caseDetail.suspectProducts.map((p) => p.reportedName)
+              ).map((name, i) => (
+                <option key={i} value={name}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          </label>
           <div className="min-w-56 flex-1">
             <label className="label-caps" htmlFor="dict-search">
               Search dictionary
@@ -372,10 +412,15 @@ export function CodingWorkspace({ caseId }: { caseId: string }) {
           <select
             className="h-9 rounded-md border border-border bg-background px-2 text-sm"
             value={dictDictionary}
-            onChange={(e) => setDictDictionary(e.target.value as "MedDRA" | "WHODrug")}
+            disabled={!!replacing}
+            onChange={(e) => {
+              setDictDictionary(e.target.value as "MedDRA" | "WHODrug");
+              setTargetName("");
+              setDictResults(null);
+            }}
           >
             <option value="MedDRA">MedDRA (reactions)</option>
-            <option value="WHODrug">Products (sample list)</option>
+            <option value="WHODrug">Products (WHODrug unavailable)</option>
           </select>
           <Button type="submit" variant="outline" size="sm" disabled={dictSearching}>
             <Search className="size-4" /> {dictSearching ? "Searching…" : "Search"}
@@ -385,8 +430,9 @@ export function CodingWorkspace({ caseId }: { caseId: string }) {
         {dictResults ? (
           dictResults.length === 0 ? (
             <p className="mt-3 text-sm text-muted-foreground">
-              No dictionary terms matched “{dictQuery}”. Try one medical word — e.g. fever, rash,
-              vomiting — or the product's active ingredient.
+              {dictDictionary === "WHODrug"
+                ? "No verified WHODrug dictionary is configured. Product coding must wait for a licensed dictionary."
+                : `No MedDRA terms matched “${dictQuery}”. Try one medical word, such as fever, rash, or vomiting.`}
             </p>
           ) : (
             <ul className="mt-3 divide-y divide-border rounded-md border border-border">

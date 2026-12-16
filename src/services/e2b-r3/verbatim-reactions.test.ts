@@ -7,6 +7,21 @@ import { applyParsingOptions } from "./source-profiles/runtime-profile";
 
 const verbatim = getSourceProfile("generic-verbatim");
 const coded = getSourceProfile("ondo-aefi");
+const ondoVerbatim = getSourceProfile("ondo-aefi-verbatim");
+
+describe("the Ondo form with written reaction terms", () => {
+  it("keeps the supplied reporter mappings while reading reactions as words", () => {
+    expect(ondoVerbatim.reporterQualificationMap["CHEW"]).toBe("3");
+    expect(ondoVerbatim.reporterQualificationMap["JCHEW"]).toBe("3");
+    expect(decodeReactionField("Fever (≥38°C)", ondoVerbatim)[0]).toMatchObject({
+      status: "DECODED",
+      sourceTerm: "Fever (≥38°C)",
+      sourceProfileId: "ondo-aefi-verbatim",
+      codebookVersion: VERBATIM_NO_CODEBOOK,
+    });
+    expect(decodeReactionField("Fever (≥38°C)", coded)[0]!.status).toBe("UNKNOWN_CODE");
+  });
+});
 
 describe("a source that writes reactions as words needs no codebook", () => {
   // Measured before this existed: a CRO-style file with plain-text
@@ -101,6 +116,7 @@ describe("a job carries its own profile, and old jobs keep their behaviour", () 
     const ids = listSourceProfiles().map((p) => p.id);
     expect(ids).toContain("generic-verbatim");
     expect(ids).toContain("ondo-aefi");
+    expect(ids).toContain("ondo-aefi-verbatim");
   });
 
   it("every registered profile declares a usable name for the picker", () => {

@@ -1,9 +1,12 @@
 """
 Coding assistance routes
 """
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel
-from typing import Optional, List
+from typing import Optional
+import httpx
+from uuid import uuid4
+import os
 import logging
 import re
 from functools import lru_cache
@@ -11,15 +14,6 @@ from pathlib import Path
 
 from ..dependencies import get_current_user, AuthenticatedUser
 from ..db import get_supabase_client
-
-# Import PV-Assist coding module
-try:
-    from pv_assist.coding.coder import suggest, code_case
-    from pv_assist.coding.dictionary import Dictionary
-    PV_ASSIST_AVAILABLE = True
-except ImportError:
-    PV_ASSIST_AVAILABLE = False
-    logging.warning("PV-Assist coding module not available")
 
 logger = logging.getLogger(__name__)
 
@@ -213,109 +207,87 @@ class CodingRequest(BaseModel):
     sourceText: str
     kind: str  # DRUG or REACTION
 
+async def _coding_request(request: Request, method: str, path: str, **kwargs):
+    url = os.environ["SUPABASE_URL"].rstrip("/")
+    # The backend already requires this key for its own Supabase connection.
+    # Use it only as the gateway apikey; the caller's JWT in Authorization
+    # still determines the database role and enforces RLS.
+    key = os.getenv("SUPABASE_SERVICE_ROLE_KEY") or os.getenv("SERVICE_ROLE_KEY")
+    if not key:
+        raise HTTPException(503, "Supabase API key is not configured")
+    headers = {"apikey": key, "Authorization": request.headers["authorization"]}
+    async with httpx.AsyncClient(timeout=15) as client:
+        response = await client.request(method, f"{url}/rest/v1/{path}", headers=headers, **kwargs)
+    if not response.is_success:
+        raise HTTPException(response.status_code, "Coding operation could not be completed")
+    return response.json() if response.content else None
+
+
 @router.post("/suggest/{case_id}")
 async def suggest_coding(
     case_id: str,
     request: CodingRequest,
+    http_request: Request,
     user: AuthenticatedUser = Depends(get_current_user)
 ):
     """
     Get coding suggestions for a reaction or drug
     """
     
-    if not PV_ASSIST_AVAILABLE:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="PV-Assist coding module not available"
-        )
+    if request.caseId != case_id:
+        raise HTTPException(status_code=400, detail="Case ID does not match the URL")
+    if request.kind == "DRUG":
+        raise HTTPException(status_code=503, detail="Verified WHODrug coding is not configured")
+    if request.kind != "REACTION":
+        raise HTTPException(status_code=400, detail="Unknown coding kind")
+    source = request.sourceText.strip()
+    if not source:
+        raise HTTPException(status_code=400, detail="Reaction text is required")
     
     try:
-        db = get_supabase_client()
-        
-        # Get the case
-        case = await db.get_case(case_id, user.organization_id)
+        case = await _coding_request(http_request, "GET", "pv_cases", params={
+            "id": f"eq.{case_id}", "organization_id": f"eq.{user.organization_id}", "select": "id"
+        })
         if not case:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="Case not found"
             )
         
-        # Load dictionaries (currently using sample data)
-        # In production, these would be loaded from configuration
-        import os
-        from pathlib import Path
-        
-        sample_data_dir = Path(__file__).parent.parent.parent.parent / "mednova-pv-assist" / "mednova-pv-assist" / "data"
-        
-        try:
-            if request.kind == "REACTION":
-                dictionary = Dictionary.from_csv(
-                    str(sample_data_dir / "meddra_sample.csv"),
-                    "MedDRA",
-                    "27.0"
-                )
-            else:  # DRUG
-                dictionary = Dictionary.from_csv(
-                    str(sample_data_dir / "whodrug_sample.csv"),
-                    "WHODrug",
-                    "GLOBAL-2025-Sep"
-                )
-        except Exception as e:
-            logger.warning(f"Could not load dictionary: {str(e)}")
-            return []
-        
-        # Get suggestions
-        candidates = suggest(request.sourceText, dictionary, top_n=5)
+        by_code, by_key = _load_meddra()
+        exact = by_code.get(source)
+        if not exact:
+            exact = next((by_key[key] for key in _meddra_candidates(source) if key in by_key), None)
+        candidates = [exact] if exact else _rank_meddra_matches(by_key, _meddra_key(source))[:5]
         
         suggestions = []
-        for i, candidate in enumerate(candidates):
-            suggestion_id = f"cs-{i+1}"
+        for candidate in candidates:
+            suggestion_id = str(uuid4())
+            is_exact = _meddra_key(candidate.term) in _meddra_candidates(source)
             suggestion = {
                 "id": suggestion_id,
-                "sourceText": request.sourceText,
-                "kind": request.kind,
+                "sourceText": source,
+                "kind": "REACTION",
                 "term": candidate.term,
                 "code": candidate.code,
-                "dictionary": dictionary.name,
-                "dictionaryVersion": dictionary.version,
-                "matchType": candidate.method,
-                "confidence": candidate.score,
-                "evidence": f"Match: {candidate.method}",
+                "dictionary": "MedDRA",
+                "sourceScoped": True,
+                "dictionaryVersion": MEDDRA_VERSION,
+                "matchType": "EXACT" if is_exact else "FUZZY",
+                "confidence": 1.0 if is_exact else 0.7,
+                "evidence": "Verified MedDRA LLT; text match only, human review required",
                 "status": "PENDING"
             }
             
-            # Save to database
-            await db.query(
-                "coding_suggestions",
-                method="POST",
-                data={
-                    "organization_id": user.organization_id,
-                    "case_id": case_id,
-                    "source_text": request.sourceText,
-                    "kind": request.kind,
-                    "term": candidate.term,
-                    "code": candidate.code,
-                    "dictionary": dictionary.name,
-                    "dictionary_version": dictionary.version,
-                    "match_type": candidate.method,
-                    "confidence": float(candidate.score),
-                    "evidence": f"Match: {candidate.method}",
-                    "status": "PENDING"
-                }
-            )
-            
             suggestions.append(suggestion)
-        
-        # Log audit event
-        await db.create_audit_event(
-            user.organization_id,
-            user.user_id,
-            "CODING_SUGGESTED",
-            "Case",
-            case_id,
-            f"Coding suggestions generated for {request.kind}: {request.sourceText}"
-        )
-        
+        if suggestions:
+            await _coding_request(http_request, "POST", "pv_coding_suggestions", json=[
+                {"id": f"{case_id}:{item['id']}", "case_id": case_id, "data": item}
+                for item in suggestions
+            ])
+            await get_supabase_client().create_audit_event(user.organization_id, user.user_id,
+                "CODING_SUGGESTED", "Case", case_id, "MedDRA dictionary candidates generated")
+
         return suggestions
     
     except HTTPException:
@@ -327,84 +299,18 @@ async def suggest_coding(
             detail="Failed to generate coding suggestions"
         )
 
+async def _decide(request: Request, case_id: str, suggestion_id: str, decision: str):
+    await _coding_request(request, "POST", "rpc/pv_decide_coding", json={
+        "p_case": case_id, "p_id": suggestion_id, "p_status": decision, "p_reason": "Reviewer decision"
+    })
+    return {"status": decision.lower()}
+
+
 @router.post("/{case_id}/accept")
-async def accept_coding(
-    case_id: str,
-    suggestion_id: str,
-    user: AuthenticatedUser = Depends(get_current_user)
-):
-    """
-    Accept a coding suggestion
-    """
-    try:
-        db = get_supabase_client()
-        
-        # Update the suggestion status
-        await db.query(
-            "coding_suggestions",
-            method="PATCH",
-            filters={"id": suggestion_id},
-            data={
-                "status": "ACCEPTED",
-                "accepted_by": user.user_id,
-                "accepted_at": db.query.__self__.url  # timestamp
-            }
-        )
-        
-        # Log audit event
-        await db.create_audit_event(
-            user.organization_id,
-            user.user_id,
-            "CODING_ACCEPTED",
-            "Case",
-            case_id,
-            f"Coding suggestion accepted"
-        )
-        
-        return {"status": "accepted"}
-    
-    except Exception as e:
-        logger.error(f"Accept coding error: {str(e)}")
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Failed to accept coding"
-        )
+async def accept_coding(request: Request, case_id: str, suggestion_id: str, user: AuthenticatedUser = Depends(get_current_user)):
+    return await _decide(request, case_id, suggestion_id, "ACCEPTED")
+
 
 @router.post("/{case_id}/reject")
-async def reject_coding(
-    case_id: str,
-    suggestion_id: str,
-    user: AuthenticatedUser = Depends(get_current_user)
-):
-    """
-    Reject a coding suggestion
-    """
-    try:
-        db = get_supabase_client()
-        
-        # Update the suggestion status
-        await db.query(
-            "coding_suggestions",
-            method="PATCH",
-            filters={"id": suggestion_id},
-            data={"status": "REJECTED"}
-        )
-        
-        # Log audit event
-        await db.create_audit_event(
-            user.organization_id,
-            user.user_id,
-            "CODING_REJECTED",
-            "Case",
-            case_id,
-            f"Coding suggestion rejected"
-        )
-        
-        return {"status": "rejected"}
-    
-    except Exception as e:
-        logger.error(f"Reject coding error: {str(e)}")
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Failed to reject coding"
-        )
+async def reject_coding(request: Request, case_id: str, suggestion_id: str, user: AuthenticatedUser = Depends(get_current_user)):
+    return await _decide(request, case_id, suggestion_id, "REJECTED")

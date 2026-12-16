@@ -80,14 +80,19 @@ describe("real Ondo dataset — codebook DISCOVERED from the real document and a
     const afterCases = await runAll(runtimeProfile);
 
     function summarize(cases: PVCase[]) {
-      const businessErrors = cases.map((c) => [
-        ...validateSourceDecoding(c),
-        ...validateBusinessRules(c),
-      ]);
       const preflight = runPreflight(cases);
-      const codeCounts: Record<string, number> = {};
-      for (const errs of businessErrors)
-        for (const e of errs) codeCounts[e.code] = (codeCounts[e.code] ?? 0) + 1;
+      const blockingReasons: Record<string, number> = {};
+      const warningReasons: Record<string, number> = {};
+      const informationalReasons: Record<string, number> = {};
+      for (const result of preflight.results)
+        for (const e of result.errors) {
+          const counts = e.severity === "BLOCKING"
+            ? blockingReasons
+            : e.severity === "WARNING"
+              ? warningReasons
+              : informationalReasons;
+          counts[e.code] = (counts[e.code] ?? 0) + 1;
+        }
       const unknownReactionCodes = new Set<string>();
       let decodedReactions = 0;
       for (const c of cases) {
@@ -127,7 +132,9 @@ describe("real Ondo dataset — codebook DISCOVERED from the real document and a
       }
 
       return {
-        blockingReasons: codeCounts,
+        blockingReasons,
+        warningReasons,
+        informationalReasons,
         blockedCases: preflight.blockedCases,
         readyCases: preflight.readyCases,
         decodedReactions,
@@ -278,6 +285,11 @@ describe("real Ondo dataset — codebook DISCOVERED from the real document and a
     expect(after.blockingReasons["E2B-OUTCOME-NOT-MAPPABLE"]).toBe(
       after.outcomeResolutionBreakdown.HUMAN_REVIEW_REQUIRED,
     );
+    expect(after.blockingReasons["E2B-D2.2B-UNIT-ASSUMED"]).toBeUndefined();
+    expect(after.warningReasons["E2B-D2.2B-UNIT-ASSUMED"]).toBeGreaterThan(0);
+    expect(after.blockingReasons["E2B-REACTION-DATE-UNPARSEABLE"]).toBeUndefined();
+    expect(after.warningReasons["E2B-REACTION-DATE-UNPARSEABLE"]).toBeGreaterThan(0);
+    expect(after.blockingReasons["VIGIFLOW-MEDDRA-MISSING"]).toBeGreaterThan(0);
     for (const entry of after.casesNeedingHumanReviewForOutcome) {
       const c = afterCases.find((cc) => cc.sendersCaseId === entry.caseId)!;
       const caseErrors = [...validateSourceDecoding(c), ...validateBusinessRules(c)];

@@ -1,0 +1,19 @@
+{
+  "devDependencies": {
+    "@electric-sql/pglite": "0.6.1",
+    "pg": "8.23.1",
+    "playwright": "1.65.2"
+  },
+  "private": true,
+  "scripts": {
+    "test:database": "node check-coding-db.mjs",
+    "test:staff": "node flow-staff.cjs",
+    "test:pharma": "node flow-pharma-presentation.cjs",
+    "test:pharma-uploads": "node flow-pharma-uploads.cjs",
+    "test:qc-database": "node check-quality-control-db.mjs",
+    "test:pharma-access": "node check-pharma-access.mjs",
+    "test:admin": "node admin-navigation.cjs",
+    "test:psur": "node flow-psur.cjs",
+    "test:linelist": "node flow-linelist.cjs"
+  }
+}

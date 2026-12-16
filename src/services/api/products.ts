@@ -20,12 +20,16 @@ export interface CatalogDrug {
 export interface PsurSchedule {
   /** International birth date (YYYY-MM-DD). */
   ibd?: string | undefined;
-  /** Reporting interval in months: 6, 12 or 36. */
+  /** Why the IBD is unavailable, e.g. the source report records it as NIL. */
+  ibdUnavailableReason?: string | undefined;
+  /** Reporting interval in months: 6, 12, 36 or 60. */
   intervalMonths?: number | undefined;
   /** Data lock point of the last PSUR submitted (YYYY-MM-DD). */
   lastDlp?: string | undefined;
   /** When that PSUR was submitted, if recorded. */
   lastSubmittedOn?: string | undefined;
+  /** Initial reporting period when neither an IBD nor a previous DLP is available. */
+  manualPeriod?: { startDate: string; dlp: string; rationale: string } | undefined;
 }
 
 export interface CatalogDrugInput {

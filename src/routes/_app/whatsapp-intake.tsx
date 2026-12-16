@@ -612,7 +612,7 @@ function WhatsAppIntakeDemo({ scenario, onReset }: { scenario: Scenario; onReset
     } catch (err) {
       toast.error(
         isNotConfigured(err)
-          ? "Backend not connected — the case was not created."
+          ? "Service temporarily unavailable — the case was not created."
           : "The case could not be created. Nothing was saved.",
       );
     } finally {
@@ -626,7 +626,7 @@ function WhatsAppIntakeDemo({ scenario, onReset }: { scenario: Scenario; onReset
     <>
       <PageHeader
         title="WhatsApp intake"
-        description="Simulated WhatsApp conversation with a scripted reporter. Reviewer actions send real messages, criteria update live, and creating the ICSR is a genuine, auditable case creation."
+        description="Practice a guided reporting conversation, check minimum case information and save the reviewed report to the Case Workbench. This simulation does not send messages to an external phone."
         actions={
           <Button variant="outline" size="sm" onClick={onReset}>
             <RotateCcw className="size-4" /> New simulation
