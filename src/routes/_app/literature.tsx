@@ -18,7 +18,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { monitoring } from "@/services/api/monitoring";
+import { monitoring, type EvidenceRecord } from "@/services/api/monitoring";
 import { products as productsApi } from "@/services/api/products";
 import { literatureRuns } from "@/services/api/literature-runs";
 import type { LiteratureRun } from "@/services/api/literature-runs";
@@ -69,7 +69,7 @@ function LiteratureScreeningPage() {
   const [screening, setScreening] = useState(false);
   const [extractingDoc, setExtractingDoc] = useState(false);
   const [results, setResults] = useState<ScreeningResult[]>([]);
-  const [savedEvidenceCount, setSavedEvidenceCount] = useState(0);
+  const [savedEvidence, setSavedEvidence] = useState<EvidenceRecord[]>([]);
   const [sourceRunAt, setSourceRunAt] = useState<string | null>(null);
   const [articleUrl, setArticleUrl] = useState("");
   const [retrievingUrl, setRetrievingUrl] = useState(false);
@@ -89,7 +89,7 @@ function LiteratureScreeningPage() {
   const highRiskCount = activeResults.filter((r) => r.flag.riskLevel === "HIGH").length;
 
   const applyMonitoringRun = useCallback((run: LiteratureRun | null) => {
-    setSavedEvidenceCount(run?.response.evidence.length ?? 0);
+    setSavedEvidence(run?.response.evidence ?? []);
     setSourceRunAt(run?.response.run_completed_at ?? null);
   }, []);
 
@@ -472,7 +472,7 @@ function LiteratureScreeningPage() {
             <p className="label-caps">Global monitoring corpus</p>
             <p className="text-sm text-muted-foreground">
               {sourceRunAt
-                ? `Monitoring completed ${sourceRunAt.slice(0, 16).replace("T", " ")}. ${savedEvidenceCount} evidence record(s) are saved for PSUR and literature review.`
+                ? `Monitoring completed ${sourceRunAt.slice(0, 16).replace("T", " ")}. ${savedEvidence.length} evidence record(s) are saved for PSUR and literature review.`
                 : "Run monitoring to retrieve and save product-specific evidence for PSUR and literature review."}
             </p>
             <div className="space-y-1.5">
@@ -761,6 +761,55 @@ function LiteratureScreeningPage() {
                 ))
               }
             </Paged>
+          </section>
+        ) : null}
+
+        {sourceRunAt ? (
+          <section className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="label-caps">Global monitoring results</p>
+              <span className="mono-num text-xs text-muted-foreground">
+                {savedEvidence.length} saved record{savedEvidence.length === 1 ? "" : "s"}
+              </span>
+            </div>
+            {savedEvidence.length > 0 ? (
+              <Paged items={savedEvidence}>
+                {(pageItems) =>
+                  pageItems.map((record) => (
+                    <article key={record.internal_id} className="panel space-y-3 p-4">
+                      <div className="flex flex-wrap items-start gap-2">
+                        <div className="min-w-0 flex-1">
+                          <p className="text-sm font-medium">{record.title}</p>
+                          <p className="mono-num mt-1 text-xs text-muted-foreground">
+                            {record.source_name} · {record.jurisdiction} ·{" "}
+                            {record.publication_date || "Publication date not reported"}
+                          </p>
+                        </div>
+                        <StatusPill tone="assist">{record.evidence_category}</StatusPill>
+                        <StatusPill tone="neutral">
+                          {record.extraction_status.replaceAll("_", " ")}
+                        </StatusPill>
+                      </div>
+                      {record.abstract || record.content ? (
+                        <p className="border-l-2 border-border pl-3 text-sm text-muted-foreground">
+                          {record.abstract || record.content}
+                        </p>
+                      ) : null}
+                      <Button asChild size="sm" variant="outline">
+                        <a href={record.original_url} target="_blank" rel="noreferrer">
+                          Open original source
+                        </a>
+                      </Button>
+                    </article>
+                  ))
+                }
+              </Paged>
+            ) : (
+              <div className="panel px-4 py-6 text-sm text-muted-foreground">
+                Monitoring finished, but no matching records were returned for this product. Try
+                again later or check another product.
+              </div>
+            )}
           </section>
         ) : null}
       </div>
