@@ -20,7 +20,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { usePvQuery } from "@/lib/data-source";
-import { useCurrentUser } from "@/lib/auth";
+import { useCurrentUser, usePermission } from "@/lib/auth";
 import { cases as casesApi } from "@/services/api/cases";
 import { demoCases } from "@/services/demo/dataset";
 import {
@@ -48,7 +48,7 @@ export const Route = createFileRoute("/_app/branches")({
     ],
   }),
   component: () => (
-    <PermissionGate permission="team.view">
+    <PermissionGate permission="case.view">
       <BranchesPage />
     </PermissionGate>
   ),
@@ -241,11 +241,13 @@ function ActivityTable({
   rows,
   register,
   setUp,
+  canManage,
   onSaved,
 }: {
   rows: BranchActivity[];
   register: Branch[];
   setUp: boolean;
+  canManage: boolean;
   onSaved: () => void;
 }) {
   const user = useCurrentUser();
@@ -257,7 +259,9 @@ function ActivityTable({
   if (rows.length === 0) {
     return (
       <p className="py-6 text-center text-sm text-muted-foreground">
-        No branches yet. Add your branches, then print each one&apos;s QR code for the counter.
+        {canManage
+          ? "No branches yet. Add your branches, then print each one's QR code for the counter."
+          : "No branch activity is available yet. Contact a coordinator if you need a branch added."}
       </p>
     );
   }
@@ -328,7 +332,7 @@ function ActivityTable({
                           link={branchLink(origin, slug, r.name)}
                         />
                       ) : null}
-                      {setUp ? (
+                      {setUp && canManage ? (
                         r.branch ? (
                           <BranchDialog branch={r.branch} all={register} onSaved={onSaved} />
                         ) : (
@@ -349,6 +353,7 @@ function ActivityTable({
 
 function BranchesPage() {
   const queryClient = useQueryClient();
+  const canManage = usePermission("team.view");
   const registerQuery = useQuery({
     queryKey: ["branches"],
     queryFn: () => branchesApi.list(),
@@ -371,9 +376,13 @@ function BranchesPage() {
     <>
       <PageHeader
         title="Branches"
-        description="Each branch's reporting link and QR code, and how many reports each branch sends."
+        description={
+          canManage
+            ? "Each branch's reporting link and QR code, and how many reports each branch sends."
+            : "View branch reporting activity and QR codes. Contact a coordinator to change branch details."
+        }
         actions={
-          !notSetUp && registerQuery.isSuccess ? (
+          canManage && !notSetUp && registerQuery.isSuccess ? (
             <BranchDialog all={register} onSaved={refresh} />
           ) : undefined
         }
@@ -411,6 +420,7 @@ function BranchesPage() {
                   rows={branchActivity(register, cases, todayIso())}
                   register={register}
                   setUp={!notSetUp && registerQuery.isSuccess}
+                  canManage={canManage}
                   onSaved={refresh}
                 />
               )}

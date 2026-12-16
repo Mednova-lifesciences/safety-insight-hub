@@ -143,7 +143,7 @@ export const NAV: NavGroup[] = [
         to: "/branches",
         label: "Branches",
         icon: Store,
-        permission: "team.view",
+        permission: "case.view",
         hiddenForRoles: ASSESSOR_ROLES,
       },
       {
@@ -212,7 +212,7 @@ export const NAV: NavGroup[] = [
         label: "Quality control",
         icon: ShieldCheck,
         permission: "case.view",
-        hiddenForRoles: ASSESSOR_ROLES,
+        hiddenForRoles: [...ASSESSOR_ROLES, "FIELD_ASSOCIATE"],
       },
       {
         to: "/oversight",

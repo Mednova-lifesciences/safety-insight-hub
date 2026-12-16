@@ -140,3 +140,15 @@ describe("the PV Manager sidebar", () => {
     },
   );
 });
+
+describe("the Field Associate sidebar", () => {
+  it("shows Branches but hides Quality control", () => {
+    const branches = navItems.find((item) => item.to === "/branches");
+    const qualityControl = navItems.find((item) => item.to === "/quality-control");
+
+    expect(branches).toBeDefined();
+    expect(canSee("FIELD_ASSOCIATE", branches!)).toBe(true);
+    expect(qualityControl).toBeDefined();
+    expect(canSee("FIELD_ASSOCIATE", qualityControl!)).toBe(false);
+  });
+});
