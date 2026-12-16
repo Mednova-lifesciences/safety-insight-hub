@@ -73,6 +73,57 @@ async function evidenceForProduct(productId: string): Promise<EvidenceRecord[]> 
       if (!latestById.has(record.internal_id)) latestById.set(record.internal_id, record);
     }
   }
+  if (latestById.size === 0) {
+    const { data: evidenceRows, error: evidenceError } = await supabase
+      .from("pv_external_evidence")
+      .select("*")
+      .eq("product_id", productId)
+      .order("retrieved_at", { ascending: false });
+    if (evidenceError) throw new Error(evidenceError.message);
+    for (const row of evidenceRows ?? []) {
+      const match = (row.product_match_evidence ?? {}) as Record<string, unknown>;
+      const record: EvidenceRecord = {
+        internal_id: row.id,
+        source_name: row.source_name,
+        source_type: row.source_type,
+        evidence_class: row.evidence_class,
+        evidence_category: row.evidence_category,
+        source_record_id: row.source_record_id,
+        original_url: row.original_url ?? "",
+        canonical_url: row.canonical_url ?? row.original_url ?? "",
+        title: row.title,
+        authors: Array.isArray(row.authors) ? row.authors as string[] : [],
+        publisher: row.publisher,
+        abstract: row.abstract,
+        content: row.content,
+        doi: row.doi,
+        pmid: row.pmid,
+        pmcid: row.pmcid,
+        jurisdiction: row.jurisdiction,
+        publication_date: row.publication_date,
+        retrieved_at: row.retrieved_at,
+        search_query: row.search_query ?? "",
+        retrieval_method: row.retrieval_method ?? "Persisted monitoring evidence",
+        full_text_available: !!row.full_text_available,
+        extraction_status: row.extraction_status,
+        duplicate_fingerprint: row.duplicate_fingerprint,
+        screening_status: row.psur_inclusion_status === "INCLUDE_IN_PSUR"
+          ? "INCLUDED_IN_PSUR"
+          : row.psur_inclusion_status === "EXCLUDE_FROM_PSUR"
+            ? "EXCLUDED_FROM_PSUR"
+            : "NEEDS_HUMAN_REVIEW",
+        signal_status: row.signal_status ?? "NOT_ASSESSED",
+        ai_relevance: row.ai_relevance,
+        ai_rationale: row.ai_rationale,
+        is_demo: !!row.is_demo,
+        match_class: match.matchClass as EvidenceRecord["match_class"],
+        matched_identifier: typeof match.matchedIdentifier === "string" ? match.matchedIdentifier : undefined,
+        match_reason: typeof match.reason === "string" ? match.reason : undefined,
+        match_confidence: typeof match.confidence === "number" ? match.confidence : undefined,
+      };
+      latestById.set(record.internal_id, record);
+    }
+  }
   return [...latestById.values()];
 }
 
