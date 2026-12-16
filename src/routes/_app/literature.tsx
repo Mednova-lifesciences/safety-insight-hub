@@ -92,7 +92,7 @@ function LiteratureScreeningPage() {
   async function runScreening() {
     setScreening(true);
     try {
-      const selectedProduct = productQuery.data?.find((drug) => drug.id === selectedProductId);
+      const selectedProduct = productQuery.data?.data.find((drug) => drug.id === selectedProductId);
       if (!selectedProductId || !selectedProduct) {
         toast.error("Select a registered product before running global monitoring.");
         setScreening(false);
@@ -393,7 +393,7 @@ function LiteratureScreeningPage() {
                 onChange={(event) => setSelectedProductId(event.target.value)}
               >
                 <option value="">Select a registered product</option>
-                {(productQuery.data ?? []).map((drug) => (
+                {(productQuery.data?.data ?? []).map((drug) => (
                   <option key={drug.id} value={drug.id}>{drug.name}</option>
                 ))}
               </select>
