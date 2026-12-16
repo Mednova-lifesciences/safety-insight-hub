@@ -3,7 +3,15 @@ import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { psurDrafts, type PsurDraft } from "@/services/psur/draft/drafts";
 import { toast } from "sonner";
-import { CalendarClock, CheckCircle2, Download, FilePen, FileText, Settings2 } from "lucide-react";
+import {
+  CalendarClock,
+  CheckCircle2,
+  Download,
+  FilePen,
+  FileText,
+  RefreshCw,
+  Settings2,
+} from "lucide-react";
 import { PermissionGate } from "@/components/pv/permission-gate";
 import { PageHeader, Paged, QueryBoundary, Section, StatusPill } from "@/components/pv/primitives";
 import { Button } from "@/components/ui/button";
@@ -542,11 +550,21 @@ function PsurCalendarPage() {
         title="PSUR calendar"
         description="Data lock points and NAFDAC submission deadlines for the products you hold the registration for."
         actions={
-          <Button asChild size="sm" variant="outline">
-            <Link to="/psur">
-              <FileText className="size-4" /> Draft & review PSURs
-            </Link>
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={productsQuery.isFetching}
+              onClick={() => void productsQuery.refetch()}
+            >
+              <RefreshCw className="size-4" /> Refresh
+            </Button>
+            <Button asChild size="sm" variant="outline">
+              <Link to="/psur">
+                <FileText className="size-4" /> Draft & review PSURs
+              </Link>
+            </Button>
+          </div>
         }
       />
       <div className="space-y-4 p-6">

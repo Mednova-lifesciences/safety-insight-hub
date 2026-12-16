@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { AlertTriangle, Pencil, Plus, Trash2 } from "lucide-react";
+import { AlertTriangle, Pencil, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { PermissionGate } from "@/components/pv/permission-gate";
 import { PageHeader, Paged, Section, StatusPill } from "@/components/pv/primitives";
 import { Button } from "@/components/ui/button";
@@ -461,7 +461,19 @@ function RegistrationsPage() {
       <PageHeader
         title="Registrations & renewals"
         description="NAFDAC registrations, variations and commitments, with alerts before every deadline."
-        actions={query.isSuccess ? <RegistrationDialog onSaved={refresh} /> : undefined}
+        actions={
+          <div className="flex items-center gap-2">
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={query.isFetching}
+              onClick={() => void query.refetch()}
+            >
+              <RefreshCw className="size-4" /> Refresh
+            </Button>
+            {query.isSuccess ? <RegistrationDialog onSaved={refresh} /> : null}
+          </div>
+        }
       />
       <div className="space-y-4 p-6">
         {notSetUp ? (

@@ -25,7 +25,7 @@ import {
   type SourceSyncStatus,
 } from "@/services/api/monitoring";
 import { products as productsApi } from "@/services/api/products";
-import { literatureRuns } from "@/services/api/literature-runs";
+import { literatureRuns, literatureSignalPayload } from "@/services/api/literature-runs";
 import type { LiteratureRun } from "@/services/api/literature-runs";
 import { usePvQuery } from "@/lib/data-source";
 import {
@@ -136,6 +136,8 @@ function LiteratureScreeningPage() {
     "ALL",
   );
   const [sourceRunAt, setSourceRunAt] = useState<string | null>(null);
+  const [activeRunId, setActiveRunId] = useState<string | null>(null);
+  const [savingEvidenceId, setSavingEvidenceId] = useState<string | null>(null);
   const [articleUrl, setArticleUrl] = useState("");
   const [retrievingUrl, setRetrievingUrl] = useState(false);
   const [selectedProductId, setSelectedProductId] = useState("");
@@ -164,6 +166,7 @@ function LiteratureScreeningPage() {
     setSavedEvidence(run?.response.evidence ?? []);
     setSourceStatuses(run?.response.source_status ?? []);
     setSourceRunAt(run?.response.run_completed_at ?? null);
+    setActiveRunId(run?.id ?? null);
     setActiveEvidenceCategory("ALL");
   }, []);
 
@@ -248,6 +251,85 @@ function LiteratureScreeningPage() {
     setResults((prev) =>
       prev.map((r) => (r.flag.article.id === articleId ? { ...r, ...patch } : r)),
     );
+  }
+
+  async function reviewSavedEvidence(
+    record: EvidenceRecord,
+    update: Parameters<typeof literatureRuns.updateEvidence>[2],
+    action: string,
+    newValue: string,
+    successMessage: string,
+  ) {
+    if (!activeRunId) {
+      toast.error(
+        "This evidence is not attached to a saved monitoring run. Run monitoring again before reviewing it.",
+      );
+      return;
+    }
+    setSavingEvidenceId(record.internal_id);
+    try {
+      const updated = await literatureRuns.updateEvidence(
+        activeRunId,
+        record,
+        update,
+        action,
+        newValue,
+      );
+      setSavedEvidence(updated.response.evidence);
+      setActiveRunId(updated.id);
+      toast.success(successMessage);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "The evidence review could not be saved.");
+    } finally {
+      setSavingEvidenceId(null);
+    }
+  }
+
+  async function createEvidenceCandidate(record: EvidenceRecord) {
+    const product = productQuery.data?.data.find((item) => item.id === selectedProductId);
+    if (!product) {
+      toast.error("Select the product associated with this evidence before creating a candidate.");
+      return;
+    }
+    if (!activeRunId) {
+      toast.error(
+        "This evidence is not attached to a saved monitoring run. Run monitoring again before reviewing it.",
+      );
+      return;
+    }
+    setSavingEvidenceId(record.internal_id);
+    let createdReference: string | null = null;
+    try {
+      const created = await signalsApi.createLiteratureSignal(
+        literatureSignalPayload(product.name, record),
+      );
+      createdReference = created.reference;
+      const updated = await literatureRuns.updateEvidence(
+        activeRunId,
+        record,
+        {
+          signal_status: "POTENTIAL",
+          signal_id: created.id,
+          signal_reference: created.reference,
+        },
+        "LITERATURE_EVIDENCE_SIGNAL_CREATED",
+        `Potential safety candidate ${created.reference} created`,
+      );
+      setSavedEvidence(updated.response.evidence);
+      setActiveRunId(updated.id);
+      toast.success(
+        `Safety candidate ${created.reference} created — awaiting review on the Signal page.`,
+      );
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : "unknown error";
+      toast.error(
+        createdReference
+          ? `Candidate ${createdReference} was created, but its evidence link could not be saved: ${detail}`
+          : `Could not create a safety candidate: ${detail}`,
+      );
+    } finally {
+      setSavingEvidenceId(null);
+    }
   }
 
   async function runScreening() {
@@ -819,7 +901,7 @@ function LiteratureScreeningPage() {
                           disabled={!!r.signalReference}
                           onClick={() => createSignal(r)}
                         >
-                          Create signal
+                          Create safety candidate
                         </Button>
                         <Button size="sm" variant="ghost" onClick={() => dismiss(r)}>
                           <X className="size-4" /> Dismiss
@@ -922,37 +1004,121 @@ function LiteratureScreeningPage() {
                 );
               })}
             </div>
+            <p className="text-xs text-muted-foreground">
+              PSUR inclusion decisions are saved with the evidence. The draft author still selects
+              included records under the relevant PSUR section before export.
+            </p>
             {savedEvidence.length > 0 ? (
               visibleEvidence.length > 0 ? (
                 <Paged items={visibleEvidence}>
                   {(pageItems) =>
-                    pageItems.map((record) => (
-                      <article key={record.internal_id} className="panel space-y-3 p-4">
-                        <div className="flex flex-wrap items-start gap-2">
-                          <div className="min-w-0 flex-1">
-                            <p className="text-sm font-medium">{record.title}</p>
-                            <p className="mono-num mt-1 text-xs text-muted-foreground">
-                              {record.source_name} · {record.jurisdiction} ·{" "}
-                              {record.publication_date || "Publication date not reported"}
-                            </p>
+                    pageItems.map((record) => {
+                      const saving = savingEvidenceId === record.internal_id;
+                      const included = record.screening_status === "INCLUDED_IN_PSUR";
+                      const excluded = record.screening_status === "EXCLUDED_FROM_PSUR";
+                      const hasCandidate =
+                        !!record.signal_id ||
+                        !!record.signal_reference ||
+                        record.signal_status !== "NOT_ASSESSED";
+                      return (
+                        <article key={record.internal_id} className="panel space-y-3 p-4">
+                          <div className="flex flex-wrap items-start gap-2">
+                            <div className="min-w-0 flex-1">
+                              <p className="text-sm font-medium">{record.title}</p>
+                              <p className="mono-num mt-1 text-xs text-muted-foreground">
+                                {record.source_name} · {record.jurisdiction} ·{" "}
+                                {record.publication_date || "Publication date not reported"}
+                              </p>
+                            </div>
+                            <StatusPill tone="assist">{record.evidence_category}</StatusPill>
+                            <StatusPill tone="neutral">
+                              {record.extraction_status.replaceAll("_", " ")}
+                            </StatusPill>
+                            <StatusPill
+                              tone={included ? "success" : excluded ? "warning" : "neutral"}
+                            >
+                              {included
+                                ? "Included in PSUR"
+                                : excluded
+                                  ? "Excluded from PSUR"
+                                  : "PSUR review pending"}
+                            </StatusPill>
+                            {hasCandidate ? (
+                              <StatusPill tone="info">
+                                {record.signal_reference
+                                  ? `Safety candidate ${record.signal_reference}`
+                                  : "Safety candidate created"}
+                              </StatusPill>
+                            ) : null}
                           </div>
-                          <StatusPill tone="assist">{record.evidence_category}</StatusPill>
-                          <StatusPill tone="neutral">
-                            {record.extraction_status.replaceAll("_", " ")}
-                          </StatusPill>
-                        </div>
-                        {record.abstract || record.content ? (
-                          <p className="border-l-2 border-border pl-3 text-sm text-muted-foreground">
-                            {record.abstract || record.content}
-                          </p>
-                        ) : null}
-                        <Button asChild size="sm" variant="outline">
-                          <a href={record.original_url} target="_blank" rel="noreferrer">
-                            Open original source
-                          </a>
-                        </Button>
-                      </article>
-                    ))
+                          {record.abstract || record.content ? (
+                            <p className="border-l-2 border-border pl-3 text-sm text-muted-foreground">
+                              {record.abstract || record.content}
+                            </p>
+                          ) : null}
+                          <div className="flex flex-wrap items-center gap-2">
+                            <Button asChild size="sm" variant="outline">
+                              <a href={record.original_url} target="_blank" rel="noreferrer">
+                                Open original source
+                              </a>
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant={included ? "secondary" : "outline"}
+                              disabled={savingEvidenceId !== null || included || !activeRunId}
+                              onClick={() =>
+                                void reviewSavedEvidence(
+                                  record,
+                                  { screening_status: "INCLUDED_IN_PSUR" },
+                                  "LITERATURE_EVIDENCE_INCLUDED_IN_PSUR",
+                                  "Included in PSUR",
+                                  "Evidence marked for PSUR inclusion.",
+                                )
+                              }
+                            >
+                              {saving
+                                ? "Saving…"
+                                : included
+                                  ? "Included in PSUR"
+                                  : "Include in PSUR"}
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant={excluded ? "secondary" : "outline"}
+                              disabled={savingEvidenceId !== null || excluded || !activeRunId}
+                              onClick={() =>
+                                void reviewSavedEvidence(
+                                  record,
+                                  { screening_status: "EXCLUDED_FROM_PSUR" },
+                                  "LITERATURE_EVIDENCE_EXCLUDED_FROM_PSUR",
+                                  "Excluded from PSUR",
+                                  "Evidence excluded from the PSUR.",
+                                )
+                              }
+                            >
+                              {saving
+                                ? "Saving…"
+                                : excluded
+                                  ? "Excluded from PSUR"
+                                  : "Exclude from PSUR"}
+                            </Button>
+                            {hasCandidate ? (
+                              <Button asChild size="sm" variant="ghost">
+                                <Link to="/signals">View safety candidate</Link>
+                              </Button>
+                            ) : (
+                              <Button
+                                size="sm"
+                                disabled={savingEvidenceId !== null || !activeRunId}
+                                onClick={() => void createEvidenceCandidate(record)}
+                              >
+                                {saving ? "Saving…" : "Create safety candidate"}
+                              </Button>
+                            )}
+                          </div>
+                        </article>
+                      );
+                    })
                   }
                 </Paged>
               ) : (
