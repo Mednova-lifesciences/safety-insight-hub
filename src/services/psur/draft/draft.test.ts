@@ -8,14 +8,14 @@ import type { CatalogDrug } from "@/services/api/products";
 import type { Signal } from "@/types/pv";
 
 describe("template", () => {
-  it("uses the NGC-style numbered sections while keeping previous queries separate", () => {
+  it("uses Sections 1–20 with unnumbered appendices and keeps previous queries separate", () => {
     expect(SECTIONS.slice(0, 3).map((s) => s.id)).toEqual([
       "COVER_LETTER",
       "TITLE_PAGE",
       "EXEC_SUMMARY",
     ]);
     expect(SECTIONS.filter((s) => s.number).map((s) => s.number)).toEqual(
-      Array.from({ length: 21 }, (_, i) => String(i + 1)),
+      Array.from({ length: 20 }, (_, i) => String(i + 1)),
     );
     expect(SECTION_BY_ID.QUERY_RESPONSE.title).toMatch(/Previous NAFDAC Queries/);
     expect(SECTION_BY_ID.S20.title).toBe("References");
@@ -287,7 +287,7 @@ describe("section status", () => {
   it("allows the clean draft only when every section is reviewed or not applicable", () => {
     const r = draftReadiness(draft());
     expect(r.cleanAllowed).toBe(false);
-    expect(r.total).toBe(25);
+    expect(r.total).toBe(23);
     expect(r.blocking).toContain("TITLE_PAGE");
   });
   it("uses a saved report-specific narrative for a section with no structured inputs", () => {

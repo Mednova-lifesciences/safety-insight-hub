@@ -166,17 +166,20 @@ export function presubmissionCheck(draft: PsurDraft, today = todayIso()): Presub
         : { result: "PASS", detail: "All seven elements are present." },
     SECTIONS_PRESENT_OR_JUSTIFIED: (() => {
       const open = SECTIONS.filter(
-        (s) => s.number && (st[s.id] === "NEEDS_AUTHOR" || st[s.id] === "NEEDS_DATA"),
+        (s) =>
+          (s.number || s.id === "S21") &&
+          (st[s.id] === "NEEDS_AUTHOR" || st[s.id] === "NEEDS_DATA"),
       );
+      const sectionNames = open.map((s) => (s.number ? `Section ${s.number}` : s.title));
       return open.length
         ? {
             result: "ACTION",
-            detail: `Still to complete: Section${open.length > 1 ? "s" : ""} ${open.map((s) => s.number).join(", ")}.`,
+            detail: `Still to complete: ${sectionNames.join(", ")}.`,
           }
         : {
             result: "PASS",
             detail:
-              "Sections 1–21 are populated or marked not applicable with a reason; previous queries, contents and abbreviations are included.",
+              "Sections 1–20 and appendices are populated or marked not applicable with a reason; previous queries, contents and abbreviations are included.",
           };
     })(),
     LINE_LISTING_OR_NIL_STATEMENT: draft.facts

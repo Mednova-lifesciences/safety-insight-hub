@@ -181,7 +181,11 @@ function render(blocks: Block[], version: DraftVersion): (Paragraph | Table)[] {
                   tableHeader: true,
                   children: b.headers.map((h) => cell(h, { bold: true, shade: true })),
                 }),
-                ...b.rows.map((r) => new TableRow({ children: r.map((c) => cell(c)) })),
+                ...b.rows.map((r) =>
+                  new TableRow({
+                    children: r.map((c) => cell(c, { highlight: b.origin === "PLACEHOLDER" })),
+                  }),
+                ),
               ],
             })
           : new Paragraph({ children: runs("No rows.", { italics: true, size: 18 }) }),
@@ -202,7 +206,7 @@ function render(blocks: Block[], version: DraftVersion): (Paragraph | Table)[] {
 
 const heading = (
   text: string,
-  level: (typeof HeadingLevel)[keyof typeof HeadingLevel] = HeadingLevel.HEADING_1,
+  level: (typeof HeadingLevel)[keyof typeof HeadingLevel] = HeadingLevel.HEADING_2,
 ) =>
   new Paragraph({
     heading: level,
@@ -220,18 +224,40 @@ const pageBreak = () => new Paragraph({ children: [new PageBreak()] });
 
 export function buildDraftDocx(draft: PsurDraft, version: DraftVersion): Document {
   if (version === "clean" && !draftReadiness(draft).cleanAllowed)
-    throw new Error("The clean draft needs every section reviewed or marked not applicable.");
+    throw new Error("The clean draft needs every report section reviewed or marked not applicable.");
   const blocks = (id: DraftSectionId) => render(sectionBlocks(draft, id), version);
   const interval = `${longDate(intervalFrom(draft))} to ${longDate(draft.dlp)}`;
-  const body = SECTIONS.filter((s) => s.number || s.id === "QUERY_RESPONSE");
-  const tables = body.flatMap((section) =>
-    sectionBlocks(draft, section.id)
+  const body = SECTIONS.filter((s) => s.id.startsWith("S") && s.id !== "S21");
+  const appendix = SECTIONS.find((s) => s.id === "S21");
+  if (!appendix) throw new Error("The PSUR template is missing its appendices section.");
+  const tableSectionIds: DraftSectionId[] = [
+    "TITLE_PAGE",
+    "EXEC_SUMMARY",
+    ...body.map((s) => s.id),
+    "S21",
+  ];
+  const tables = tableSectionIds.flatMap((id) =>
+    sectionBlocks(draft, id)
       .filter(
         (block): block is Extract<Block, { kind: "table" }> =>
           block.kind === "table" && printsIn(block, version),
       )
       .map((block) => block.caption),
   );
+  const tocEntry = (text: string, level = 0) =>
+    new Paragraph({
+      indent: { left: level === 0 ? 0 : level === 1 ? 360 : 720 },
+      spacing: { after: 40 },
+      children: runs(text),
+    });
+  const appendixListing = [
+    "Appendix I — Reference Information",
+    "Appendix II — Cumulative Summary Tabulations of Serious Adverse Events from Clinical Trials",
+    "Appendix III — Cumulative and Interval Summary Tabulations from Post-Marketing Data",
+    "Appendix IV — Summary of Signals",
+    "Appendix V — Details of Individual Cases Received from Post-Marketing Data Sources",
+    "Appendix VI — List of the Sources of Information Used to Prepare the PSUR",
+  ];
 
   const children: (Paragraph | Table)[] = [
     ...(version === "working"
@@ -264,26 +290,34 @@ export function buildDraftDocx(draft: PsurDraft, version: DraftVersion): Documen
           ),
         ]
       : []),
-    heading("Cover letter"),
-    ...blocks("COVER_LETTER"),
-    pageBreak(),
     new Paragraph({
       alignment: AlignmentType.CENTER,
       spacing: { before: 600, after: 200 },
-      children: runs("PERIODIC SAFETY UPDATE REPORT (PSUR / PBRER)", { bold: true, size: 36 }),
+      children: runs("PERIODIC SAFETY UPDATE REPORT", { bold: true, size: 36 }),
     }),
     new Paragraph({
       alignment: AlignmentType.CENTER,
       spacing: { after: 400 },
-      children: runs(`${draft.productName} · ${interval}`, { size: 26 }),
+      children: runs(`for ${draft.productName}\n${interval}`, { size: 26 }),
     }),
     ...blocks("TITLE_PAGE"),
     pageBreak(),
-    heading("Table of contents"),
-    ...["Executive summary", ...body.map(sectionHeading)].map(
-      (t) => new Paragraph({ spacing: { after: 40 }, children: runs(t) }),
-    ),
-    heading("List of Tables"),
+    heading("EXECUTIVE SUMMARY"),
+    ...blocks("EXEC_SUMMARY"),
+    pageBreak(),
+    heading("TABLE OF CONTENTS"),
+    tocEntry("EXECUTIVE SUMMARY"),
+    tocEntry("LIST OF TABLES"),
+    tocEntry("LIST OF FIGURES"),
+    tocEntry("APPENDICES"),
+    tocEntry("LIST OF ABBREVIATIONS"),
+    ...body.flatMap((s) => [
+      tocEntry(sectionHeading(s).toUpperCase()),
+      ...(s.subsections ?? []).map((subsection) =>
+        tocEntry(`${subsection.number}. ${subsection.title}`, subsection.level === 4 ? 2 : 1),
+      ),
+    ]),
+    heading("LIST OF TABLES"),
     ...(tables.length
       ? tables.map(
           (caption, index) =>
@@ -293,12 +327,14 @@ export function buildDraftDocx(draft: PsurDraft, version: DraftVersion): Documen
             }),
         )
       : [new Paragraph({ spacing: { after: 40 }, children: runs("No tables generated.") })]),
-    heading("List of Figures"),
+    heading("LIST OF FIGURES"),
     new Paragraph({
       spacing: { after: 40 },
       children: runs("No figures generated by the PSUR draft."),
     }),
-    heading("List of abbreviations"),
+    heading("APPENDICES"),
+    ...appendixListing.map((item) => tocEntry(item, 1)),
+    heading("LIST OF ABBREVIATIONS"),
     new Table({
       width: { size: 100, type: WidthType.PERCENTAGE },
       rows: ABBREVIATIONS.map(
@@ -307,10 +343,18 @@ export function buildDraftDocx(draft: PsurDraft, version: DraftVersion): Documen
       ),
     }),
     pageBreak(),
-    heading("Executive summary"),
-    ...blocks("EXEC_SUMMARY"),
-    pageBreak(),
-    ...body.flatMap((s) => [heading(sectionHeading(s)), ...blocks(s.id)]),
+    ...body.flatMap((s) => [
+      heading(sectionHeading(s).toUpperCase()),
+      ...(s.subsections ?? []).map((subsection) =>
+        heading(
+          `${subsection.number}. ${subsection.title}`,
+          subsection.level === 4 ? HeadingLevel.HEADING_4 : HeadingLevel.HEADING_3,
+        ),
+      ),
+      ...blocks(s.id),
+    ]),
+    heading("APPENDICES"),
+    ...blocks(appendix.id),
   ];
 
   const footerText =
@@ -324,12 +368,18 @@ export function buildDraftDocx(draft: PsurDraft, version: DraftVersion): Documen
     styles: { default: { document: { run: { font: FONT, size: 21 } } } },
     sections: [
       {
+        properties: {
+          page: {
+            size: { width: 12240, height: 15840 },
+            margin: { top: 1440, right: 1080, bottom: 1080, left: 1440, header: 720, footer: 720 },
+          },
+        },
         headers: {
           default: new Header({
             children: [
               new Paragraph({
                 alignment: AlignmentType.RIGHT,
-                children: runs(`PSUR — ${draft.productName} — DLP ${longDate(draft.dlp)}`, {
+                children: runs(`PSUR — ${draft.productName} — Reporting period ${interval}`, {
                   size: 16,
                   color: "666666",
                 }),

@@ -1,9 +1,9 @@
 /**
  * The PSUR a holder writes, in the NAFDAC PSUR Full Template structure:
- * cover letter, title page, executive summary, ICH E2C(R2) Sections 1–19,
- * Sections 1–19, Section 20 (references), Section 21 (appendices), and a
- * separate response to previous NAFDAC queries. The report content remains
- * specific to each draft's records and author-supplied evidence.
+ * title page, executive summary, front matter, ICH E2C(R2) Sections 1–20,
+ * and unnumbered appendices. Cover-letter and query-response inputs remain
+ * available in the workspace but are not part of this template export. Report
+ * content remains specific to each draft's records and author-supplied evidence.
  *
  * Each section says where its content comes from:
  *   RECORDS  computed from the safety database only;
@@ -44,6 +44,18 @@ export type InputKey =
   | "mahName"
   | "mahAddress"
   | "activeSubstance"
+  | "atcCode"
+  | "authorisationProcedure"
+  | "identifiedRisksAllStart"
+  | "identifiedRisksSpecificStart"
+  | "potentialRisksAllStart"
+  | "potentialRisksSpecificStart"
+  | "missingInformationAllStart"
+  | "identifiedRisksAllEnd"
+  | "identifiedRisksSpecificEnd"
+  | "potentialRisksAllEnd"
+  | "potentialRisksSpecificEnd"
+  | "missingInformationAllEnd"
   | "strengthsAndForms"
   | "nafdacRegNo"
   | "renewalNo"
@@ -63,6 +75,7 @@ export type InputKey =
   | "exposureNigeriaCumulative"
   | "exposureMethod"
   | "exposureGlobal"
+  | "clinicalTrialExposure"
   | "tabulationComment"
   | "clinicalTrials"
   | "nonInterventional"
@@ -102,6 +115,7 @@ export interface SectionDef {
   /** What ICH E2C(R2) / NAFDAC expects in this section. */
   guidance: string;
   inputs: InputKey[];
+  subsections?: { number: string; title: string; level?: 3 | 4 }[];
   /** The author may mark it not applicable, with a reason. */
   naAllowed: boolean;
   /** A reason commonly given, offered as a starting point — never applied
@@ -127,6 +141,88 @@ export const INPUTS: Record<InputKey, InputDef> = {
     key: "activeSubstance",
     label: "Active substance",
     hint: "INN of the active substance. One PSUR per active substance.",
+    required: true,
+  },
+  atcCode: {
+    key: "atcCode",
+    label: "ATC code",
+    hint: "Anatomical Therapeutic Chemical classification code for the product.",
+    required: true,
+  },
+  authorisationProcedure: {
+    key: "authorisationProcedure",
+    label: "Marketing authorisation procedure",
+    hint: "The applicable authorisation procedure for the product.",
+    required: true,
+  },
+  identifiedRisksAllStart: {
+    key: "identifiedRisksAllStart",
+    label: "Important identified risks — all indications, interval start",
+    hint: "List the important identified risks applicable to all indications at the beginning of the reporting interval.",
+    multiline: true,
+    required: true,
+  },
+  identifiedRisksSpecificStart: {
+    key: "identifiedRisksSpecificStart",
+    label: "Important identified risks — specific indications/populations, interval start",
+    hint: "List important identified risks limited to specific indications or populations at the beginning of the interval.",
+    multiline: true,
+    required: true,
+  },
+  potentialRisksAllStart: {
+    key: "potentialRisksAllStart",
+    label: "Important potential risks — all indications, interval start",
+    hint: "List important potential risks applicable to all indications at the beginning of the reporting interval.",
+    multiline: true,
+    required: true,
+  },
+  potentialRisksSpecificStart: {
+    key: "potentialRisksSpecificStart",
+    label: "Important potential risks — specific populations, interval start",
+    hint: "List important potential risks limited to specific populations at the beginning of the interval.",
+    multiline: true,
+    required: true,
+  },
+  missingInformationAllStart: {
+    key: "missingInformationAllStart",
+    label: "Missing information — all indications, interval start",
+    hint: "Describe missing information relevant to all indications at the beginning of the reporting interval.",
+    multiline: true,
+    required: true,
+  },
+  identifiedRisksAllEnd: {
+    key: "identifiedRisksAllEnd",
+    label: "Important identified risks — all indications, interval end",
+    hint: "List the important identified risks applicable to all indications at the end of the reporting interval.",
+    multiline: true,
+    required: true,
+  },
+  identifiedRisksSpecificEnd: {
+    key: "identifiedRisksSpecificEnd",
+    label: "Important identified risks — specific indications/populations, interval end",
+    hint: "List important identified risks limited to specific indications or populations at the end of the interval.",
+    multiline: true,
+    required: true,
+  },
+  potentialRisksAllEnd: {
+    key: "potentialRisksAllEnd",
+    label: "Important potential risks — all indications, interval end",
+    hint: "List important potential risks applicable to all indications at the end of the reporting interval.",
+    multiline: true,
+    required: true,
+  },
+  potentialRisksSpecificEnd: {
+    key: "potentialRisksSpecificEnd",
+    label: "Important potential risks — specific populations, interval end",
+    hint: "List important potential risks limited to specific populations at the end of the interval.",
+    multiline: true,
+    required: true,
+  },
+  missingInformationAllEnd: {
+    key: "missingInformationAllEnd",
+    label: "Missing information — all indications, interval end",
+    hint: "Describe missing information relevant to all indications at the end of the reporting interval.",
+    multiline: true,
     required: true,
   },
   strengthsAndForms: {
@@ -247,6 +343,13 @@ export const INPUTS: Record<InputKey, InputDef> = {
     label: "Global exposure (if marketed elsewhere)",
     hint: "Leave empty if marketed in Nigeria only.",
     required: false,
+  },
+  clinicalTrialExposure: {
+    key: "clinicalTrialExposure",
+    label: "Cumulative subject exposure in clinical trials",
+    hint: "Provide cumulative subject exposure for relevant clinical trials, or state NIL when there was no applicable trial exposure.",
+    multiline: true,
+    required: true,
   },
   tabulationComment: {
     key: "tabulationComment",
@@ -391,9 +494,11 @@ export const SECTIONS: SectionDef[] = [
     source: "MIXED",
     naAllowed: false,
     guidance:
-      "Product, active substance, strengths, NAFDAC Reg. No., IBD and first NAFDAC registration date, DLP and interval, holder name and address, QPPV and deputy contacts, confidentiality statement, signed and dated by the Nigerian QPPV (screening items 2, 5, 9).",
+      "Active substance, product name, ATC code, authorisation procedure, IBD, date of first Nigerian authorisation, reporting interval, report date, NAFDAC registration details, company information, QPPV and deputy contacts, confidentiality statement, and signature.",
     inputs: [
       "activeSubstance",
+      "atcCode",
+      "authorisationProcedure",
       "strengthsAndForms",
       "nafdacRegNo",
       "firstNigerianRegistration",
@@ -411,8 +516,19 @@ export const SECTIONS: SectionDef[] = [
     source: "MIXED",
     naAllowed: false,
     guidance:
-      "Introduction, marketing authorisation status, estimated exposure, safety data received, signals and risks, RSI changes and conclusions (screening item 10). Built from the sections below.",
-    inputs: [],
+      "Marketing authorisation, clinical-trial and post-marketing exposure, RSI, safety actions, signals evaluated, and safety concerns at the beginning and end of the interval.",
+    inputs: [
+      "identifiedRisksAllStart",
+      "identifiedRisksSpecificStart",
+      "potentialRisksAllStart",
+      "potentialRisksSpecificStart",
+      "missingInformationAllStart",
+      "identifiedRisksAllEnd",
+      "identifiedRisksSpecificEnd",
+      "potentialRisksAllEnd",
+      "potentialRisksSpecificEnd",
+      "missingInformationAllEnd",
+    ],
   },
   {
     id: "S1",
@@ -461,12 +577,20 @@ export const SECTIONS: SectionDef[] = [
     source: "MIXED",
     naAllowed: false,
     guidance:
-      "Interval and cumulative patient exposure from marketing experience, with the method of estimation. NAFDAC requires Nigerian exposure; global figures do not substitute.",
+      "Cumulative subject exposure in clinical trials and interval/cumulative patient exposure from marketing experience, with the method of estimation. NAFDAC requires Nigerian exposure; global figures do not substitute.",
     inputs: [
+      "clinicalTrialExposure",
       "exposureNigeriaInterval",
       "exposureNigeriaCumulative",
       "exposureMethod",
       "exposureGlobal",
+    ],
+    subsections: [
+      { number: "5.1", title: "Cumulative Subject Exposure in Clinical Trials" },
+      {
+        number: "5.2",
+        title: "Cumulative and Interval Patient Exposure from Marketing Experience",
+      },
     ],
   },
   {
@@ -478,11 +602,22 @@ export const SECTIONS: SectionDef[] = [
     guidance:
       "Interval and cumulative summary tabulations of adverse reactions from post-marketing sources, by MedDRA preferred term where the case is coded (reported term otherwise), with Nigerian case counts.",
     inputs: ["tabulationComment"],
+    subsections: [
+      { number: "6.1", title: "Reference Information" },
+      {
+        number: "6.2",
+        title: "Cumulative Summary Tabulations of Serious Adverse Events from Clinical Trials",
+      },
+      {
+        number: "6.3",
+        title: "Cumulative and Interval Summary Tabulations from Post-Marketing Data",
+      },
+    ],
   },
   {
     id: "S7",
     number: "7",
-    title: "Summaries of Significant Findings from Clinical Trials During the Reporting Interval",
+    title: "Summaries of Significant Safety Findings from Clinical Trials During the Reporting Interval",
     source: "AUTHOR",
     naAllowed: true,
     naSuggestion:
@@ -490,6 +625,13 @@ export const SECTIONS: SectionDef[] = [
     guidance:
       "Completed and ongoing trials, long-term follow-up, other therapeutic use, fixed combinations.",
     inputs: ["clinicalTrials"],
+    subsections: [
+      { number: "7.1", title: "Completed Clinical Trials" },
+      { number: "7.2", title: "Ongoing Clinical Trials" },
+      { number: "7.3", title: "Long-term Follow-up" },
+      { number: "7.4", title: "Other Therapeutic Use of Medicinal Product" },
+      { number: "7.5", title: "New Safety Data Related to Fixed Combination Therapies" },
+    ],
   },
   {
     id: "S8",
@@ -501,6 +643,10 @@ export const SECTIONS: SectionDef[] = [
       "No non-interventional studies with this product were conducted or sponsored by the holder during the reporting interval.",
     guidance: "Safety findings from non-interventional studies.",
     inputs: ["nonInterventional"],
+    subsections: [
+      { number: "8.1", title: "Company-Sponsored Non-Interventional Studies" },
+      { number: "8.2", title: "Other Non-Interventional Studies" },
+    ],
   },
   {
     id: "S9",
@@ -512,6 +658,10 @@ export const SECTIONS: SectionDef[] = [
       "No other clinical trials or sources with relevant safety information were identified during the reporting interval.",
     guidance: "Other trials and sources, e.g. patient support programmes.",
     inputs: ["otherSources"],
+    subsections: [
+      { number: "9.1", title: "Other Clinical Trials" },
+      { number: "9.2", title: "Medication Errors" },
+    ],
   },
   {
     id: "S10",
@@ -568,7 +718,7 @@ export const SECTIONS: SectionDef[] = [
   {
     id: "S15",
     number: "15",
-    title: "Overview of Signals: New, Ongoing or Closed",
+    title: "Overview of Signals: New, Ongoing, or Closed",
     source: "RECORDS",
     naAllowed: false,
     guidance:
@@ -584,6 +734,39 @@ export const SECTIONS: SectionDef[] = [
     guidance:
       "Summary of safety concerns, signal evaluation, evaluation of risks and new information, characterisation of risks, effectiveness of risk minimisation.",
     inputs: ["signalEvaluation", "riskMinimisation"],
+    subsections: [
+      { number: "16.1", title: "Summary of Safety Concerns" },
+      { number: "16.2", title: "Signal Evaluation" },
+      { number: "16.2.1", title: "Evaluation of Closed Signals", level: 4 },
+      { number: "16.2.2", title: "Signal Evaluation Plan for Ongoing Signals", level: 4 },
+      { number: "16.3", title: "Evaluation of Risks and New Information" },
+      { number: "16.3.1", title: "Evaluation of Important Identified Risks", level: 4 },
+      { number: "16.3.2", title: "Evaluation of Important Potential Risks", level: 4 },
+      { number: "16.3.3", title: "Evaluation of Other Risks (not categorised as important)", level: 4 },
+      { number: "16.3.4", title: "Evaluation of Special Situations", level: 4 },
+      { number: "16.3.5", title: "Update on Special Patient Populations", level: 4 },
+      { number: "16.4", title: "Characterisation of Risks" },
+      {
+        number: "16.4.1",
+        title: "Characterisation of Important Identified and Potential Risks",
+        level: 4,
+      },
+      {
+        number: "16.4.1.1",
+        title: "Cumulative Characterisation of Important Identified Risks",
+        level: 4,
+      },
+      {
+        number: "16.4.1.2",
+        title: "Cumulative Characterisation of Important Potential Risks",
+        level: 4,
+      },
+      { number: "16.4.2", title: "Description of Missing Information", level: 4 },
+      {
+        number: "16.5",
+        title: "Effectiveness of Risk Minimisation (if applicable)",
+      },
+    ],
   },
   {
     id: "S17",
@@ -594,6 +777,11 @@ export const SECTIONS: SectionDef[] = [
     guidance:
       "Important baseline efficacy/effectiveness information, newly identified information and characterisation of benefits.",
     inputs: ["benefitEvaluation"],
+    subsections: [
+      { number: "17.1", title: "Important Baseline Efficacy/Effectiveness Information" },
+      { number: "17.2", title: "Newly Identified Information on Efficacy/Effectiveness" },
+      { number: "17.3", title: "Characterisation of Benefits" },
+    ],
   },
   {
     id: "S18",
@@ -603,11 +791,18 @@ export const SECTIONS: SectionDef[] = [
     naAllowed: false,
     guidance: "Benefit-risk context and evaluation, drawing on the whole report.",
     inputs: ["integratedBenefitRisk"],
+    subsections: [
+      { number: "18.1", title: "Benefit-Risk Context — Medical Need and Important Alternatives" },
+      { number: "18.2", title: "Benefit-Risk Analysis Evaluation" },
+      { number: "18.2.1", title: "Benefits", level: 4 },
+      { number: "18.2.2", title: "Risks", level: 4 },
+      { number: "18.2.3", title: "Overall Benefit-Risk", level: 4 },
+    ],
   },
   {
     id: "S19",
     number: "19",
-    title: "Conclusions and Actions",
+    title: "Conclusion and Actions",
     source: "AUTHOR",
     naAllowed: false,
     guidance: "Conclusions on the overall benefit-risk and any actions proposed.",
@@ -634,7 +829,6 @@ export const SECTIONS: SectionDef[] = [
   },
   {
     id: "S21",
-    number: "21",
     title: "Appendices",
     source: "MIXED",
     naAllowed: false,

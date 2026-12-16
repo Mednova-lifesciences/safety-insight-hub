@@ -49,16 +49,19 @@ export interface Readiness {
 }
 
 export function draftReadiness(draft: PsurDraft): Readiness {
+  const reportSections = SECTIONS.filter(
+    (s) => s.id !== "COVER_LETTER" && s.id !== "QUERY_RESPONSE",
+  );
   const statuses = Object.fromEntries(
     SECTIONS.map((s) => [s.id, sectionStatus(draft, s)]),
   ) as Record<DraftSectionId, SectionStatus>;
-  const blocking = SECTIONS.filter(
+  const blocking = reportSections.filter(
     (s) => statuses[s.id] !== "REVIEWED" && statuses[s.id] !== "NOT_APPLICABLE",
   ).map((s) => s.id);
   return {
     statuses,
-    done: SECTIONS.length - blocking.length,
-    total: SECTIONS.length,
+    done: reportSections.length - blocking.length,
+    total: reportSections.length,
     cleanAllowed: blocking.length === 0,
     blocking,
   };

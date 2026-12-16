@@ -137,6 +137,60 @@ function signalsSentence(d: PsurDraft, f: DraftFacts): string {
   return `${parts.join("; ")} (see Sections 15 and 16).`;
 }
 
+const SAFETY_CONCERNS: { label: string; start: InputKey; end: InputKey }[] = [
+  {
+    label: "Important identified risks — all indications",
+    start: "identifiedRisksAllStart",
+    end: "identifiedRisksAllEnd",
+  },
+  {
+    label: "Important identified risks — specific indications/populations",
+    start: "identifiedRisksSpecificStart",
+    end: "identifiedRisksSpecificEnd",
+  },
+  {
+    label: "Important potential risks — all indications",
+    start: "potentialRisksAllStart",
+    end: "potentialRisksAllEnd",
+  },
+  {
+    label: "Important potential risks — specific populations",
+    start: "potentialRisksSpecificStart",
+    end: "potentialRisksSpecificEnd",
+  },
+  {
+    label: "Missing information — all indications",
+    start: "missingInformationAllStart",
+    end: "missingInformationAllEnd",
+  },
+];
+
+function safetyConcernTable(
+  draft: PsurDraft,
+  caption: string,
+  period: "start" | "end",
+): Block {
+  const entries = SAFETY_CONCERNS.map(({ label, start, end }) => ({
+    label,
+    key: period === "start" ? start : end,
+  }));
+  const keys = entries.map(({ key }) => key);
+  return {
+    kind: "table",
+    caption,
+    headers: ["Safety concern", "Details"],
+    rows: entries.flatMap(({ label, key }) => {
+      const details = value(draft, key);
+      const lines = details?.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+      return (lines?.length ? lines : [details ? details : placeholderText(key)]).map((line) => [
+        label,
+        line,
+      ]);
+    }),
+    origin: keys.every((key) => has(draft.inputs[key])) ? "AUTHOR" : "PLACEHOLDER",
+  };
+}
+
 function lineTable(rows: LineListingRow[], caption: string): Block {
   return {
     kind: "table",
@@ -255,19 +309,20 @@ function sectionBlocksGenerated(draft: PsurDraft, id: DraftSectionId): Block[] {
         },
       ];
 
-    case "TITLE_PAGE":
+    case "TITLE_PAGE": {
+      const qppvKeys: InputKey[] = [
+        "qppvName",
+        "qppvPhone",
+        "qppvEmail",
+        "deputyQppvName",
+        "deputyQppvPhone",
+        "deputyQppvEmail",
+      ];
       return [
-        { kind: "field", label: "Product", value: draft.productName, origin: "RECORDS" },
         ...input(draft, "activeSubstance", "Active substance"),
-        ...input(draft, "strengthsAndForms", "Strength(s) / dosage form(s)"),
-        reg
-          ? {
-              kind: "field",
-              label: "NAFDAC Reg. No.",
-              value: reg,
-              origin: has(draft.inputs.nafdacRegNo) ? "AUTHOR" : "RECORDS",
-            }
-          : input(draft, "nafdacRegNo", "NAFDAC Reg. No.")[0]!,
+        { kind: "field", label: "Product name", value: draft.productName, origin: "RECORDS" },
+        ...input(draft, "atcCode", "ATC code"),
+        ...input(draft, "authorisationProcedure", "Marketing authorisation procedure"),
         draft.ibd
           ? {
               kind: "field",
@@ -298,22 +353,51 @@ function sectionBlocksGenerated(draft: PsurDraft, id: DraftSectionId): Block[] {
               },
             ]
           : []),
-        ...input(draft, "firstNigerianRegistration", "Date of first NAFDAC registration"),
+        ...input(draft, "firstNigerianRegistration", "NBD / date of first NAFDAC registration"),
         {
           kind: "field",
           label: "Reporting interval",
           value: `${from} to ${dlp}`,
           origin: "RECORDS",
         },
+        {
+          kind: "field",
+          label: "Date of this report",
+          value: longDate(new Date().toISOString()),
+          origin: "FIXED",
+        },
+        ...input(draft, "strengthsAndForms", "Strength(s) / dosage form(s)"),
+        reg
+          ? {
+              kind: "field",
+              label: "NAFDAC Reg. No.",
+              value: reg,
+              origin: has(draft.inputs.nafdacRegNo) ? "AUTHOR" : "RECORDS",
+            }
+          : input(draft, "nafdacRegNo", "NAFDAC Reg. No.")[0]!,
         { kind: "field", label: "Data lock point", value: dlp, origin: "RECORDS" },
-        ...input(draft, "mahName", "Marketing authorisation holder"),
+        ...input(draft, "mahName", "Company name"),
         ...input(draft, "mahAddress", "Holder address"),
-        ...input(draft, "qppvName", "Nigerian QPPV"),
-        ...input(draft, "qppvPhone", "QPPV telephone"),
-        ...input(draft, "qppvEmail", "QPPV e-mail"),
-        ...input(draft, "deputyQppvName", "Deputy QPPV"),
-        ...input(draft, "deputyQppvPhone", "Deputy QPPV telephone"),
-        ...input(draft, "deputyQppvEmail", "Deputy QPPV e-mail"),
+        {
+          kind: "table",
+          caption: "NAME AND CONTACT DETAILS OF THE QPPV",
+          headers: ["Role", "Name", "Telephone", "E-mail"],
+          rows: [
+            [
+              "Nigeria Qualified Person",
+              value(draft, "qppvName") ?? placeholderText("qppvName"),
+              value(draft, "qppvPhone") ?? placeholderText("qppvPhone"),
+              value(draft, "qppvEmail") ?? placeholderText("qppvEmail"),
+            ],
+            [
+              "Nigeria Qualified Person Deputy",
+              value(draft, "deputyQppvName") ?? placeholderText("deputyQppvName"),
+              value(draft, "deputyQppvPhone") ?? placeholderText("deputyQppvPhone"),
+              value(draft, "deputyQppvEmail") ?? placeholderText("deputyQppvEmail"),
+            ],
+          ],
+          origin: qppvKeys.every((key) => has(draft.inputs[key])) ? "AUTHOR" : "PLACEHOLDER",
+        },
         {
           kind: "para",
           text: `Confidential. This report contains confidential information of ${mah ?? "the marketing authorisation holder"} and is submitted to NAFDAC for regulatory purposes only.`,
@@ -321,26 +405,32 @@ function sectionBlocksGenerated(draft: PsurDraft, id: DraftSectionId): Block[] {
         },
         {
           kind: "field",
-          label: "QPPV signature and date",
-          value: "______________________",
+          label: "Signature / date",
+          value: "Signature: ______________________    Date: ______________________",
           origin: "FIXED",
         },
       ];
+    }
 
-    case "EXEC_SUMMARY":
+    case "EXEC_SUMMARY": {
+      const closedSignals =
+        f?.signals.filter((signal) => signal.status === "CONFIRMED" || signal.status === "REFUTED") ??
+        [];
       return [
-        { kind: "subheading", text: "Introduction", origin: "FIXED" },
-        {
-          kind: "para",
-          text: `This report covers ${draft.productName} for the ${draft.intervalMonths}-month interval ${from} to ${dlp}.`,
-          origin: "RECORDS",
-        },
-        { kind: "subheading", text: "Marketing authorisation status", origin: "FIXED" },
+        { kind: "subheading", text: "Marketing authorisation", origin: "FIXED" },
         ...input(draft, "worldwideStatus"),
-        { kind: "subheading", text: "Estimated exposure", origin: "FIXED" },
+        { kind: "subheading", text: "Clinical trials exposure", origin: "FIXED" },
+        ...input(draft, "clinicalTrialExposure"),
+        { kind: "subheading", text: "Post-marketing exposure", origin: "FIXED" },
         ...input(draft, "exposureNigeriaInterval", "Nigeria, reporting interval"),
         ...input(draft, "exposureNigeriaCumulative", "Nigeria, cumulative"),
-        { kind: "subheading", text: "Safety data received", origin: "FIXED" },
+        ...input(draft, "exposureGlobal", "Global exposure"),
+        { kind: "subheading", text: "Reference Safety Information (RSI)", origin: "FIXED" },
+        ...input(draft, "rsiTypeVersion"),
+        ...input(draft, "rsiChanges"),
+        { kind: "subheading", text: "Actions taken for safety reasons", origin: "FIXED" },
+        ...input(draft, "safetyActions"),
+        { kind: "subheading", text: "Safety signals", origin: "FIXED" },
         ...(f
           ? [
               {
@@ -350,19 +440,44 @@ function sectionBlocksGenerated(draft: PsurDraft, id: DraftSectionId): Block[] {
               },
             ]
           : noFacts()),
-        { kind: "subheading", text: "Signals and risks", origin: "FIXED" },
-        ...(f
-          ? [{ kind: "para" as const, text: signalsSentence(draft, f), origin: "RECORDS" as const }]
-          : noFacts()),
         {
-          kind: "subheading",
-          text: "Changes to the reference safety information",
+          kind: "para",
+          text: "The MAH completed evaluation of the following signals during the reporting interval:",
           origin: "FIXED",
         },
-        ...input(draft, "rsiChanges"),
-        { kind: "subheading", text: "Conclusions", origin: "FIXED" },
-        ...input(draft, "conclusionsActions"),
+        {
+          kind: "table",
+          caption: "Closed Signal",
+          headers: ["Closed Signal", "Category"],
+          rows: closedSignals.length
+            ? closedSignals.map((signal) => [
+                signal.reaction,
+                signal.status === "CONFIRMED" ? "Confirmed" : "Refuted",
+              ])
+            : f
+              ? [["No closed signal recorded in this database snapshot", "Data snapshot"]]
+              : [],
+          origin: f ? "RECORDS" : "PLACEHOLDER",
+        },
+        {
+          kind: "subheading",
+          text: "Safety concerns:",
+          origin: "FIXED",
+        },
+        {
+          kind: "subheading",
+          text: "Safety Concerns at the Beginning of the Reporting Interval",
+          origin: "FIXED",
+        },
+        safetyConcernTable(
+          draft,
+          "Safety Concerns at the Beginning of the Reporting Interval",
+          "start",
+        ),
+        { kind: "subheading", text: "Updated Safety Concerns", origin: "FIXED" },
+        safetyConcernTable(draft, "Updated Safety Concerns", "end"),
       ];
+    }
 
     case "S1":
       return [
@@ -386,6 +501,7 @@ function sectionBlocksGenerated(draft: PsurDraft, id: DraftSectionId): Block[] {
 
     case "S5":
       return [
+        ...input(draft, "clinicalTrialExposure", "Cumulative subject exposure in clinical trials"),
         ...input(draft, "exposureNigeriaInterval", "Nigerian exposure, reporting interval"),
         ...input(draft, "exposureNigeriaCumulative", "Nigerian exposure, cumulative"),
         ...input(draft, "exposureGlobal", "Global exposure"),

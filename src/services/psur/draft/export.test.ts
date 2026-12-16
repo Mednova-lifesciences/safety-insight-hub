@@ -89,15 +89,27 @@ describe("Word export", () => {
     expect(t).toMatch(/saved author inputs/);
     expect(t).toContain("TO BE COMPLETED BY AUTHOR");
     expect(t).toContain("SECRET-AID-HEADLINE");
-    expect(t).toContain("20. References");
-    expect(t).toContain("21. Appendices");
-    expect(t).toContain("Response to Previous NAFDAC Queries and Commitments");
-    expect(t).toContain("List of Tables");
-    expect(t).toContain("List of Figures");
+    expect(t).toContain("20. REFERENCES");
+    expect(t).toContain("APPENDICES");
+    expect(t).not.toContain("21. APPENDICES");
+    expect(t).not.toContain("Response to Previous NAFDAC Queries and Commitments");
+    expect(t).toContain("LIST OF TABLES");
+    expect(t).toContain("LIST OF FIGURES");
+    expect(t).toContain("NAME AND CONTACT DETAILS OF THE QPPV");
+    expect(t).toContain("Closed Signal");
+    expect(t).toContain("Safety Concerns at the Beginning of the Reporting Interval");
+    expect(t).toContain("Updated Safety Concerns");
+    expect(t.indexOf("EXECUTIVE SUMMARY")).toBeLessThan(t.indexOf("TABLE OF CONTENTS"));
+    for (const section of SECTIONS) {
+      for (const subsection of section.subsections ?? []) {
+        expect(t).toContain(`${subsection.number}. ${subsection.title}`);
+      }
+    }
+    expect(t).toContain("Appendix VI — List of the Sources of Information Used to Prepare the PSUR");
   }, 20_000);
 
   it("refuses the clean draft until every section is done", () => {
-    expect(() => buildDraftDocx(base, "clean")).toThrow(/every section/);
+    expect(() => buildDraftDocx(base, "clean")).toThrow(/every report section/);
   });
 
   it("prints the clean draft without placeholders, origin tags or author aids", async () => {
@@ -113,9 +125,21 @@ describe("Word export", () => {
     expect(t).toContain("Author text for references");
     expect(t).toContain("Not applicable reason S7");
     expect(t).toContain("No matching cases are present");
-    for (const s of SECTIONS.filter((x) => x.number))
-      expect(t).toContain(`${s.number}. ${s.title}`);
+    for (const s of SECTIONS.filter((x) => x.number)) {
+      expect(t).toContain(`${s.number}. ${s.title.toUpperCase()}`);
+    }
   }, 20_000);
+
+  it("does not require or export sections outside the supplied template", () => {
+    const d = complete();
+    d.inputs.previousQueries = "";
+    d.sections.COVER_LETTER = {};
+    d.sections.QUERY_RESPONSE = {};
+
+    expect(draftReadiness(d).cleanAllowed).toBe(true);
+    expect(draftReadiness(d).blocking).not.toContain("COVER_LETTER");
+    expect(draftReadiness(d).blocking).not.toContain("QUERY_RESPONSE");
+  });
 
   it("uses the chosen product, interval and database snapshot rather than NGC example facts", async () => {
     const otherFacts = buildDraftFacts({
