@@ -81,6 +81,12 @@ function SignalCard({
   const [busy, setBusy] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [literatureSourceUrl, setLiteratureSourceUrl] = useState("");
+  const [editing, setEditing] = useState(false);
+  const [editProduct, setEditProduct] = useState(s.product);
+  const [editReaction, setEditReaction] = useState(s.reaction);
+  const [editDetectionMethod, setEditDetectionMethod] = useState(s.detectionMethod);
+  const [editDetectionPeriod, setEditDetectionPeriod] = useState(s.detectionPeriod);
+  const [dismissRationale, setDismissRationale] = useState("");
 
   async function decide() {
     if (rationale.trim().length < 10) {
@@ -251,6 +257,82 @@ function SignalCard({
               <p className="mt-1 text-xs text-muted-foreground">
                 {s.reviewer ?? "Reviewer"} · {s.decidedAt?.slice(0, 10)}
               </p>
+            </div>
+          ) : null}
+
+          {canDecide ? (
+            <div className="mt-3 space-y-2 rounded-md border border-border p-3">
+              <div className="flex items-center justify-between gap-2">
+                <p className="label-caps">Authorized signal edit</p>
+                <Button size="sm" variant="ghost" onClick={() => setEditing((value) => !value)}>
+                  {editing ? "Cancel edit" : "Edit signal"}
+                </Button>
+              </div>
+              {editing ? (
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <Input aria-label="Signal product" value={editProduct} onChange={(e) => setEditProduct(e.target.value)} />
+                  <Input aria-label="Signal reaction" value={editReaction} onChange={(e) => setEditReaction(e.target.value)} />
+                  <Input aria-label="Detection method" value={editDetectionMethod} onChange={(e) => setEditDetectionMethod(e.target.value)} />
+                  <Input aria-label="Detection period" value={editDetectionPeriod} onChange={(e) => setEditDetectionPeriod(e.target.value)} />
+                  <div className="sm:col-span-2 flex gap-2">
+                    <Button
+                      size="sm"
+                      disabled={busy || !editProduct.trim() || !editReaction.trim()}
+                      onClick={async () => {
+                        setBusy(true);
+                        try {
+                          await signalsApi.update(s.id, {
+                            product: editProduct,
+                            reaction: editReaction,
+                            detectionMethod: editDetectionMethod,
+                            detectionPeriod: editDetectionPeriod,
+                          });
+                          toast.success("Signal record updated.");
+                          setEditing(false);
+                          onChanged();
+                        } catch (err) {
+                          toast.error(err instanceof Error ? err.message : "Could not edit signal.");
+                        } finally {
+                          setBusy(false);
+                        }
+                      }}
+                    >
+                      Save signal edit
+                    </Button>
+                  </div>
+                </div>
+              ) : null}
+              {s.status !== "MONITOR" ? (
+                <div className="space-y-2">
+                  <Textarea
+                    rows={2}
+                    value={dismissRationale}
+                    onChange={(e) => setDismissRationale(e.target.value)}
+                    aria-label="Signal dismissal rationale"
+                    placeholder="Document why this signal is being removed from active review."
+                  />
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={busy || dismissRationale.trim().length < 10}
+                    onClick={async () => {
+                      setBusy(true);
+                      try {
+                        await signalsApi.dismiss(s.id, dismissRationale);
+                        toast.success("Signal dismissed and moved to monitored review status.");
+                        setDismissRationale("");
+                        onChanged();
+                      } catch (err) {
+                        toast.error(err instanceof Error ? err.message : "Could not dismiss signal.");
+                      } finally {
+                        setBusy(false);
+                      }
+                    }}
+                  >
+                    Dismiss / remove from active queue
+                  </Button>
+                </div>
+              ) : null}
             </div>
           ) : null}
 

@@ -1,9 +1,18 @@
+import asyncio
+from unittest.mock import patch
+
+import httpx
 import pytest
 
+from src.server.routes import monitoring
 from src.server.routes.monitoring import (
     EvidenceRecord,
     _deduplicate,
+    _ema_search,
+    _healthcanada_search,
+    _mhra_search,
     _safe_public_url,
+    _tga_search,
 )
 
 
@@ -48,3 +57,58 @@ def test_ssrf_guard_rejects_local_or_unsupported_urls(url: str):
     safe, message = _safe_public_url(url)
     assert safe is False
     assert message
+
+
+class FakeAsyncClient:
+    def __init__(self, response: httpx.Response):
+        self.response = response
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *_args):
+        return None
+
+    async def get(self, *_args, **_kwargs):
+        return self.response
+
+
+@pytest.mark.parametrize(
+    ("adapter", "url", "body", "expected_source"),
+    [
+        (
+            _ema_search,
+            "https://www.ema.europa.eu/en/news",
+            '<html><a href="/en/news/dolutegravir-safety-update">Dolutegravir safety update</a></html>',
+            "EMA",
+        ),
+        (
+            _mhra_search,
+            "https://www.gov.uk/drug-device-alerts.atom",
+            '<feed xmlns="http://www.w3.org/2005/Atom"><entry><id>tag:gov.uk,2026:alert</id><title>Dolutegravir safety alert</title><summary>Updated safety information for dolutegravir.</summary><link href="https://www.gov.uk/alert"/><updated>2026-12-15T00:00:00Z</updated></entry></feed>',
+            "MHRA",
+        ),
+        (
+            _tga_search,
+            "https://www.tga.gov.au/search",
+            '<html><a href="/news/dolutegravir">Dolutegravir safety update</a></html>',
+            "TGA",
+        ),
+        (
+            _healthcanada_search,
+            "https://recalls-rappels.canada.ca/en/search/site",
+            '<html><a href="/en/alert-recall/dolutegravir">Dolutegravir recall notice</a></html>',
+            "Health Canada",
+        ),
+    ],
+)
+def test_international_adapters_parse_matching_public_records(adapter, url, body, expected_source):
+    response = httpx.Response(200, text=body, request=httpx.Request("GET", url))
+    fake_client = FakeAsyncClient(response)
+    with patch.object(monitoring.httpx, "AsyncClient", return_value=fake_client):
+        records, status = asyncio.run(adapter("dolutegravir", ["dolutegravir", "lamivudine"]))
+
+    assert status.source == expected_source
+    assert status.status == "OPERATIONAL"
+    assert len(records) == 1
+    assert "dolutegravir" in records[0].title.lower()

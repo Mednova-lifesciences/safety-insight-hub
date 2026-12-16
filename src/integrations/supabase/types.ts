@@ -77,6 +77,174 @@ export type Database = {
         };
         Relationships: [];
       };
+      pv_product_search_profiles: {
+        Row: {
+          created_at: string;
+          created_by: string | null;
+          id: string;
+          missing_required_information: string[];
+          organization_id: string;
+          product_id: string;
+          product_type: string;
+          profile: Json;
+          status: string;
+          updated_at: string;
+          version: number;
+        };
+        Insert: {
+          created_at?: string;
+          created_by?: string | null;
+          id: string;
+          missing_required_information?: string[];
+          organization_id: string;
+          product_id: string;
+          product_type?: string;
+          profile?: Json;
+          status?: string;
+          updated_at?: string;
+          version?: number;
+        };
+        Update: {
+          created_at?: string;
+          created_by?: string | null;
+          id?: string;
+          missing_required_information?: string[];
+          organization_id?: string;
+          product_id?: string;
+          product_type?: string;
+          profile?: Json;
+          status?: string;
+          updated_at?: string;
+          version?: number;
+        };
+        Relationships: [];
+      };
+      pv_product_identifiers: {
+        Row: {
+          active: boolean;
+          added_by: string | null;
+          created_at: string;
+          id: string;
+          identifier_type: string;
+          jurisdiction: string | null;
+          organization_id: string;
+          product_id: string;
+          source: string | null;
+          updated_at: string;
+          value: string;
+          verification_status: string;
+          verified_at: string | null;
+          verified_by: string | null;
+        };
+        Insert: {
+          active?: boolean;
+          added_by?: string | null;
+          created_at?: string;
+          id: string;
+          identifier_type: string;
+          jurisdiction?: string | null;
+          organization_id: string;
+          product_id: string;
+          source?: string | null;
+          updated_at?: string;
+          value: string;
+          verification_status?: string;
+          verified_at?: string | null;
+          verified_by?: string | null;
+        };
+        Update: {
+          active?: boolean;
+          added_by?: string | null;
+          created_at?: string;
+          id?: string;
+          identifier_type?: string;
+          jurisdiction?: string | null;
+          organization_id?: string;
+          product_id?: string;
+          source?: string | null;
+          updated_at?: string;
+          value?: string;
+          verification_status?: string;
+          verified_at?: string | null;
+          verified_by?: string | null;
+        };
+        Relationships: [];
+      };
+      pv_product_profile_versions: {
+        Row: {
+          created_at: string;
+          created_by: string | null;
+          id: string;
+          organization_id: string;
+          product_id: string;
+          profile_version: number;
+          reason: string | null;
+          snapshot: Json;
+        };
+        Insert: {
+          created_at?: string;
+          created_by?: string | null;
+          id: string;
+          organization_id: string;
+          product_id: string;
+          profile_version: number;
+          reason?: string | null;
+          snapshot: Json;
+        };
+        Update: {
+          created_at?: string;
+          created_by?: string | null;
+          id?: string;
+          organization_id?: string;
+          product_id?: string;
+          profile_version?: number;
+          reason?: string | null;
+          snapshot?: Json;
+        };
+        Relationships: [];
+      };
+      pv_product_profile_field_audit: {
+        Row: {
+          action: string;
+          actor: string | null;
+          created_at: string;
+          field_name: string;
+          id: string;
+          identifier_id: string | null;
+          new_value: Json | null;
+          organization_id: string;
+          previous_value: Json | null;
+          product_id: string;
+          profile_version: number | null;
+        };
+        Insert: {
+          action: string;
+          actor?: string | null;
+          created_at?: string;
+          field_name: string;
+          id: string;
+          identifier_id?: string | null;
+          new_value?: Json | null;
+          organization_id: string;
+          previous_value?: Json | null;
+          product_id: string;
+          profile_version?: number | null;
+        };
+        Update: {
+          action?: string;
+          actor?: string | null;
+          created_at?: string;
+          field_name?: string;
+          id?: string;
+          identifier_id?: string | null;
+          new_value?: Json | null;
+          organization_id?: string;
+          previous_value?: Json | null;
+          product_id?: string;
+          profile_version?: number | null;
+        };
+        Relationships: [];
+      };
       pv_coding_history: {
         Row: {
           case_id: string;
