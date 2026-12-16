@@ -109,7 +109,7 @@ function LiteratureScreeningPage() {
         product_id: selectedProduct.id,
         product: selectedProduct.name,
         synonyms: selectedProduct.activeIngredient ? [selectedProduct.activeIngredient] : [],
-        sources: ["pubmed", "europepmc", "openfda_drug", "openfda_device", "clinicaltrials", "fda_recalls", "nafdac"],
+        sources: ["pubmed", "europepmc", "openfda_drug", "openfda_device", "clinicaltrials", "fda_recalls", "nafdac", "ema", "mhra", "tga", "health_canada"],
       });
       setExternalEvidence(synced.evidence);
       setSourceStatus(synced.source_status);

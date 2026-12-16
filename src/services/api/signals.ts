@@ -131,6 +131,50 @@ export const signals = {
 
   get: (signalId: string) => readSignal(signalId),
 
+  update: async (signalId: string, changes: { product?: string; reaction?: string; detectionMethod?: string; detectionPeriod?: string; rationale?: string }): Promise<Signal> => {
+    const signal = await readSignal(signalId);
+    const next: Signal = {
+      ...signal,
+      ...(changes.product?.trim() ? { product: changes.product.trim() } : {}),
+      ...(changes.reaction?.trim() ? { reaction: changes.reaction.trim() } : {}),
+      ...(changes.detectionMethod?.trim() ? { detectionMethod: changes.detectionMethod.trim() } : {}),
+      ...(changes.detectionPeriod?.trim() ? { detectionPeriod: changes.detectionPeriod.trim() } : {}),
+      ...(changes.rationale !== undefined ? { rationale: changes.rationale.trim() || null } : {}),
+    };
+    await saveSignal(next);
+    await recordAudit({
+      action: "SIGNAL_EDITED",
+      entity: "Signal",
+      entityId: signalId,
+      previousValue: `${signal.product} / ${signal.reaction}`,
+      newValue: `${next.product} / ${next.reaction}`,
+      reason: "Authorized signal record edit",
+    });
+    return next;
+  },
+
+  dismiss: async (signalId: string, rationale: string): Promise<Signal> => {
+    const signal = await readSignal(signalId);
+    if (!rationale.trim()) throw new Error("A documented rationale is required to dismiss a signal.");
+    const next: Signal = {
+      ...signal,
+      status: "MONITOR",
+      reviewer: currentActor().name,
+      rationale: rationale.trim(),
+      decidedAt: new Date().toISOString(),
+    };
+    await saveSignal(next);
+    await recordAudit({
+      action: "SIGNAL_DISMISSED",
+      entity: "Signal",
+      entityId: signalId,
+      previousValue: signal.status,
+      newValue: "MONITOR",
+      reason: rationale.trim(),
+    });
+    return next;
+  },
+
   setLiteratureSourceUrl: async (signalId: string, value: string): Promise<Signal> => {
     const sourceUrl = normalizeLiteratureSourceUrl(value);
     if (!sourceUrl) throw new Error("Enter a valid HTTPS link to the original article.");

@@ -512,6 +512,219 @@ async def _nafdac_page_search(product: str, synonyms: list[str]) -> tuple[list[E
         return [], SyncSourceStatus(source="NAFDAC", status="TEMPORARILY_UNAVAILABLE", records_retrieved=0, message="NAFDAC could not be reached.")
 
 
+async def _ema_search(product: str, synonyms: list[str]) -> tuple[list[EvidenceRecord], SyncSourceStatus]:
+    terms = _unique_strings([product, *synonyms])
+    url = "https://www.ema.europa.eu/en/news"
+    try:
+        async with httpx.AsyncClient(timeout=HTTP_TIMEOUT, follow_redirects=True, headers={"User-Agent": "SafetyCore/1.0 (official EMA public safety monitoring)"}) as client:
+            response = await client.get(url)
+            response.raise_for_status()
+        from bs4 import BeautifulSoup
+        soup = BeautifulSoup(response.text, "html.parser")
+        records: list[EvidenceRecord] = []
+        retrieved = datetime.now(timezone.utc).isoformat()
+        seen: set[str] = set()
+        for anchor in soup.select("a[href]"):
+            title = anchor.get_text(" ", strip=True)
+            href = anchor.get("href")
+            if not title or not href:
+                continue
+            canonical = urljoin(url, str(href))
+            text = f"{title} {anchor.parent.get_text(' ', strip=True) if anchor.parent else ''}".lower()
+            if not any(term.lower() in text for term in terms):
+                continue
+            if canonical in seen:
+                continue
+            seen.add(canonical)
+            record_id = _fingerprint("EMA", canonical, canonical, title)
+            records.append(EvidenceRecord(
+                internal_id=f"ema:{record_id}",
+                source_name="EMA",
+                source_type="REGULATORY_SAFETY_UPDATE",
+                evidence_class="OFFICIAL_REGULATORY",
+                evidence_category="Regulatory Safety Updates",
+                source_record_id=record_id,
+                original_url=canonical,
+                canonical_url=canonical,
+                title=title,
+                publisher="European Medicines Agency",
+                jurisdiction="European Union",
+                retrieved_at=retrieved,
+                search_query=_query_term(product, synonyms),
+                retrieval_method="Official EMA public news page retrieval",
+                extraction_status="METADATA_ONLY",
+                duplicate_fingerprint=record_id,
+            ))
+            if len(records) >= MAX_RESULTS:
+                break
+        return records, SyncSourceStatus(source="EMA", status="OPERATIONAL", last_successful_retrieval=retrieved, records_retrieved=len(records), new_records=len(records))
+    except httpx.HTTPStatusError as exc:
+        return [], SyncSourceStatus(source="EMA", status="TEMPORARILY_UNAVAILABLE", records_retrieved=0, message=f"EMA returned HTTP {exc.response.status_code}; no records were retrieved.")
+    except httpx.HTTPError:
+        return [], SyncSourceStatus(source="EMA", status="TEMPORARILY_UNAVAILABLE", records_retrieved=0, message="EMA could not be reached.")
+
+
+async def _mhra_search(product: str, synonyms: list[str]) -> tuple[list[EvidenceRecord], SyncSourceStatus]:
+    terms = _unique_strings([product, *synonyms])
+    url = "https://www.gov.uk/drug-device-alerts.atom"
+    try:
+        async with httpx.AsyncClient(timeout=HTTP_TIMEOUT, follow_redirects=True, headers={"User-Agent": "SafetyCore/1.0 (MHRA public safety monitoring)"}) as client:
+            response = await client.get(url)
+            response.raise_for_status()
+        import xml.etree.ElementTree as ET
+        root = ET.fromstring(response.text)
+        ns = {"atom": "http://www.w3.org/2005/Atom"}
+        records: list[EvidenceRecord] = []
+        retrieved = datetime.now(timezone.utc).isoformat()
+        for entry in root.findall("atom:entry", ns):
+            title = entry.findtext("atom:title", default="", namespaces=ns).strip()
+            summary = entry.findtext("atom:summary", default="", namespaces=ns).strip()
+            text = f"{title} {summary}".lower()
+            if not any(term.lower() in text for term in terms):
+                continue
+            link_node = entry.find("atom:link", ns)
+            canonical = link_node.get("href") if link_node is not None else "https://www.gov.uk/drug-device-alerts"
+            updated = entry.findtext("atom:updated", default="", namespaces=ns)
+            record_id = entry.findtext("atom:id", default="", namespaces=ns).strip()
+            source_type = "RECALL_FSN" if any(word in title.lower() for word in ["recall", "field safety notice", "notification", "defect"]) else "REGULATORY_SAFETY_UPDATE"
+            record_id = record_id or _fingerprint("MHRA", None, canonical, title)
+            records.append(EvidenceRecord(
+                internal_id=f"mhra:{record_id}",
+                source_name="MHRA",
+                source_type=source_type,
+                evidence_class="OFFICIAL_REGULATORY",
+                evidence_category="Recalls and Field Safety Notices" if source_type == "RECALL_FSN" else "Regulatory Safety Updates",
+                source_record_id=record_id,
+                original_url=canonical,
+                canonical_url=canonical,
+                title=title or "MHRA safety alert",
+                publisher="Medicines and Healthcare products Regulatory Agency",
+                abstract=summary or None,
+                jurisdiction="United Kingdom",
+                publication_date=updated[:10] if len(updated) >= 10 else None,
+                retrieved_at=retrieved,
+                search_query=_query_term(product, synonyms),
+                retrieval_method="Official GOV.UK Atom feed",
+                extraction_status="METADATA_ONLY",
+                duplicate_fingerprint=_fingerprint("MHRA", record_id, canonical, title),
+            ))
+            if len(records) >= MAX_RESULTS:
+                break
+        return records, SyncSourceStatus(source="MHRA", status="OPERATIONAL", last_successful_retrieval=retrieved, records_retrieved=len(records), new_records=len(records))
+    except httpx.HTTPStatusError as exc:
+        return [], SyncSourceStatus(source="MHRA", status="TEMPORARILY_UNAVAILABLE", records_retrieved=0, message=f"MHRA returned HTTP {exc.response.status_code}; no records were retrieved.")
+    except httpx.HTTPError:
+        return [], SyncSourceStatus(source="MHRA", status="TEMPORARILY_UNAVAILABLE", records_retrieved=0, message="MHRA could not be reached.")
+
+
+async def _tga_search(product: str, synonyms: list[str]) -> tuple[list[EvidenceRecord], SyncSourceStatus]:
+    terms = _unique_strings([product, *synonyms])
+    query = " ".join(terms[:3])
+    url = "https://www.tga.gov.au/search"
+    params = {"search_api_fulltext": query}
+    try:
+        async with httpx.AsyncClient(timeout=HTTP_TIMEOUT, follow_redirects=True, headers={"User-Agent": "SafetyCore/1.0 (TGA public safety monitoring)"}) as client:
+            response = await client.get(url, params=params)
+            response.raise_for_status()
+        from bs4 import BeautifulSoup
+        soup = BeautifulSoup(response.text, "html.parser")
+        records: list[EvidenceRecord] = []
+        retrieved = datetime.now(timezone.utc).isoformat()
+        seen: set[str] = set()
+        for anchor in soup.select("a[href]"):
+            title = anchor.get_text(" ", strip=True)
+            href = anchor.get("href")
+            if not title or not href:
+                continue
+            canonical = urljoin(str(response.url), str(href))
+            text = f"{title} {anchor.parent.get_text(' ', strip=True) if anchor.parent else ''}".lower()
+            if not any(term.lower() in text for term in terms):
+                continue
+            if canonical in seen:
+                continue
+            seen.add(canonical)
+            record_id = _fingerprint("TGA", canonical, canonical, title)
+            records.append(EvidenceRecord(
+                internal_id=f"tga:{record_id}",
+                source_name="TGA",
+                source_type="REGULATORY_SAFETY_UPDATE",
+                evidence_class="OFFICIAL_REGULATORY",
+                evidence_category="Regulatory Safety Updates",
+                source_record_id=record_id,
+                original_url=canonical,
+                canonical_url=canonical,
+                title=title,
+                publisher="Therapeutic Goods Administration",
+                jurisdiction="Australia",
+                retrieved_at=retrieved,
+                search_query=_query_term(product, synonyms),
+                retrieval_method="Official TGA public search",
+                extraction_status="METADATA_ONLY",
+                duplicate_fingerprint=record_id,
+            ))
+            if len(records) >= MAX_RESULTS:
+                break
+        return records, SyncSourceStatus(source="TGA", status="OPERATIONAL", last_successful_retrieval=retrieved, records_retrieved=len(records), new_records=len(records))
+    except httpx.HTTPStatusError as exc:
+        return [], SyncSourceStatus(source="TGA", status="TEMPORARILY_UNAVAILABLE", records_retrieved=0, message=f"TGA returned HTTP {exc.response.status_code}; no records were retrieved.")
+    except httpx.HTTPError:
+        return [], SyncSourceStatus(source="TGA", status="TEMPORARILY_UNAVAILABLE", records_retrieved=0, message="TGA could not be reached.")
+
+
+async def _healthcanada_search(product: str, synonyms: list[str]) -> tuple[list[EvidenceRecord], SyncSourceStatus]:
+    terms = _unique_strings([product, *synonyms])
+    query = " ".join(terms[:3])
+    url = "https://recalls-rappels.canada.ca/en/search/site"
+    params = {"search_api_fulltext": query}
+    try:
+        async with httpx.AsyncClient(timeout=HTTP_TIMEOUT, follow_redirects=True, headers={"User-Agent": "SafetyCore/1.0 (Health Canada public safety monitoring)"}) as client:
+            response = await client.get(url, params=params)
+            response.raise_for_status()
+        from bs4 import BeautifulSoup
+        soup = BeautifulSoup(response.text, "html.parser")
+        records: list[EvidenceRecord] = []
+        retrieved = datetime.now(timezone.utc).isoformat()
+        seen: set[str] = set()
+        for anchor in soup.select("a[href*='/alert-recall/']"):
+            title = anchor.get_text(" ", strip=True)
+            href = anchor.get("href")
+            if not title or not href:
+                continue
+            canonical = urljoin(str(response.url), str(href))
+            text = f"{title} {anchor.parent.get_text(' ', strip=True) if anchor.parent else ''}".lower()
+            if not any(term.lower() in text for term in terms):
+                continue
+            if canonical in seen:
+                continue
+            seen.add(canonical)
+            record_id = _fingerprint("Health Canada", canonical, canonical, title)
+            records.append(EvidenceRecord(
+                internal_id=f"health-canada:{record_id}",
+                source_name="Health Canada",
+                source_type="RECALL_FSN",
+                evidence_class="OFFICIAL_REGULATORY",
+                evidence_category="Recalls and Field Safety Notices",
+                source_record_id=record_id,
+                original_url=canonical,
+                canonical_url=canonical,
+                title=title,
+                publisher="Health Canada",
+                jurisdiction="Canada",
+                retrieved_at=retrieved,
+                search_query=_query_term(product, synonyms),
+                retrieval_method="Official Health Canada recall search",
+                extraction_status="METADATA_ONLY",
+                duplicate_fingerprint=record_id,
+            ))
+            if len(records) >= MAX_RESULTS:
+                break
+        return records, SyncSourceStatus(source="Health Canada", status="OPERATIONAL", last_successful_retrieval=retrieved, records_retrieved=len(records), new_records=len(records))
+    except httpx.HTTPStatusError as exc:
+        return [], SyncSourceStatus(source="Health Canada", status="TEMPORARILY_UNAVAILABLE", records_retrieved=0, message=f"Health Canada returned HTTP {exc.response.status_code}; no records were retrieved.")
+    except httpx.HTTPError:
+        return [], SyncSourceStatus(source="Health Canada", status="TEMPORARILY_UNAVAILABLE", records_retrieved=0, message="Health Canada could not be reached.")
+
+
 def _deduplicate(records: list[EvidenceRecord]) -> tuple[list[EvidenceRecord], int]:
     seen: set[str] = set()
     unique: list[EvidenceRecord] = []
@@ -685,6 +898,30 @@ async def sync_monitoring(request: MonitorRequest, user: AuthenticatedUser = Dep
         statuses.append(status)
     else:
         statuses.append(SyncSourceStatus(source="NAFDAC", status="NOT_CONFIGURED"))
+    if "ema" in selected:
+        records, status = await _ema_search(effective_product, source_terms("ema"))
+        evidence.extend(records)
+        statuses.append(status)
+    else:
+        statuses.append(SyncSourceStatus(source="EMA", status="NOT_CONFIGURED"))
+    if "mhra" in selected:
+        records, status = await _mhra_search(effective_product, source_terms("mhra"))
+        evidence.extend(records)
+        statuses.append(status)
+    else:
+        statuses.append(SyncSourceStatus(source="MHRA", status="NOT_CONFIGURED"))
+    if "tga" in selected:
+        records, status = await _tga_search(effective_product, source_terms("tga"))
+        evidence.extend(records)
+        statuses.append(status)
+    else:
+        statuses.append(SyncSourceStatus(source="TGA", status="NOT_CONFIGURED"))
+    if "health_canada" in selected:
+        records, status = await _healthcanada_search(effective_product, source_terms("health_canada"))
+        evidence.extend(records)
+        statuses.append(status)
+    else:
+        statuses.append(SyncSourceStatus(source="Health Canada", status="NOT_CONFIGURED"))
 
     evidence, duplicate_count = _deduplicate(evidence)
 
@@ -719,6 +956,10 @@ async def sync_monitoring(request: MonitorRequest, user: AuthenticatedUser = Dep
             "clinicaltrials": "ClinicalTrials.gov",
             "fda_recalls": "FDA Drug Enforcement / Recall",
             "nafdac": "NAFDAC",
+            "ema": "EMA",
+            "mhra": "MHRA",
+            "tga": "TGA",
+            "health_canada": "Health Canada",
         }
         for source in sorted(selected):
             plan = build_product_search_query(request.product_id, {

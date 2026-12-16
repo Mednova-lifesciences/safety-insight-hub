@@ -133,7 +133,7 @@ function ApprovedEvidenceSelector({
       const result = await monitoring.sync({
         product_id: draft.productId,
         product: draft.productName,
-        sources: ["pubmed", "europepmc", "openfda_drug", "openfda_device", "clinicaltrials", "fda_recalls", "nafdac"],
+        sources: ["pubmed", "europepmc", "openfda_drug", "openfda_device", "clinicaltrials", "fda_recalls", "nafdac", "ema", "mhra", "tga", "health_canada"],
       });
       setEvidence(result.evidence);
       setSearched(true);

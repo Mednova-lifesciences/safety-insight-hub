@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Textarea } from "@/components/ui/textarea";
 import {
   Dialog,
   DialogContent,
@@ -243,12 +244,15 @@ function DrugFormDialog({ drug, onSaved }: { drug?: CatalogDrug; onSaved: () => 
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="space-y-1.5">
                 <Label htmlFor="profileType">Product type</Label>
-                <Input
+                <select
                   id="profileType"
+                  className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
                   value={profile.productType}
-                  onChange={(e) => setProfile((p) => ({ ...p, productType: e.target.value.toUpperCase() === "MEDICAL_DEVICE" ? "MEDICAL_DEVICE" : "PHARMACEUTICAL" }))}
-                  placeholder="PHARMACEUTICAL or MEDICAL_DEVICE"
-                />
+                  onChange={(e) => setProfile((p) => ({ ...p, productType: e.target.value === "MEDICAL_DEVICE" ? "MEDICAL_DEVICE" : "PHARMACEUTICAL" }))}
+                >
+                  <option value="PHARMACEUTICAL">Pharmaceutical</option>
+                  <option value="MEDICAL_DEVICE">Medical device</option>
+                </select>
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="profileGenericName">Generic / INN</Label>
@@ -259,13 +263,25 @@ function DrugFormDialog({ drug, onSaved }: { drug?: CatalogDrug; onSaved: () => 
                 />
               </div>
             </div>
+            {profile.productType === "PHARMACEUTICAL" ? (
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label htmlFor="profileCombinationIngredients">Combination ingredients (comma separated)</Label>
+                  <Input id="profileCombinationIngredients" value={profile.combinationIngredients.join(", ")} onChange={(e) => setProfile((p) => ({ ...p, combinationIngredients: e.target.value.split(",").map((v) => v.trim()).filter(Boolean) }))} />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="profileSaltForms">Salt forms (comma separated)</Label>
+                  <Input id="profileSaltForms" value={profile.saltForms.join(", ")} onChange={(e) => setProfile((p) => ({ ...p, saltForms: e.target.value.split(",").map((v) => v.trim()).filter(Boolean) }))} />
+                </div>
+              </div>
+            ) : null}
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="space-y-1.5">
-                <Label htmlFor="profileManufacturer">Manufacturer</Label>
+                <Label htmlFor="profileManufacturer">Manufacturer / legal manufacturer</Label>
                 <Input
                   id="profileManufacturer"
                   value={profile.manufacturer}
-                  onChange={(e) => setProfile((p) => ({ ...p, manufacturer: e.target.value }))}
+                  onChange={(e) => setProfile((p) => ({ ...p, manufacturer: e.target.value, legalManufacturer: p.productType === "MEDICAL_DEVICE" ? e.target.value : p.legalManufacturer }))}
                 />
               </div>
               <div className="space-y-1.5">
@@ -290,12 +306,40 @@ function DrugFormDialog({ drug, onSaved }: { drug?: CatalogDrug; onSaved: () => 
             {profile.productType === "MEDICAL_DEVICE" ? (
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="space-y-1.5">
+                  <Label htmlFor="profileDeviceName">Registered / commercial device name</Label>
+                  <Input id="profileDeviceName" value={profile.deviceName} onChange={(e) => setProfile((p) => ({ ...p, deviceName: e.target.value }))} />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="profileDeviceFamily">Device family / category</Label>
+                  <Input id="profileDeviceFamily" value={profile.deviceFamily} onChange={(e) => setProfile((p) => ({ ...p, deviceFamily: e.target.value }))} />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="profileDeviceCategory">Product category</Label>
+                  <Input id="profileDeviceCategory" value={profile.deviceCategory} onChange={(e) => setProfile((p) => ({ ...p, deviceCategory: e.target.value }))} />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="profileDeviceClass">Device classification</Label>
+                  <Input id="profileDeviceClass" value={profile.deviceClassification} onChange={(e) => setProfile((p) => ({ ...p, deviceClassification: e.target.value }))} placeholder="Class I, IIa, IIb, III or local equivalent" />
+                </div>
+                <div className="space-y-1.5">
                   <Label htmlFor="profileModels">Model numbers (comma separated)</Label>
                   <Input id="profileModels" value={profile.modelNumbers.join(", ")} onChange={(e) => setProfile((p) => ({ ...p, modelNumbers: e.target.value.split(",").map((v) => v.trim()).filter(Boolean) }))} />
                 </div>
                 <div className="space-y-1.5">
-                  <Label htmlFor="profileCatalogues">Catalogue numbers (comma separated)</Label>
+                  <Label htmlFor="profileCatalogues">Catalogue / reference numbers (comma separated)</Label>
                   <Input id="profileCatalogues" value={profile.catalogueNumbers.join(", ")} onChange={(e) => setProfile((p) => ({ ...p, catalogueNumbers: e.target.value.split(",").map((v) => v.trim()).filter(Boolean) }))} />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="profileUdi">UDI-DI / Basic UDI-DI (comma separated)</Label>
+                  <Input id="profileUdi" value={[...profile.udidi, ...profile.basicUdiDi].join(", ")} onChange={(e) => setProfile((p) => ({ ...p, udidi: e.target.value.split(",").map((v) => v.trim()).filter(Boolean), basicUdiDi: [] }))} />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="profileProductCodes">Product codes / GMDN / EMDN (comma separated)</Label>
+                  <Input id="profileProductCodes" value={[...profile.productCodes, ...profile.gmdnCodes, ...profile.emdnCodes].join(", ")} onChange={(e) => setProfile((p) => ({ ...p, productCodes: e.target.value.split(",").map((v) => v.trim()).filter(Boolean) }))} />
+                </div>
+                <div className="space-y-1.5 sm:col-span-2">
+                  <Label htmlFor="profileDeviceDescription">Device description and variants</Label>
+                  <Textarea id="profileDeviceDescription" rows={3} value={profile.deviceDescription} onChange={(e) => setProfile((p) => ({ ...p, deviceDescription: e.target.value }))} />
                 </div>
               </div>
             ) : null}
