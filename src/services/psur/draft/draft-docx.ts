@@ -417,7 +417,10 @@ export function buildDraftDocx(draft: PsurDraft, version: DraftVersion): Documen
 }
 
 export async function downloadDraftDocx(draft: PsurDraft, version: DraftVersion): Promise<void> {
-  const blob = await Packer.toBlob(buildDraftDocx(draft, version));
+  const buffer = await Packer.toBuffer(buildDraftDocx(draft, version));
+  const blob = new Blob([buffer], {
+    type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  });
   const url = URL.createObjectURL(blob);
   try {
     const a = document.createElement("a");

@@ -766,6 +766,11 @@ function DraftWorkspace() {
         entityId: draft.id,
         newValue: `${draft.productName}, DLP ${draft.dlp}`,
       });
+      toast.success(
+        version === "clean"
+          ? "Clean PSUR draft downloaded."
+          : "Working PSUR draft downloaded.",
+      );
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "The draft could not be exported.");
     } finally {
