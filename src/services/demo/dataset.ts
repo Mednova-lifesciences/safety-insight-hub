@@ -116,7 +116,7 @@ export const demoCases: CaseSummary[] = [
     seriousness: "NON_SERIOUS",
     outcome: "RECOVERING",
     workflowStep: "TRIAGE",
-    assignedTo: "A. Okafor",
+    assignedTo: "Field Associate",
     receivedDate: "2026-08-12",
     dueDate: "2026-08-26",
     priority: "MEDIUM",

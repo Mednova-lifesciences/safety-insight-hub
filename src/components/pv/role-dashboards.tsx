@@ -40,6 +40,7 @@ import { PsurForecastCard } from "@/components/pv/psur-forecast-card";
 import { RegulatoryDeadlinesCard } from "@/components/pv/regulatory-deadlines-card";
 import { Button } from "@/components/ui/button";
 import { ROLE_LABELS, useAuth } from "@/lib/auth";
+import { isAssignedToUser } from "@/lib/assignee";
 import { countByStage } from "@/services/psur/workflow";
 import { reportingClock } from "@/services/api/regulatory-clock";
 import type { PsurWorkflowStage } from "@/types/pv";
@@ -500,7 +501,7 @@ function FieldAssociateDashboard() {
         <QueryBoundary query={casesQuery} loadingLabel="Loading cases">
           {(all, source) => {
             const mine = all.filter(
-              (c) => c.assignedTo === user?.name || user?.role !== "FIELD_ASSOCIATE",
+              (c) => user?.role !== "FIELD_ASSOCIATE" || isAssignedToUser(c.assignedTo, user),
             );
             const open = mine.filter((c) => c.workflowStep !== "CLOSED");
             const serious = open.filter((c) => c.seriousness === "SERIOUS");
