@@ -1966,8 +1966,7 @@ export interface Signal {
         author: string;
         keywords: string[];
         contextSnippet: string;
-        riskLevel: "HIGH" | "MODERATE" | "LOW";
-        sourceUrl?: string | undefined;
+        riskLevel: "HIGH" | "MODERATE" | "LOW" | "UNASSESSED";
         sourceType?: string | undefined;
         jurisdiction?: string | undefined;
         psurInclusionStatus?: "PENDING_REVIEW" | "INCLUDE_IN_PSUR" | "EXCLUDE_FROM_PSUR" | "CONTEXTUAL_EVIDENCE" | undefined;

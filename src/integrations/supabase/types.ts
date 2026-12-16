@@ -53,6 +53,33 @@ export type Database = {
         };
         Relationships: [];
       };
+      pv_literature_runs: {
+        Row: {
+          created_at: string;
+          data: Json;
+          id: string;
+          organization_id: string;
+          product_id: string;
+          updated_at: string;
+        };
+        Insert: {
+          created_at?: string;
+          data: Json;
+          id: string;
+          organization_id?: string;
+          product_id: string;
+          updated_at?: string;
+        };
+        Update: {
+          created_at?: string;
+          data?: Json;
+          id?: string;
+          organization_id?: string;
+          product_id?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
       pv_products: {
         Row: {
           created_at: string;

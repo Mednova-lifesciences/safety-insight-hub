@@ -14,6 +14,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useCurrentUser, usePermission } from "@/lib/auth";
 import { currentActor } from "@/services/api/db";
 import { cases as casesApi } from "@/services/api/cases";
+import { literatureRuns } from "@/services/api/literature-runs";
 import { psurDrafts, type PsurDraft } from "@/services/psur/draft/drafts";
 import { refreshDraftFacts } from "@/services/psur/draft/refresh";
 import { isProductCase } from "@/services/psur/draft/facts";
@@ -123,6 +124,7 @@ function ApprovedEvidenceSelector({
 }) {
   const [evidence, setEvidence] = useState<EvidenceRecord[]>([]);
   const [busy, setBusy] = useState(false);
+  const [loadingSaved, setLoadingSaved] = useState(false);
   const [searched, setSearched] = useState(false);
 
   if (!(["S11", "S14", "S15"] as DraftSectionId[]).includes(sectionId)) return null;
@@ -137,11 +139,35 @@ function ApprovedEvidenceSelector({
       });
       setEvidence(result.evidence);
       setSearched(true);
-      toast.success(`${result.evidence.length} external evidence record(s) returned.`);
+      try {
+        const saved = await literatureRuns.save(draft.productId, draft.productName, result);
+        setEvidence(saved.response.evidence);
+        toast.success(`${result.evidence.length} external evidence record(s) retrieved and saved.`);
+      } catch (err) {
+        toast.error(
+          `Evidence was retrieved, but could not be saved for your organisation: ${
+            err instanceof Error ? err.message : "unknown error"
+          }`,
+        );
+      }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not search external evidence.");
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function loadSavedEvidence() {
+    setLoadingSaved(true);
+    try {
+      const saved = await literatureRuns.evidenceForProduct(draft.productId);
+      setEvidence(saved);
+      setSearched(true);
+      toast.success(`${saved.length} saved evidence record(s) loaded for ${draft.productName}.`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Saved external evidence could not be loaded.");
+    } finally {
+      setLoadingSaved(false);
     }
   }
 
@@ -165,12 +191,14 @@ function ApprovedEvidenceSelector({
           sourceType: record.source_type,
           evidenceClass: record.evidence_class,
           jurisdiction: record.jurisdiction,
-          publicationDate: record.publication_date,
+          ...(record.publication_date !== undefined
+            ? { publicationDate: record.publication_date }
+            : {}),
           retrievedAt: record.retrieved_at,
           originalUrl: record.original_url,
-          doi: record.doi,
-          pmid: record.pmid,
-          abstract: record.abstract,
+          ...(record.doi !== undefined ? { doi: record.doi } : {}),
+          ...(record.pmid !== undefined ? { pmid: record.pmid } : {}),
+          ...(record.abstract !== undefined ? { abstract: record.abstract } : {}),
           psurSections: [sectionId],
           signalStatus: record.signal_status,
           reviewer: actor.name,
@@ -198,11 +226,20 @@ function ApprovedEvidenceSelector({
   return (
     <Section
       title="Reviewer-approved external evidence"
-      description="Search live scientific and public-safety sources, then select the records to include in this PSUR section. Multiple selections are allowed."
-      actions={<Button size="sm" variant="outline" disabled={busy} onClick={search}>{busy ? "Searching…" : "Search external sources"}</Button>}
+      description="Search live sources or load this product’s saved Literature results, then select evidence for this PSUR section. The draft saves each selection for export."
+      actions={
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" variant="outline" disabled={busy || loadingSaved} onClick={loadSavedEvidence}>
+            {loadingSaved ? "Loading…" : "Load saved Literature results"}
+          </Button>
+          <Button size="sm" variant="outline" disabled={busy || loadingSaved} onClick={search}>
+            {busy ? "Searching…" : "Search external sources"}
+          </Button>
+        </div>
+      }
     >
       {!searched ? (
-        <p className="text-sm text-muted-foreground">No live search has been run for this section yet.</p>
+        <p className="text-sm text-muted-foreground">No saved evidence has been loaded or live search run for this section yet.</p>
       ) : evidence.length === 0 ? (
         <p className="text-sm text-muted-foreground">No evidence was returned. The source-health results remain visible on the Literature & Global Safety Monitoring page.</p>
       ) : (
