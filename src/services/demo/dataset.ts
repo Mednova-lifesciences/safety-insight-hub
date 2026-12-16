@@ -83,7 +83,7 @@ export const demoProducts: import("@/services/api/products").CatalogDrug[] = [
   },
   {
     id: "drug-oxus-abacavir-lamivudine",
-    name: "Abacavir 600 mg / Lamivudine 300 mg Tablets",
+    name: "Abacavir 600 mg + Lamivudine 300 mg Tablets",
     activeIngredient: "Abacavir, Lamivudine",
     strength: "600/300 mg",
     route: "Oral",
@@ -91,7 +91,7 @@ export const demoProducts: import("@/services/api/products").CatalogDrug[] = [
   },
   {
     id: "drug-oxus-dolutegravir-lamivudine-tenofovir",
-    name: "Dolutegravir 50 mg / Lamivudine 300 mg / Tenofovir Disoproxil Fumarate 300 mg Tablets",
+    name: "Dolutegravir/Lamivudine/Tenofovir Disoproxil Fumarate 50/300/300 mg Tablets",
     activeIngredient: "Dolutegravir, Lamivudine, Tenofovir Disoproxil Fumarate",
     strength: "50/300/300 mg",
     route: "Oral",
@@ -932,9 +932,9 @@ export const demoPsurDocuments: PsurDocument[] = [
   },
   {
     id: "psur-2026-008",
-    filename: "PBRER_paracetamol_2025-2026.pdf",
-    product: "Paracetamol 500 mg tablets",
-    mah: "Enugu Consumer Health Ltd",
+    filename: "PBRER_abacavir-lamivudine_2025-2026.pdf",
+    product: "Abacavir 600 mg + Lamivudine 300 mg Tablets",
+    mah: "Oxus Pharma Ltd",
     reportingPeriod: "01 Mar 2025 – 28 Feb 2026",
     uploadedAt: "2026-08-01T08:45:00Z",
     uploadedBy: "A. Okafor",

@@ -381,7 +381,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
           <div className="flex items-center gap-2">
             {user.organizationSlug === "pharma-demo" ? (
-              <StatusPill tone="info">Demo workspace · synthetic records</StatusPill>
+              <StatusPill tone="info">Oxus Pharma Ltd · NAFDAC catalog</StatusPill>
             ) : null}
             {!backendConnected ? (
               <label className="flex items-center gap-2 text-xs text-muted-foreground">

@@ -43,9 +43,9 @@ export function PharmaDemoGuide() {
       <div>
         <h2 className="text-sm font-semibold">Explore the pharma safety workflow</h2>
         <p className="mt-1 text-xs text-muted-foreground">
-          This workspace contains synthetic training records. Use the field-associate account to
-          capture reports, the coordinator account to process them, and the manager account for
-          oversight.
+          This Oxus Pharma Ltd workspace uses the verified NAFDAC product portfolio for training,
+          workflow testing and demonstration. Use the field-associate account to capture reports,
+          the coordinator account to process them, and the manager account for oversight.
         </p>
       </div>
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
