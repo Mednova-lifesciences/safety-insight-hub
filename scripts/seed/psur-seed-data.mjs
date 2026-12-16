@@ -157,14 +157,14 @@ export function buildPsurSeed(today = new Date()) {
   }
 
   const docs = [];
-  // TEST Alpha Pharma — 3 submissions, 2 late.
-  // Amlodipine, 6-month cycle; latest DLP ten months ago → next DLP four
+  // Oxus Pharma — 3 submissions, 2 late.
+  // Artesunate/Amodiaquine, 6-month cycle; latest DLP ten months ago → next DLP four
   // months ago, deadline long passed, nothing newer: OVERDUE.
   docs.push(
     report({
-      product: "TEST Amlodipine 5 mg tablets",
-      substance: "amlodipine",
-      mah: "TEST Alpha Pharma",
+      product: "Artesunate 100 mg + Amodiaquine 270 mg Tablets",
+      substance: "artesunate; amodiaquine",
+      mah: "Oxus Pharma Ltd",
       intervalMonths: 6,
       dlp: monthEnd(-16),
       receivedDays: 95,
@@ -172,9 +172,9 @@ export function buildPsurSeed(today = new Date()) {
   );
   docs.push(
     report({
-      product: "TEST Amlodipine 5 mg tablets",
-      substance: "amlodipine",
-      mah: "TEST Alpha Pharma",
+      product: "Artesunate 100 mg + Amodiaquine 270 mg Tablets",
+      substance: "artesunate; amodiaquine",
+      mah: "Oxus Pharma Ltd",
       intervalMonths: 6,
       dlp: monthEnd(-10),
       receivedDays: 88,
@@ -183,20 +183,20 @@ export function buildPsurSeed(today = new Date()) {
   );
   docs.push(
     report({
-      product: "TEST Losartan 50 mg tablets",
-      substance: "losartan",
-      mah: "TEST Alpha Pharma",
+      product: "Artesunate 50 mg + Amodiaquine 135 mg Tablets",
+      substance: "artesunate; amodiaquine",
+      mah: "Oxus Pharma Ltd",
       intervalMonths: 12,
       dlp: monthEnd(-3),
       receivedDays: 40,
     }),
   );
-  // TEST Beta Labs — Metformin, 12-month cycle; next DLP last month: window open, DUE NOW.
+  // Oxus Pharma — Dolutegravir, 12-month cycle; next DLP last month: window open, DUE NOW.
   docs.push(
     report({
-      product: "TEST Metformin 500 mg tablets",
-      substance: "metformin",
-      mah: "TEST Beta Labs",
+      product: "Dolutegravir 50 mg Tablets",
+      substance: "dolutegravir",
+      mah: "Oxus Pharma Ltd",
       intervalMonths: 12,
       dlp: monthEnd(-25),
       receivedDays: 60,
@@ -204,21 +204,21 @@ export function buildPsurSeed(today = new Date()) {
   );
   docs.push(
     report({
-      product: "TEST Metformin 500 mg tablets",
-      substance: "metformin",
-      mah: "TEST Beta Labs",
+      product: "Dolutegravir 50 mg Tablets",
+      substance: "dolutegravir",
+      mah: "Oxus Pharma Ltd",
       intervalMonths: 12,
       dlp: monthEnd(-13),
       receivedDays: 65,
       cited: [15],
     }),
   );
-  // TEST Gamma Health — Ceftriaxone; the officer recorded the next DLP (in 3 weeks).
+  // Oxus Pharma — combination antiretroviral; the officer recorded the next DLP (in 3 weeks).
   docs.push(
     report({
-      product: "TEST Ceftriaxone 1 g injection",
-      substance: "ceftriaxone",
-      mah: "TEST Gamma Health",
+      product: "Dolutegravir 50 mg / Lamivudine 300 mg / Tenofovir Disoproxil Fumarate 300 mg Tablets",
+      substance: "dolutegravir; lamivudine; tenofovir disoproxil fumarate",
+      mah: "Oxus Pharma Ltd",
       intervalMonths: 12,
       dlp: monthEnd(-24),
       receivedDays: 50,
@@ -226,21 +226,21 @@ export function buildPsurSeed(today = new Date()) {
   );
   docs.push(
     report({
-      product: "TEST Ceftriaxone 1 g injection",
-      substance: "ceftriaxone",
-      mah: "TEST Gamma Health",
+      product: "Dolutegravir 50 mg / Lamivudine 300 mg / Tenofovir Disoproxil Fumarate 300 mg Tablets",
+      substance: "dolutegravir; lamivudine; tenofovir disoproxil fumarate",
+      mah: "Oxus Pharma Ltd",
       intervalMonths: 12,
       dlp: monthEnd(-12),
       receivedDays: 52,
       nextDue: T + 21 * DAY,
     }),
   );
-  // TEST Delta Medicines — interval written so it cannot be read: CANNOT FORECAST.
+  // Oxus Pharma — TB fixed-dose combination with interval written ambiguously: CANNOT FORECAST.
   docs.push(
     report({
-      product: "TEST Artemether-Lumefantrine 20/120 mg",
-      substance: "artemether; lumefantrine",
-      mah: "TEST Delta Medicines",
+      product: "Rifampicin 150 mg + Isoniazid 75 mg + Pyrazinamide 400 mg + Ethambutol 275 mg Tablets USP",
+      substance: "rifampicin; isoniazid; pyrazinamide; ethambutol",
+      mah: "Oxus Pharma Ltd",
       intervalMonths: null,
       interval: "Period since the last PSUR",
       dlp: monthEnd(-5),
@@ -249,9 +249,9 @@ export function buildPsurSeed(today = new Date()) {
   );
   docs.push(
     report({
-      product: "TEST Ibuprofen 400 mg tablets",
-      substance: "ibuprofen",
-      mah: "TEST Delta Medicines",
+      product: "Abacavir 600 mg / Lamivudine 300 mg Tablets",
+      substance: "abacavir; lamivudine",
+      mah: "Oxus Pharma Ltd",
       intervalMonths: 12,
       dlp: monthEnd(-2),
       receivedDays: 30,

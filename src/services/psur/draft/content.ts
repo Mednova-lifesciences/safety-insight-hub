@@ -442,7 +442,27 @@ export function sectionBlocks(draft: PsurDraft, id: DraftSectionId): Block[] {
               },
             ]
           : [];
+      const approvedLiterature = (draft.approvedExternalEvidence ?? []).filter(
+        (item) => item.psurSections.includes("S11"),
+      );
+      const approvedBlocks: Block[] = approvedLiterature.length
+        ? [{
+            kind: "table",
+            caption: "Reviewer-approved external literature and public safety evidence",
+            origin: "RECORDS",
+            headers: ["Source", "Evidence", "Jurisdiction", "Date", "Retrieval", "Original source"],
+            rows: approvedLiterature.map((item) => [
+              item.sourceName,
+              item.title,
+              item.jurisdiction,
+              item.publicationDate ?? "Not reported",
+              item.retrievedAt.slice(0, 10),
+              item.originalUrl,
+            ]),
+          }]
+        : [];
       return [
+        ...approvedBlocks,
         ...input(draft, "literatureSummary"),
         {
           kind: "para",
@@ -468,18 +488,55 @@ export function sectionBlocks(draft: PsurDraft, id: DraftSectionId): Block[] {
               text: `${n(late.length, "ICSR concerning", "ICSRs concerning")} ${draft.productName} ${late.length === 1 ? "was" : "were"} recorded between the data lock point (${dlp}) and ${longDate(f.takenAt)}, of which ${late.filter((r) => r.seriousness === "SERIOUS").length} serious.`,
               origin: "RECORDS",
             };
+      const approvedLate = (draft.approvedExternalEvidence ?? []).filter(
+        (item) => item.psurSections.includes("S14"),
+      );
+      const externalLate: Block[] = approvedLate.length
+        ? [{
+            kind: "table",
+            caption: "Reviewer-approved late-breaking external safety information",
+            origin: "RECORDS",
+            headers: ["Source", "Information", "Jurisdiction", "Date", "Original source"],
+            rows: approvedLate.map((item) => [
+              item.sourceName,
+              item.title,
+              item.jurisdiction,
+              item.publicationDate ?? "Not reported",
+              item.originalUrl,
+            ]),
+          }]
+        : [];
       return [
         head,
         ...(late.length ? [lineTable(late, "Cases received after the data lock point")] : []),
+        ...externalLate,
         ...input(draft, "lateBreakingComment", "Assessment"),
       ];
     }
 
     case "S15": {
       if (!f) return noFacts();
+      const approvedSignals = (draft.approvedExternalEvidence ?? []).filter(
+        (item) => item.psurSections.includes("S15") || item.signalStatus === "ACCEPTED",
+      );
       const blocks: Block[] = [
         { kind: "para", text: signalsSentence(draft, f), origin: "RECORDS" },
       ];
+      if (approvedSignals.length)
+        blocks.push({
+          kind: "table",
+          caption: `Reviewer-approved external signal overview for ${draft.productName}`,
+          origin: "RECORDS",
+          headers: ["Source", "Evidence / concern", "Jurisdiction", "Date", "Signal status", "Original source"],
+          rows: approvedSignals.map((item) => [
+            item.sourceName,
+            item.title,
+            item.jurisdiction,
+            item.publicationDate ?? "Not reported",
+            item.signalStatus,
+            item.originalUrl,
+          ]),
+        });
       if (f.signals.length)
         blocks.push({
           kind: "table",

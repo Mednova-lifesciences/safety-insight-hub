@@ -507,6 +507,26 @@ export interface AiLiteratureAnalysis {
   risk_level: "HIGH" | "MODERATE" | "LOW";
   summary: string;
   rationale: string;
+  title?: string;
+  authors?: string[];
+  journal?: string;
+  publication_date?: string;
+  doi?: string;
+  pmid?: string;
+  study_design?: string;
+  study_population?: string;
+  participant_count?: string;
+  comparator?: string;
+  exposure_period?: string;
+  main_safety_outcomes?: string[];
+  known_risk_status?: "KNOWN_RISK" | "POTENTIAL_NEW_RISK" | "CHANGE_IN_KNOWN_RISK" | "UNCLEAR" | "NOT_ASSESSED";
+  clinical_relevance?: string;
+  limitations?: string[];
+  extraction_confidence?: "HIGH" | "MODERATE" | "LOW" | "UNCERTAIN";
+  potential_signal_candidate?: "YES" | "NO" | "UNCERTAIN";
+  additional_review_needed?: string;
+  supporting_excerpts?: { finding: string; excerpt: string; location: string }[];
+  information_gaps?: string[];
 }
 
 export interface AiLiteratureAnalyzeResponse {

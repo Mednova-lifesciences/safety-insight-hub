@@ -1967,6 +1967,10 @@ export interface Signal {
         keywords: string[];
         contextSnippet: string;
         riskLevel: "HIGH" | "MODERATE" | "LOW";
+        sourceUrl?: string | undefined;
+        sourceType?: string | undefined;
+        jurisdiction?: string | undefined;
+        psurInclusionStatus?: "PENDING_REVIEW" | "INCLUDE_IN_PSUR" | "EXCLUDE_FROM_PSUR" | "CONTEXTUAL_EVIDENCE" | undefined;
       }
     | undefined;
   /** "LINE_LIST": a decision recorded on the administrator-side signal

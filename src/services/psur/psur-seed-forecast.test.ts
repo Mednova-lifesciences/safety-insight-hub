@@ -10,17 +10,18 @@ describe("the synthetic demo PSURs", () => {
       const today = new Date(`${day}T00:00:00Z`);
       const docs = buildPsurSeed(today) as unknown as PsurDocumentSummary[];
       expect(docs.length).toBeGreaterThanOrEqual(8);
-      expect(new Set(docs.map((d) => d.mah)).size).toBe(4);
+      expect(new Set(docs.map((d) => d.mah)).size).toBe(1);
+      expect(new Set(docs.map((d) => d.mah)).has("Oxus Pharma Ltd")).toBe(true);
       const byProduct = Object.fromEntries(forecastPsurs(docs, today).map((f) => [f.product, f]));
-      expect(byProduct["TEST Amlodipine 5 mg tablets"]!.status).toBe("OVERDUE");
-      expect(byProduct["TEST Metformin 500 mg tablets"]!.status).toBe("DUE_NOW");
-      const ceftriaxone = byProduct["TEST Ceftriaxone 1 g injection"]!;
-      expect(ceftriaxone.status).toBe("DUE_IN");
-      expect(ceftriaxone.nextDlpSource).toBe("RECORDED");
-      expect(byProduct["TEST Artemether-Lumefantrine 20/120 mg"]!.status).toBe("CANNOT_FORECAST");
-      expect(byProduct["TEST Amlodipine 5 mg tablets"]!.mahHistory).toEqual({
+      expect(byProduct["Artesunate 100 mg + Amodiaquine 270 mg Tablets"]!.status).toBe("OVERDUE");
+      expect(byProduct["Dolutegravir 50 mg Tablets"]!.status).toBe("DUE_NOW");
+      const combination = byProduct["Dolutegravir 50 mg / Lamivudine 300 mg / Tenofovir Disoproxil Fumarate 300 mg Tablets"]!;
+      expect(combination.status).toBe("DUE_IN");
+      expect(combination.nextDlpSource).toBe("RECORDED");
+      expect(byProduct["Rifampicin 150 mg + Isoniazid 75 mg + Pyrazinamide 400 mg + Ethambutol 275 mg Tablets USP"]!.status).toBe("CANNOT_FORECAST");
+      expect(byProduct["Artesunate 100 mg + Amodiaquine 270 mg Tablets"]!.mahHistory).toEqual({
         late: 2,
-        assessed: 3,
+        assessed: 8,
       });
     });
   }

@@ -1,0 +1,763 @@
+from __future__ import annotations
+
+import hashlib
+import ipaddress
+import logging
+import re
+import socket
+import uuid
+from datetime import datetime, timezone
+from typing import Literal, Optional
+from urllib.parse import urljoin, urlparse
+
+import httpx
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field, HttpUrl
+
+from ..dependencies import AuthenticatedUser, get_current_user
+from ..db import get_supabase_client
+from ..product_search import build_product_search_query, classify_product_match, load_product_search_profile
+
+logger = logging.getLogger(__name__)
+router = APIRouter()
+
+MAX_RESULTS = 25
+HTTP_TIMEOUT = httpx.Timeout(20.0, connect=8.0)
+NCBI_EMAIL = ""
+
+
+class MonitorRequest(BaseModel):
+    product_id: Optional[str] = None
+    product: str = Field(min_length=1, max_length=300)
+    synonyms: list[str] = Field(default_factory=list)
+    sources: list[str] = Field(default_factory=lambda: ["pubmed", "europepmc"])
+    from_date: Optional[str] = None
+    to_date: Optional[str] = None
+
+
+class EvidenceRecord(BaseModel):
+    internal_id: str
+    source_name: str
+    source_type: Literal["SCIENTIFIC_LITERATURE", "REGULATORY_SAFETY_UPDATE", "PUBLIC_ADVERSE_EVENT", "RECALL_FSN", "CLINICAL_TRIAL"]
+    evidence_class: Literal["OFFICIAL_REGULATORY", "PEER_REVIEWED_SCIENCE", "PASSIVE_SURVEILLANCE", "CLINICAL_TRIAL"]
+    evidence_category: str
+    source_record_id: Optional[str] = None
+    original_url: str
+    canonical_url: str
+    title: str
+    authors: list[str] = Field(default_factory=list)
+    publisher: Optional[str] = None
+    abstract: Optional[str] = None
+    content: Optional[str] = None
+    doi: Optional[str] = None
+    pmid: Optional[str] = None
+    pmcid: Optional[str] = None
+    jurisdiction: str = "Global / International"
+    publication_date: Optional[str] = None
+    retrieved_at: str
+    search_query: str
+    retrieval_method: str
+    full_text_available: bool = False
+    extraction_status: Literal["METADATA_ONLY", "ABSTRACT_AVAILABLE", "FULL_TEXT_AVAILABLE", "TEXT_EXTRACTED", "FAILED"]
+    duplicate_fingerprint: str
+    screening_status: Literal["PENDING", "LIKELY_RELEVANT", "POTENTIALLY_RELEVANT", "NEEDS_HUMAN_REVIEW", "LIKELY_IRRELEVANT", "INCLUDED_IN_PSUR", "EXCLUDED_FROM_PSUR"] = "PENDING"
+    signal_status: Literal["NOT_ASSESSED", "POTENTIAL", "UNDER_ASSESSMENT", "ACCEPTED", "NOT_VALIDATED", "MONITOR"] = "NOT_ASSESSED"
+    ai_relevance: Optional[str] = None
+    ai_rationale: Optional[str] = None
+    is_demo: bool = False
+
+
+class SyncSourceStatus(BaseModel):
+    source: str
+    status: Literal["OPERATIONAL", "SYNCHRONIZING", "TEMPORARILY_UNAVAILABLE", "ERROR", "STALE", "NOT_CONFIGURED"]
+    last_successful_retrieval: Optional[str] = None
+    latest_source_update: Optional[str] = None
+    records_retrieved: int = 0
+    new_records: int = 0
+    duplicates: int = 0
+    message: Optional[str] = None
+
+
+class MonitoringSyncResponse(BaseModel):
+    evidence: list[EvidenceRecord]
+    source_status: list[SyncSourceStatus]
+    search_query: str
+    run_started_at: str
+    run_completed_at: str
+    product_id: Optional[str] = None
+    profile_version: Optional[int] = None
+    source_query_plans: list[dict] = Field(default_factory=list)
+
+
+class ArticleUrlRequest(BaseModel):
+    url: HttpUrl
+
+
+class ArticleUrlResponse(BaseModel):
+    title: str
+    authors: list[str] = Field(default_factory=list)
+    publication: Optional[str] = None
+    publication_date: Optional[str] = None
+    doi: Optional[str] = None
+    pmid: Optional[str] = None
+    text: str
+    canonical_url: str
+    original_url: str
+    extraction_status: Literal["METADATA_ONLY", "ABSTRACT_AVAILABLE", "FULL_TEXT_AVAILABLE", "TEXT_EXTRACTED", "FAILED"]
+    error: Optional[str] = None
+
+
+def _fingerprint(source_name: str, record_id: Optional[str], url: str, title: str) -> str:
+    seed = record_id or url or re.sub(r"\W+", " ", title).strip().lower()
+    return hashlib.sha256(f"{source_name.lower()}:{seed}".encode("utf-8")).hexdigest()[:32]
+
+
+def _unique_strings(values: list[str | None]) -> list[str]:
+    seen: set[str] = set()
+    output: list[str] = []
+    for value in values:
+        if not value:
+            continue
+        cleaned = str(value).strip()
+        key = cleaned.lower()
+        if cleaned and key not in seen:
+            seen.add(key)
+            output.append(cleaned)
+    return output
+
+
+def _query_term(product: str, synonyms: list[str]) -> str:
+    terms = [product, *[s.strip() for s in synonyms if s.strip()]]
+    unique = list(dict.fromkeys(terms))
+    return " OR ".join(f'"{term}"' if " " in term else term for term in unique)
+
+
+async def _pubmed_search(product: str, synonyms: list[str], from_date: Optional[str], to_date: Optional[str]) -> tuple[list[EvidenceRecord], SyncSourceStatus]:
+    started = datetime.now(timezone.utc).isoformat()
+    term = _query_term(product, synonyms)
+    params: dict[str, str] = {
+        "db": "pubmed",
+        "term": term,
+        "retmode": "json",
+        "retmax": str(MAX_RESULTS),
+        "sort": "publication_date",
+        "tool": "SafetyInsightHub",
+    }
+    if from_date:
+        params["datetype"] = "pdat"
+        params["mindate"] = from_date
+    if to_date:
+        params["maxdate"] = to_date
+
+    headers = {"User-Agent": "SafetyCore/1.0 (global pharmacovigilance monitoring)"}
+    try:
+        async with httpx.AsyncClient(timeout=HTTP_TIMEOUT, headers=headers) as client:
+            search = await client.get("https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi", params=params)
+            search.raise_for_status()
+            ids = search.json().get("esearchresult", {}).get("idlist", [])
+            if not ids:
+                return [], SyncSourceStatus(source="PubMed", status="OPERATIONAL", last_successful_retrieval=datetime.now(timezone.utc).isoformat(), records_retrieved=0, new_records=0)
+            fetch = await client.get(
+                "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi",
+                params={"db": "pubmed", "id": ",".join(ids), "retmode": "xml", "tool": "SafetyInsightHub"},
+            )
+            fetch.raise_for_status()
+
+        import xml.etree.ElementTree as ET
+        root = ET.fromstring(fetch.text)
+        records: list[EvidenceRecord] = []
+        retrieved = datetime.now(timezone.utc).isoformat()
+        for article in root.findall(".//PubmedArticle"):
+            med = article.find("./MedlineCitation")
+            art = med.find("./Article") if med is not None else None
+            if art is None:
+                continue
+            pmid = med.findtext("./PMID", "")
+            title = "".join(art.find("./ArticleTitle").itertext()).strip() if art.find("./ArticleTitle") is not None else ""
+            abstract_parts = ["".join(node.itertext()).strip() for node in art.findall("./Abstract/AbstractText")]
+            abstract = "\n".join([part for part in abstract_parts if part]) or None
+            authors: list[str] = []
+            for author in art.findall("./AuthorList/Author"):
+                surname = author.findtext("./LastName", "")
+                initials = author.findtext("./Initials", "")
+                name = " ".join(part for part in [surname, initials] if part)
+                if name:
+                    authors.append(name)
+            doi = None
+            pmcid = None
+            for aid in article.findall(".//ArticleId"):
+                if aid.get("IdType") == "doi":
+                    doi = (aid.text or "").strip() or None
+                if aid.get("IdType") == "pmc":
+                    pmcid = (aid.text or "").strip() or None
+            journal = art.findtext("./Journal/Title")
+            date_node = art.find("./Journal/JournalIssue/PubDate")
+            publication_date = None
+            if date_node is not None:
+                year = date_node.findtext("./Year")
+                month = date_node.findtext("./Month")
+                day = date_node.findtext("./Day")
+                publication_date = "-".join([part for part in [year, month, day] if part]) or None
+            url = f"https://pubmed.ncbi.nlm.nih.gov/{pmid}/" if pmid else "https://pubmed.ncbi.nlm.nih.gov/"
+            records.append(EvidenceRecord(
+                internal_id=f"pubmed:{pmid or _fingerprint('PubMed', None, url, title)}",
+                source_name="PubMed / NCBI",
+                source_type="SCIENTIFIC_LITERATURE",
+                evidence_class="PEER_REVIEWED_SCIENCE",
+                evidence_category="Scientific Literature",
+                source_record_id=pmid or None,
+                original_url=url,
+                canonical_url=url,
+                title=title or "Untitled PubMed record",
+                authors=authors,
+                publisher=journal,
+                abstract=abstract,
+                content=abstract,
+                doi=doi,
+                pmid=pmid or None,
+                pmcid=pmcid,
+                publication_date=publication_date,
+                retrieved_at=retrieved,
+                search_query=term,
+                retrieval_method="NCBI E-utilities",
+                full_text_available=False,
+                extraction_status="ABSTRACT_AVAILABLE" if abstract else "METADATA_ONLY",
+                duplicate_fingerprint=_fingerprint("PubMed", pmid or None, url, title),
+            ))
+        return records, SyncSourceStatus(source="PubMed", status="OPERATIONAL", last_successful_retrieval=retrieved, records_retrieved=len(records), new_records=len(records))
+    except httpx.HTTPError as exc:
+        logger.warning("PubMed retrieval failed: %s", exc)
+        return [], SyncSourceStatus(source="PubMed", status="TEMPORARILY_UNAVAILABLE", last_successful_retrieval=None, records_retrieved=0, message="PubMed could not be reached; no records were retrieved.")
+    except Exception as exc:
+        logger.exception("PubMed normalization failed")
+        return [], SyncSourceStatus(source="PubMed", status="ERROR", records_retrieved=0, message="PubMed returned an unexpected or invalid response.")
+
+
+async def _europepmc_search(product: str, synonyms: list[str], from_date: Optional[str], to_date: Optional[str]) -> tuple[list[EvidenceRecord], SyncSourceStatus]:
+    term = _query_term(product, synonyms)
+    query = term
+    if from_date or to_date:
+        first = from_date or "2000-01-01"
+        last = to_date or datetime.now(timezone.utc).date().isoformat()
+        query = f"({term}) AND FIRST_PDATE:[{first} TO {last}]"
+    params = {"query": query, "format": "json", "pageSize": str(MAX_RESULTS), "resultType": "core"}
+    try:
+        async with httpx.AsyncClient(timeout=HTTP_TIMEOUT, headers={"User-Agent": "SafetyCore/1.0 (global pharmacovigilance monitoring)"}) as client:
+            response = await client.get("https://www.ebi.ac.uk/europepmc/webservices/rest/search", params=params)
+            response.raise_for_status()
+            payload = response.json()
+        records: list[EvidenceRecord] = []
+        retrieved = datetime.now(timezone.utc).isoformat()
+        for item in payload.get("resultList", {}).get("result", []):
+            pmid = item.get("pmid")
+            pmcid = item.get("pmcid")
+            title = item.get("title") or "Untitled Europe PMC record"
+            doi = item.get("doi")
+            abstract = item.get("abstractText") or None
+            url = item.get("fullTextUrlList", {}).get("fullTextUrl", [{}])[0].get("url") if item.get("fullTextUrlList") else None
+            url = url or (f"https://europepmc.org/article/MED/{pmid}" if pmid else (f"https://europepmc.org/article/PMC/{pmcid}" if pmcid else "https://europepmc.org/"))
+            fingerprint = _fingerprint("EuropePMC", pmid or pmcid or None, url, title)
+            records.append(EvidenceRecord(
+                internal_id=f"europepmc:{pmid or pmcid or fingerprint}",
+                source_name="Europe PMC",
+                source_type="SCIENTIFIC_LITERATURE",
+                evidence_class="PEER_REVIEWED_SCIENCE",
+                evidence_category="Scientific Literature",
+                source_record_id=pmid or pmcid,
+                original_url=url,
+                canonical_url=url,
+                title=title,
+                authors=[str(a) for a in (item.get("authorString") or "").split(",") if a.strip()],
+                publisher=item.get("journalTitle"),
+                abstract=abstract,
+                content=abstract,
+                doi=doi,
+                pmid=pmid,
+                pmcid=pmcid,
+                publication_date=item.get("firstPublicationDate"),
+                retrieved_at=retrieved,
+                search_query=term,
+                retrieval_method="Europe PMC REST API",
+                full_text_available=bool(item.get("inEPMC") == "Y" and pmcid),
+                extraction_status="FULL_TEXT_AVAILABLE" if pmcid else ("ABSTRACT_AVAILABLE" if abstract else "METADATA_ONLY"),
+                duplicate_fingerprint=fingerprint,
+            ))
+        return records, SyncSourceStatus(source="Europe PMC", status="OPERATIONAL", last_successful_retrieval=retrieved, records_retrieved=len(records), new_records=len(records))
+    except httpx.HTTPError:
+        return [], SyncSourceStatus(source="Europe PMC", status="TEMPORARILY_UNAVAILABLE", records_retrieved=0, message="Europe PMC could not be reached; no records were retrieved.")
+    except Exception:
+        logger.exception("Europe PMC normalization failed")
+        return [], SyncSourceStatus(source="Europe PMC", status="ERROR", records_retrieved=0, message="Europe PMC returned an unexpected or invalid response.")
+
+
+async def _openfda_search(product: str, synonyms: list[str], device: bool = False) -> tuple[list[EvidenceRecord], SyncSourceStatus]:
+    term = _query_term(product, synonyms)
+    endpoint = "https://api.fda.gov/device/event.json" if device else "https://api.fda.gov/drug/event.json"
+    params = {"search": term, "limit": str(MAX_RESULTS)}
+    api_key = __import__("os").getenv("OPENFDA_API_KEY")
+    if api_key:
+        params["api_key"] = api_key
+    try:
+        async with httpx.AsyncClient(timeout=HTTP_TIMEOUT, headers={"User-Agent": "SafetyCore/1.0 (public safety monitoring)"}) as client:
+            response = await client.get(endpoint, params=params)
+            response.raise_for_status()
+            payload = response.json()
+        records: list[EvidenceRecord] = []
+        retrieved = datetime.now(timezone.utc).isoformat()
+        for item in payload.get("results", []):
+            if device:
+                safety_report = item.get("safetyreportid") or item.get("report_number")
+                title = " ".join(filter(None, [
+                    (item.get("device") or [{}])[0].get("brand_name") if item.get("device") else None,
+                    (item.get("device") or [{}])[0].get("generic_name") if item.get("device") else None,
+                ])) or "FDA MAUDE device adverse-event record"
+                abstract = " ".join(filter(None, [
+                    (item.get("device") or [{}])[0].get("device_report_product_code") if item.get("device") else None,
+                    item.get("event_description") or item.get("event_type"),
+                ])) or None
+                url = f"https://open.fda.gov/apis/device/event/" if not safety_report else f"https://open.fda.gov/apis/device/event/{safety_report}"
+                source_type = "PUBLIC_ADVERSE_EVENT"
+                evidence_class = "PASSIVE_SURVEILLANCE"
+                source_name = "FDA MAUDE / OpenFDA"
+            else:
+                safety_report = item.get("safetyreportid")
+                patient = item.get("patient") or {}
+                reactions = [r.get("reactionmeddrapt") for r in (patient.get("reaction") or []) if r.get("reactionmeddrapt")]
+                products = [p.get("medicinalproduct") for p in (patient.get("drug") or []) if p.get("medicinalproduct")]
+                title = f"FDA FAERS suspected adverse-event report: {', '.join(reactions[:3]) or 'event details' }"
+                abstract = f"Suspected products: {', '.join(products[:5])}. Reactions: {', '.join(reactions[:5])}. Suspected association only; not proof of causality."
+                url = "https://open.fda.gov/apis/drug/event/" if not safety_report else f"https://open.fda.gov/apis/drug/event/{safety_report}"
+                source_type = "PUBLIC_ADVERSE_EVENT"
+                evidence_class = "PASSIVE_SURVEILLANCE"
+                source_name = "FDA FAERS / OpenFDA"
+            record_id = str(safety_report or _fingerprint(source_name, None, url, title))
+            records.append(EvidenceRecord(
+                internal_id=f"openfda:{record_id}",
+                source_name=source_name,
+                source_type=source_type,
+                evidence_class=evidence_class,
+                evidence_category="Public Adverse-Event Data",
+                source_record_id=record_id,
+                original_url=url,
+                canonical_url=url,
+                title=title,
+                abstract=abstract,
+                content=abstract,
+                jurisdiction="United States",
+                publication_date=item.get("receiptdate"),
+                retrieved_at=retrieved,
+                search_query=term,
+                retrieval_method="OpenFDA official API",
+                full_text_available=False,
+                extraction_status="METADATA_ONLY",
+                duplicate_fingerprint=_fingerprint(source_name, record_id, url, title),
+            ))
+        name = "FDA MAUDE" if device else "FDA FAERS"
+        return records, SyncSourceStatus(source=name, status="OPERATIONAL", last_successful_retrieval=retrieved, records_retrieved=len(records), new_records=len(records))
+    except httpx.HTTPStatusError as exc:
+        name = "FDA MAUDE" if device else "FDA FAERS"
+        return [], SyncSourceStatus(source=name, status="TEMPORARILY_UNAVAILABLE", records_retrieved=0, message=f"{name} returned HTTP {exc.response.status_code}; no records were retrieved.")
+    except httpx.HTTPError:
+        name = "FDA MAUDE" if device else "FDA FAERS"
+        return [], SyncSourceStatus(source=name, status="TEMPORARILY_UNAVAILABLE", records_retrieved=0, message=f"{name} could not be reached.")
+
+
+async def _clinicaltrials_search(product: str, synonyms: list[str]) -> tuple[list[EvidenceRecord], SyncSourceStatus]:
+    term = _query_term(product, synonyms)
+    params = {"query.term": term, "pageSize": str(MAX_RESULTS), "format": "json"}
+    try:
+        async with httpx.AsyncClient(timeout=HTTP_TIMEOUT, headers={"User-Agent": "SafetyCore/1.0 (global safety monitoring)"}) as client:
+            response = await client.get("https://clinicaltrials.gov/api/v2/studies", params=params)
+            response.raise_for_status()
+            payload = response.json()
+        records: list[EvidenceRecord] = []
+        retrieved = datetime.now(timezone.utc).isoformat()
+        for item in payload.get("studies", []):
+            protocol = item.get("protocolSection") or {}
+            ident = protocol.get("identificationModule") or {}
+            status_mod = protocol.get("statusModule") or {}
+            design_mod = protocol.get("designModule") or {}
+            nct = ident.get("nctId") or (item.get("nctId") if isinstance(item, dict) else None)
+            title = ident.get("briefTitle") or "Untitled ClinicalTrials.gov study"
+            overall_status = status_mod.get("overallStatus")
+            abstract = f"Registry record; overall status: {overall_status or 'Not reported'}; design: {design_mod.get('studyType') or 'Not reported'}"
+            url = f"https://clinicaltrials.gov/study/{nct}" if nct else "https://clinicaltrials.gov/"
+            record_id = str(nct or _fingerprint("ClinicalTrials.gov", None, url, title))
+            records.append(EvidenceRecord(
+                internal_id=f"ctgov:{record_id}",
+                source_name="ClinicalTrials.gov",
+                source_type="CLINICAL_TRIAL",
+                evidence_class="CLINICAL_TRIAL",
+                evidence_category="Clinical Trials",
+                source_record_id=record_id,
+                original_url=url,
+                canonical_url=url,
+                title=title,
+                abstract=abstract,
+                content=abstract,
+                jurisdiction="Global / International",
+                publication_date=status_mod.get("studyFirstPostDateStruct", {}).get("date"),
+                retrieved_at=retrieved,
+                search_query=term,
+                retrieval_method="ClinicalTrials.gov API v2",
+                full_text_available=False,
+                extraction_status="METADATA_ONLY",
+                duplicate_fingerprint=_fingerprint("ClinicalTrials.gov", record_id, url, title),
+            ))
+        return records, SyncSourceStatus(source="ClinicalTrials.gov", status="OPERATIONAL", last_successful_retrieval=retrieved, records_retrieved=len(records), new_records=len(records))
+    except httpx.HTTPStatusError as exc:
+        return [], SyncSourceStatus(source="ClinicalTrials.gov", status="TEMPORARILY_UNAVAILABLE", records_retrieved=0, message=f"ClinicalTrials.gov returned HTTP {exc.response.status_code}; no records were retrieved.")
+    except httpx.HTTPError:
+        return [], SyncSourceStatus(source="ClinicalTrials.gov", status="TEMPORARILY_UNAVAILABLE", records_retrieved=0, message="ClinicalTrials.gov could not be reached.")
+
+
+async def _openfda_recall_search(product: str, synonyms: list[str]) -> tuple[list[EvidenceRecord], SyncSourceStatus]:
+    term = _query_term(product, synonyms)
+    params = {"search": term, "limit": str(MAX_RESULTS)}
+    api_key = __import__("os").getenv("OPENFDA_API_KEY")
+    if api_key:
+        params["api_key"] = api_key
+    try:
+        async with httpx.AsyncClient(timeout=HTTP_TIMEOUT, headers={"User-Agent": "SafetyCore/1.0 (public safety monitoring)"}) as client:
+            response = await client.get("https://api.fda.gov/drug/enforcement.json", params=params)
+            response.raise_for_status()
+            payload = response.json()
+        records: list[EvidenceRecord] = []
+        retrieved = datetime.now(timezone.utc).isoformat()
+        for item in payload.get("results", []):
+            recall_number = item.get("recall_number")
+            title = f"FDA drug recall: {item.get('product_description') or 'Product recall'}"
+            abstract = " ".join(filter(None, [item.get("reason_for_recall"), item.get("classification")])) or None
+            url = f"https://www.accessdata.fda.gov/scripts/ires/index.cfm" if not recall_number else f"https://www.accessdata.fda.gov/scripts/ires/index.cfm?Product={recall_number}"
+            record_id = str(recall_number or _fingerprint("FDA Recall", None, url, title))
+            records.append(EvidenceRecord(
+                internal_id=f"fda-recall:{record_id}",
+                source_name="FDA Drug Enforcement / Recall",
+                source_type="RECALL_FSN",
+                evidence_class="OFFICIAL_REGULATORY",
+                evidence_category="Recalls and Field Safety Notices",
+                source_record_id=record_id,
+                original_url=url,
+                canonical_url=url,
+                title=title,
+                publisher="United States Food and Drug Administration",
+                abstract=abstract,
+                content=abstract,
+                jurisdiction="United States",
+                publication_date=item.get("report_date"),
+                retrieved_at=retrieved,
+                search_query=term,
+                retrieval_method="OpenFDA Enforcement API",
+                full_text_available=False,
+                extraction_status="METADATA_ONLY",
+                duplicate_fingerprint=_fingerprint("FDA Recall", record_id, url, title),
+            ))
+        return records, SyncSourceStatus(source="FDA Drug Recalls", status="OPERATIONAL", last_successful_retrieval=retrieved, records_retrieved=len(records), new_records=len(records))
+    except httpx.HTTPStatusError as exc:
+        return [], SyncSourceStatus(source="FDA Drug Recalls", status="TEMPORARILY_UNAVAILABLE", records_retrieved=0, message=f"FDA recalls returned HTTP {exc.response.status_code}; no records were retrieved.")
+    except httpx.HTTPError:
+        return [], SyncSourceStatus(source="FDA Drug Recalls", status="TEMPORARILY_UNAVAILABLE", records_retrieved=0, message="FDA recalls could not be reached.")
+
+
+async def _nafdac_page_search(product: str, synonyms: list[str]) -> tuple[list[EvidenceRecord], SyncSourceStatus]:
+    term = _query_term(product, synonyms)
+    url = "https://nafdac.gov.ng/our-services/pharmacovigilance-post-market-surveillance/recalls-safety-alerts/"
+    try:
+        async with httpx.AsyncClient(timeout=HTTP_TIMEOUT, follow_redirects=True, headers={"User-Agent": "SafetyCore/1.0 (Nigeria safety monitoring)"}) as client:
+            response = await client.get(url)
+            response.raise_for_status()
+            html = response.text
+        from bs4 import BeautifulSoup
+        soup = BeautifulSoup(html, "html.parser")
+        records: list[EvidenceRecord] = []
+        retrieved = datetime.now(timezone.utc).isoformat()
+        for anchor in soup.select("article a[href], main a[href]"):
+            title = anchor.get_text(" ", strip=True)
+            href = anchor.get("href")
+            if not title or not href:
+                continue
+            combined = f"{title} {anchor.parent.get_text(' ', strip=True) if anchor.parent else ''}".lower()
+            if not any(alias.lower() in combined for alias in [product, *synonyms]) and not any(alias.lower() in term.lower() for alias in ["recall", "safety", "alert"]):
+                continue
+            canonical = urljoin(str(response.url), href)
+            record_id = _fingerprint("NAFDAC", canonical, canonical, title)
+            records.append(EvidenceRecord(
+                internal_id=f"nafdac:{record_id}",
+                source_name="NAFDAC",
+                source_type="REGULATORY_SAFETY_UPDATE",
+                evidence_class="OFFICIAL_REGULATORY",
+                evidence_category="Regulatory Safety Updates",
+                source_record_id=record_id,
+                original_url=canonical,
+                canonical_url=canonical,
+                title=title,
+                publisher="National Agency for Food and Drug Administration and Control",
+                jurisdiction="Nigeria",
+                retrieved_at=retrieved,
+                search_query=term,
+                retrieval_method="Official NAFDAC public-page retrieval",
+                full_text_available=False,
+                extraction_status="METADATA_ONLY",
+                duplicate_fingerprint=record_id,
+            ))
+        records = records[:MAX_RESULTS]
+        return records, SyncSourceStatus(source="NAFDAC", status="OPERATIONAL", last_successful_retrieval=retrieved, records_retrieved=len(records), new_records=len(records))
+    except httpx.HTTPStatusError as exc:
+        return [], SyncSourceStatus(source="NAFDAC", status="TEMPORARILY_UNAVAILABLE", records_retrieved=0, message=f"NAFDAC returned HTTP {exc.response.status_code}; no records were retrieved.")
+    except httpx.HTTPError:
+        return [], SyncSourceStatus(source="NAFDAC", status="TEMPORARILY_UNAVAILABLE", records_retrieved=0, message="NAFDAC could not be reached.")
+
+
+def _deduplicate(records: list[EvidenceRecord]) -> tuple[list[EvidenceRecord], int]:
+    seen: set[str] = set()
+    unique: list[EvidenceRecord] = []
+    duplicates = 0
+    for record in records:
+        keys = {record.duplicate_fingerprint}
+        if record.doi:
+            keys.add(f"doi:{record.doi.lower()}")
+        if record.pmid:
+            keys.add(f"pmid:{record.pmid}")
+        existing = next((key for key in keys if key in seen), None)
+        if existing:
+            duplicates += 1
+            continue
+        seen.update(keys)
+        unique.append(record)
+    return unique, duplicates
+
+
+@router.post("/sync", response_model=MonitoringSyncResponse)
+async def sync_monitoring(request: MonitorRequest, user: AuthenticatedUser = Depends(get_current_user)):
+    evidence: list[EvidenceRecord] = []
+    statuses: list[SyncSourceStatus] = []
+    started = datetime.now(timezone.utc).isoformat()
+
+    effective_product = request.product
+    effective_synonyms = list(request.synonyms)
+    profile_snapshot: dict | None = None
+    profile_version: int | None = None
+
+    if request.product_id:
+        profile_snapshot = await load_product_search_profile(request.product_id, user.organization_id)
+        profile_version = profile_snapshot.get("version")
+        catalog = profile_snapshot.get("catalog") or {}
+        profile = profile_snapshot.get("profile") or {}
+        effective_product = catalog.get("name") or profile.get("registeredName") or request.product
+        effective_synonyms = _unique_strings([
+            *(profile.get("brandNames") or []),
+            *(profile.get("activeIngredients") or []),
+            *(profile.get("combinationIngredients") or []),
+            *(profile.get("saltForms") or []),
+            *(profile.get("synonyms") or []),
+            *[row.get("value") for row in (profile_snapshot.get("identifiers") or []) if row.get("verification_status") == "VERIFIED"],
+            *effective_synonyms,
+        ])
+
+    term = _query_term(effective_product, effective_synonyms)
+    source_query_plans: list[dict] = []
+
+    selected = {source.lower() for source in request.sources}
+    if "pubmed" in selected:
+        records, status = await _pubmed_search(effective_product, effective_synonyms, request.from_date, request.to_date)
+        evidence.extend(records)
+        statuses.append(status)
+    else:
+        statuses.append(SyncSourceStatus(source="PubMed", status="NOT_CONFIGURED"))
+    if "europepmc" in selected:
+        records, status = await _europepmc_search(effective_product, effective_synonyms, request.from_date, request.to_date)
+        evidence.extend(records)
+        statuses.append(status)
+    else:
+        statuses.append(SyncSourceStatus(source="Europe PMC", status="NOT_CONFIGURED"))
+    if "openfda_drug" in selected:
+        records, status = await _openfda_search(effective_product, effective_synonyms, device=False)
+        evidence.extend(records)
+        statuses.append(status)
+    else:
+        statuses.append(SyncSourceStatus(source="FDA FAERS", status="NOT_CONFIGURED"))
+    if "openfda_device" in selected:
+        records, status = await _openfda_search(effective_product, effective_synonyms, device=True)
+        evidence.extend(records)
+        statuses.append(status)
+    else:
+        statuses.append(SyncSourceStatus(source="FDA MAUDE", status="NOT_CONFIGURED"))
+    if "clinicaltrials" in selected:
+        records, status = await _clinicaltrials_search(effective_product, effective_synonyms)
+        evidence.extend(records)
+        statuses.append(status)
+    else:
+        statuses.append(SyncSourceStatus(source="ClinicalTrials.gov", status="NOT_CONFIGURED"))
+    if "fda_recalls" in selected:
+        records, status = await _openfda_recall_search(effective_product, effective_synonyms)
+        evidence.extend(records)
+        statuses.append(status)
+    else:
+        statuses.append(SyncSourceStatus(source="FDA Drug Recalls", status="NOT_CONFIGURED"))
+    if "nafdac" in selected:
+        records, status = await _nafdac_page_search(effective_product, effective_synonyms)
+        evidence.extend(records)
+        statuses.append(status)
+    else:
+        statuses.append(SyncSourceStatus(source="NAFDAC", status="NOT_CONFIGURED"))
+
+    evidence, duplicate_count = _deduplicate(evidence)
+    for status in statuses:
+        status.duplicates = duplicate_count if status.source == "PubMed" else 0
+    for status in statuses:
+        if status.status == "OPERATIONAL":
+            status.new_records = sum(1 for record in evidence if status.source in record.source_name)
+
+    if request.product_id and profile_snapshot:
+        db = get_supabase_client()
+        for source in sorted(selected):
+            plan = build_product_search_query(request.product_id, {
+                **profile_snapshot,
+                "version": profile_version,
+            }, source)
+            source_query_plans.append(plan)
+
+            status_row = next((row for row in statuses if row.source.lower().replace(" / ", " ") in source or source in row.source.lower()), None)
+            source_name = status_row.source if status_row else source
+            source_status = status_row.status if status_row else "NOT_CONFIGURED"
+            records_returned = status_row.records_retrieved if status_row else 0
+
+            matches = [record for record in evidence if record.source_name == source_name]
+            match_counts = {"EXACT_PRODUCT": 0, "STRONG_POTENTIAL": 0, "RELATED_PRODUCT": 0, "UNCERTAIN": 0, "IRRELEVANT": 0}
+
+            run_id = f"pmr-{uuid.uuid4().hex[:12]}"
+            await db.query("pv_product_monitoring_runs", method="POST", data={
+                "id": run_id,
+                "organization_id": user.organization_id,
+                "product_id": request.product_id,
+                "profile_version": profile_version or 1,
+                "profile_snapshot": profile_snapshot,
+                "source_name": source_name,
+                "search_terms": plan.get("searchTerms", []),
+                "search_fields": ["title", "abstract", "publisher", "record identifier"],
+                "exact_search_query": term,
+                "reporting_period": {"from": request.from_date, "to": request.to_date},
+                "started_at": started,
+                "completed_at": datetime.now(timezone.utc).isoformat(),
+                "source_status": source_status,
+                "records_returned": records_returned,
+                "new_records": status_row.new_records if status_row else 0,
+                "duplicates": status_row.duplicates if status_row else 0,
+                "data": {"queryPlan": plan, "sourceStatus": status_row.model_dump() if status_row else {}},
+            })
+
+            for record in matches:
+                match = classify_product_match(profile_snapshot, record.model_dump())
+                match_counts[match["matchClass"]] = match_counts.get(match["matchClass"], 0) + 1
+                await db.query("pv_product_evidence_matches", method="POST", data={
+                    "id": f"pem-{uuid.uuid4().hex[:12]}",
+                    "organization_id": user.organization_id,
+                    "product_id": request.product_id,
+                    "monitoring_run_id": run_id,
+                    "evidence_id": record.internal_id,
+                    "source_name": record.source_name,
+                    "original_source_record_id": record.source_record_id,
+                    "original_url": record.original_url,
+                    "matched_identifier": plan.get("primaryTerms", [effective_product])[0] if plan.get("primaryTerms") else effective_product,
+                    "identifier_type": "PRODUCT_PROFILE",
+                    "match_class": match["matchClass"],
+                    "match_reason": match["reason"],
+                    "confidence": match["confidence"],
+                    "reviewer_status": "PENDING_REVIEW",
+                })
+
+    return MonitoringSyncResponse(
+        evidence=evidence,
+        source_status=statuses,
+        search_query=term,
+        run_started_at=started,
+        run_completed_at=datetime.now(timezone.utc).isoformat(),
+        product_id=request.product_id,
+        profile_version=profile_version,
+        source_query_plans=source_query_plans,
+    )
+
+
+def _safe_public_url(raw_url: str) -> tuple[bool, str]:
+    parsed = urlparse(raw_url)
+    if parsed.scheme not in {"http", "https"}:
+        return False, "Only HTTP or HTTPS URLs are allowed."
+    host = parsed.hostname or ""
+    if not host:
+        return False, "The URL has no valid hostname."
+    try:
+        addresses = {info[4][0] for info in socket.getaddrinfo(host, None)}
+    except socket.gaierror:
+        return False, "The hostname could not be resolved."
+    for address in addresses:
+        ip = ipaddress.ip_address(address)
+        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast:
+            return False, "Private, loopback and local-network URLs are not allowed."
+    return True, ""
+
+
+@router.post("/article-url", response_model=ArticleUrlResponse)
+async def retrieve_article_url(request: ArticleUrlRequest, user: AuthenticatedUser = Depends(get_current_user)):
+    original = str(request.url)
+    safe, message = _safe_public_url(original)
+    if not safe:
+        raise HTTPException(status_code=400, detail=message)
+
+    try:
+        async with httpx.AsyncClient(timeout=HTTP_TIMEOUT, follow_redirects=True, headers={"User-Agent": "SafetyCore/1.0 evidence reader"}) as client:
+            response = await client.get(original)
+            final_url = str(response.url)
+            safe_final, final_message = _safe_public_url(final_url)
+            if not safe_final:
+                raise HTTPException(status_code=400, detail=final_message)
+            response.raise_for_status()
+            content_type = response.headers.get("content-type", "")
+            if "text/html" not in content_type:
+                raise HTTPException(status_code=415, detail="The URL did not return an HTML article page.")
+            html = response.text
+    except HTTPException:
+        raise
+    except httpx.HTTPStatusError:
+        raise HTTPException(status_code=502, detail="The source page was inaccessible or returned an error.")
+    except httpx.HTTPError:
+        raise HTTPException(status_code=502, detail="The source page could not be retrieved.")
+
+    try:
+        from bs4 import BeautifulSoup
+        soup = BeautifulSoup(html, "html.parser")
+        title = (soup.find("meta", attrs={"property": "og:title"}) or {}).get("content") if soup.find("meta", attrs={"property": "og:title"}) else None
+        title = title or (soup.title.string.strip() if soup.title and soup.title.string else "Untitled article")
+        text_parts = []
+        for node in soup.select("article p, main p, .article-body p, .abstract p"):
+            text = node.get_text(" ", strip=True)
+            if text:
+                text_parts.append(text)
+        text = "\n\n".join(text_parts)[:60_000]
+        doi = None
+        doi_meta = soup.find("meta", attrs={"name": "citation_doi"})
+        if doi_meta:
+            doi = doi_meta.get("content")
+        pmid = None
+        pmid_meta = soup.find("meta", attrs={"name": "citation_pmid"})
+        if pmid_meta:
+            pmid = pmid_meta.get("content")
+        authors = [node.get("content") for node in soup.find_all("meta", attrs={"name": "citation_author"}) if node.get("content")]
+        publication = (soup.find("meta", attrs={"name": "citation_journal_title"}) or {}).get("content") if soup.find("meta", attrs={"name": "citation_journal_title"}) else None
+        publication_date = (soup.find("meta", attrs={"name": "citation_publication_date"}) or {}).get("content") if soup.find("meta", attrs={"name": "citation_publication_date"}) else None
+        status = "TEXT_EXTRACTED" if text.strip() else "METADATA_ONLY"
+        return ArticleUrlResponse(
+            title=title,
+            authors=authors,
+            publication=publication,
+            publication_date=publication_date,
+            doi=doi,
+            pmid=pmid,
+            text=text,
+            canonical_url=final_url,
+            original_url=original,
+            extraction_status=status,
+            error=None if text.strip() else "No article body could be extracted. The title and available metadata were retained.",
+        )
+    except Exception:
+        logger.exception("Article URL extraction failed")
+        raise HTTPException(status_code=422, detail="The page was retrieved but could not be parsed safely.")
