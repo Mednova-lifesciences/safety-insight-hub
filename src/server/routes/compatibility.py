@@ -79,7 +79,7 @@ async def list_linelist_jobs(
 ):
     # Saved form code lists share this table (kind FORM_CODE_LIST); they are
     # not jobs. See src/services/api/linelist-code-list.ts.
-    rows = await _list_data_table("pv_linelist_jobs")
+    rows = await _list_data_table("pv_linelist_jobs", user.organization_id)
     return [r for r in rows if not (isinstance(r, dict) and r.get("kind") == "FORM_CODE_LIST")]
 
 
@@ -325,7 +325,7 @@ async def list_psur_documents(
 ):
     # The IBD register shares this table (kind PSUR_IBD_REGISTER); it is not
     # a document. See src/services/api/psur-ibd.ts.
-    rows = await _list_data_table("pv_psur_documents")
+    rows = await _list_data_table("pv_psur_documents", user.organization_id)
     return [r for r in rows if not (isinstance(r, dict) and r.get("kind") == "PSUR_IBD_REGISTER")]
 
 
@@ -333,9 +333,15 @@ async def list_psur_documents(
 async def list_notifications(
     user: AuthenticatedUser = Depends(require_permission("case.view")),
 ):
-    return await _list_data_table("pv_notifications")
+    return await _list_data_table("pv_notifications", user.organization_id)
 
 
-async def _list_data_table(table: str) -> list:
-    rows = await get_supabase_client().query(table, select="data")
+async def _list_data_table(table: str, organization_id: str) -> list:
+    if not organization_id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Organization context is required")
+    rows = await get_supabase_client().query(
+        table,
+        filters={"organization_id": organization_id},
+        select="data",
+    )
     return [row.get("data") for row in rows if row.get("data") is not None]
