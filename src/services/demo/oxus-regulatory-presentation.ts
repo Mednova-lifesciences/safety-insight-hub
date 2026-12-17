@@ -109,7 +109,12 @@ export function oxusCalendarCatalog(
   const year = today.slice(0, 4);
   return catalog.map((product) => {
     const number = product.nafdacRegistrationNumber;
-    if (!number || !OXUS_REGISTRATIONS.has(number)) return product;
+    if (!number || !OXUS_REGISTRATIONS.has(number)) {
+      const rationale = product.psur?.manualPeriod?.rationale?.toLowerCase() ?? "";
+      return rationale.includes("synthetic demonstration schedule")
+        ? { ...product, psurScheduleSource: "ILLUSTRATIVE" }
+        : product;
+    }
 
     const normalizedProduct = {
       ...product,

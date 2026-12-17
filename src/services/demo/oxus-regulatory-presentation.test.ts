@@ -99,4 +99,30 @@ describe("oxusCalendarCatalog", () => {
     expect(product?.psurScheduleSource).toBe("EXISTING_DRAFT");
     expect(product?.psur?.manualPeriod).toBeUndefined();
   });
+
+  it("labels explicitly synthetic schedules for non-Oxus products as illustrative", () => {
+    const elbeProduct = {
+      ...demoProducts[0],
+      id: "elbe-demo-product",
+      nafdacRegistrationNumber: undefined,
+      ownBrand: true,
+      psur: {
+        intervalMonths: 12,
+        ibdUnavailableReason: "SYNTHETIC DEMONSTRATION — no verified IBD supplied",
+        manualPeriod: {
+          startDate: "2026-01-01",
+          dlp: "2026-12-31",
+          rationale: "Synthetic demonstration schedule; no verified regulatory IBD or DLP.",
+        },
+      },
+    };
+
+    const [product] = oxusCalendarCatalog([elbeProduct], [], "2026-12-17");
+
+    expect(product).toMatchObject({
+      id: "elbe-demo-product",
+      psurScheduleSource: "ILLUSTRATIVE",
+      psur: { manualPeriod: { dlp: "2026-12-31" } },
+    });
+  });
 });

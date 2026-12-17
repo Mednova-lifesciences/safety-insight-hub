@@ -29,6 +29,7 @@ export const ADMIN_SIGN_IN_PATH = "/admin/sign-in";
  *  absent from the staff list — that is the whole point of the split. */
 export const STAFF_ROLES: Role[] = ["FIELD_ASSOCIATE", "PV_COORDINATOR", "PV_MANAGER"];
 export const ADMIN_ROLES: Role[] = ["REVIEW_OFFICER", "EVALUATOR", "PEER_REVIEWER"];
+export const DEFAULT_STAFF_ROLE: Role = "PV_MANAGER";
 
 export function portalForRole(role: Role): Portal {
   return ADMIN_ROLES.includes(role) ? "admin" : "staff";
@@ -77,7 +78,7 @@ export const DEMO_CREDENTIALS: Record<Role, { email: string; password: string }>
     email: "coordinator@pharma-demo.safetyinsighthub.com",
     password: DEMO_PASSWORD,
   },
-  PV_MANAGER: { email: "manager@pharma-demo.safetyinsighthub.com", password: DEMO_PASSWORD },
+  PV_MANAGER: { email: "manager@elbe-demo.local", password: DEMO_PASSWORD },
   // Deliberately admin@ rather than officer@: this is the original seeded
   // administrator account, migrated to REVIEW_OFFICER by migration 022. A
   // second officer@ account would mean two Review Officers and a stale one

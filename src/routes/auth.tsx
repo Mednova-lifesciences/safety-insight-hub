@@ -11,6 +11,7 @@ import { cn } from "@/lib/utils";
 import { isApiConfigured } from "@/services/api/client";
 import {
   ADMIN_SIGN_IN_PATH,
+  DEFAULT_STAFF_ROLE,
   DEMO_CREDENTIALS,
   STAFF_ROLES,
   isRoleAllowedOnPortal,
@@ -61,7 +62,7 @@ function AuthPage() {
   const [sendingReset, setSendingReset] = useState(false);
   const navigate = useNavigate();
   const initialRole: Role =
-    requestedRole && SIGN_IN_ROLES.includes(requestedRole) ? requestedRole : "PV_COORDINATOR";
+    requestedRole && SIGN_IN_ROLES.includes(requestedRole) ? requestedRole : DEFAULT_STAFF_ROLE;
   const [email, setEmail] = useState(DEMO_CREDENTIALS[initialRole].email);
   const [password, setPassword] = useState(DEMO_CREDENTIALS[initialRole].password);
   const [role, setRole] = useState<Role>(initialRole);
