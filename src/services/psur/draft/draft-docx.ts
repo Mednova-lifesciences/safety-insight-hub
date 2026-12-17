@@ -181,10 +181,11 @@ function render(blocks: Block[], version: DraftVersion): (Paragraph | Table)[] {
                   tableHeader: true,
                   children: b.headers.map((h) => cell(h, { bold: true, shade: true })),
                 }),
-                ...b.rows.map((r) =>
-                  new TableRow({
-                    children: r.map((c) => cell(c, { highlight: b.origin === "PLACEHOLDER" })),
-                  }),
+                ...b.rows.map(
+                  (r) =>
+                    new TableRow({
+                      children: r.map((c) => cell(c, { highlight: b.origin === "PLACEHOLDER" })),
+                    }),
                 ),
               ],
             })
@@ -224,7 +225,9 @@ const pageBreak = () => new Paragraph({ children: [new PageBreak()] });
 
 export function buildDraftDocx(draft: PsurDraft, version: DraftVersion): Document {
   if (version === "clean" && !draftReadiness(draft).cleanAllowed)
-    throw new Error("The clean draft needs every report section reviewed or marked not applicable.");
+    throw new Error(
+      "The clean draft needs every report section reviewed or marked not applicable.",
+    );
   const blocks = (id: DraftSectionId) => render(sectionBlocks(draft, id), version);
   const interval = `${longDate(intervalFrom(draft))} to ${longDate(draft.dlp)}`;
   const body = SECTIONS.filter((s) => s.id.startsWith("S") && s.id !== "S21");
@@ -417,10 +420,7 @@ export function buildDraftDocx(draft: PsurDraft, version: DraftVersion): Documen
 }
 
 export async function downloadDraftDocx(draft: PsurDraft, version: DraftVersion): Promise<void> {
-  const buffer = await Packer.toBuffer(buildDraftDocx(draft, version));
-  const blob = new Blob([buffer], {
-    type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-  });
+  const blob = await Packer.toBlob(buildDraftDocx(draft, version));
   const url = URL.createObjectURL(blob);
   try {
     const a = document.createElement("a");
