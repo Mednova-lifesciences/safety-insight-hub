@@ -1943,7 +1943,7 @@ export interface Signal {
   product: string;
   reaction: string;
   detectionMethod: string;
-  detectionPeriod: string;
+  detectionPeriod?: string;
   caseCount: number;
   statistic: { name: string; value: string; ci?: string | undefined }[];
   supportingCaseIds: string[];
@@ -1969,7 +1969,12 @@ export interface Signal {
         riskLevel: "HIGH" | "MODERATE" | "LOW" | "UNASSESSED";
         sourceType?: string | undefined;
         jurisdiction?: string | undefined;
-        psurInclusionStatus?: "PENDING_REVIEW" | "INCLUDE_IN_PSUR" | "EXCLUDE_FROM_PSUR" | "CONTEXTUAL_EVIDENCE" | undefined;
+        psurInclusionStatus?:
+          | "PENDING_REVIEW"
+          | "INCLUDE_IN_PSUR"
+          | "EXCLUDE_FROM_PSUR"
+          | "CONTEXTUAL_EVIDENCE"
+          | undefined;
       }
     | undefined;
   /** "LINE_LIST": a decision recorded on the administrator-side signal

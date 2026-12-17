@@ -73,9 +73,9 @@ export const ADMIN_PORTAL_ROLE_SUMMARY = "Review Officers, Evaluators and Peer R
 export const DEMO_PASSWORD = "demo123";
 
 export const DEMO_CREDENTIALS: Record<Role, { email: string; password: string }> = {
-  FIELD_ASSOCIATE: { email: "field@pharma-demo.safetyinsighthub.com", password: DEMO_PASSWORD },
+  FIELD_ASSOCIATE: { email: "field@elbe-demo.local", password: DEMO_PASSWORD },
   PV_COORDINATOR: {
-    email: "coordinator@pharma-demo.safetyinsighthub.com",
+    email: "coordinator@elbe-demo.local",
     password: DEMO_PASSWORD,
   },
   PV_MANAGER: { email: "manager@elbe-demo.local", password: DEMO_PASSWORD },

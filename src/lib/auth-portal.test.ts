@@ -57,11 +57,13 @@ describe("auth-portal — administrators come in by their own door", () => {
     }
   });
 
-  it("keeps the staff presentation accounts in their dedicated synthetic workspace", () => {
+  it("keeps all staff presentation accounts in the Elbe workspace", () => {
     expect(DEFAULT_STAFF_ROLE).toBe("PV_MANAGER");
     expect(DEMO_CREDENTIALS[DEFAULT_STAFF_ROLE].email).toBe("manager@elbe-demo.local");
-    for (const role of STAFF_ROLES.filter((staffRole) => staffRole !== DEFAULT_STAFF_ROLE))
-      expect(DEMO_CREDENTIALS[role].email).toMatch(/@pharma-demo\.safetyinsighthub\.com$/);
+    expect(DEMO_CREDENTIALS.FIELD_ASSOCIATE.email).toBe("field@elbe-demo.local");
+    expect(DEMO_CREDENTIALS.PV_COORDINATOR.email).toBe("coordinator@elbe-demo.local");
+    for (const role of STAFF_ROLES)
+      expect(DEMO_CREDENTIALS[role].email).toMatch(/@elbe-demo\.local$/);
   });
 
   it("every administrator role keeps the processing tools", () => {

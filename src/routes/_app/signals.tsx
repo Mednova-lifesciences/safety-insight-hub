@@ -85,7 +85,7 @@ function SignalCard({
   const [editProduct, setEditProduct] = useState(s.product);
   const [editReaction, setEditReaction] = useState(s.reaction);
   const [editDetectionMethod, setEditDetectionMethod] = useState(s.detectionMethod);
-  const [editDetectionPeriod, setEditDetectionPeriod] = useState(s.detectionPeriod);
+  const [editDetectionPeriod, setEditDetectionPeriod] = useState(s.detectionPeriod ?? "");
   const [dismissRationale, setDismissRationale] = useState("");
 
   async function decide() {
@@ -150,7 +150,7 @@ function SignalCard({
             </div>
             <div>
               <dt className="label-caps">Detection period</dt>
-              <dd className="text-sm">{s.detectionPeriod}</dd>
+              <dd className="text-sm">{s.detectionPeriod || "Not recorded"}</dd>
             </div>
             <div className="sm:col-span-2">
               <dt className="label-caps">Statistical evidence</dt>
@@ -270,10 +270,26 @@ function SignalCard({
               </div>
               {editing ? (
                 <div className="grid gap-2 sm:grid-cols-2">
-                  <Input aria-label="Signal product" value={editProduct} onChange={(e) => setEditProduct(e.target.value)} />
-                  <Input aria-label="Signal reaction" value={editReaction} onChange={(e) => setEditReaction(e.target.value)} />
-                  <Input aria-label="Detection method" value={editDetectionMethod} onChange={(e) => setEditDetectionMethod(e.target.value)} />
-                  <Input aria-label="Detection period" value={editDetectionPeriod} onChange={(e) => setEditDetectionPeriod(e.target.value)} />
+                  <Input
+                    aria-label="Signal product"
+                    value={editProduct}
+                    onChange={(e) => setEditProduct(e.target.value)}
+                  />
+                  <Input
+                    aria-label="Signal reaction"
+                    value={editReaction}
+                    onChange={(e) => setEditReaction(e.target.value)}
+                  />
+                  <Input
+                    aria-label="Detection method"
+                    value={editDetectionMethod}
+                    onChange={(e) => setEditDetectionMethod(e.target.value)}
+                  />
+                  <Input
+                    aria-label="Detection period"
+                    value={editDetectionPeriod}
+                    onChange={(e) => setEditDetectionPeriod(e.target.value)}
+                  />
                   <div className="sm:col-span-2 flex gap-2">
                     <Button
                       size="sm"
@@ -291,7 +307,9 @@ function SignalCard({
                           setEditing(false);
                           onChanged();
                         } catch (err) {
-                          toast.error(err instanceof Error ? err.message : "Could not edit signal.");
+                          toast.error(
+                            err instanceof Error ? err.message : "Could not edit signal.",
+                          );
                         } finally {
                           setBusy(false);
                         }
@@ -323,7 +341,9 @@ function SignalCard({
                         setDismissRationale("");
                         onChanged();
                       } catch (err) {
-                        toast.error(err instanceof Error ? err.message : "Could not dismiss signal.");
+                        toast.error(
+                          err instanceof Error ? err.message : "Could not dismiss signal.",
+                        );
                       } finally {
                         setBusy(false);
                       }
