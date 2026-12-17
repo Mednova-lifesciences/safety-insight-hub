@@ -165,11 +165,7 @@ const SAFETY_CONCERNS: { label: string; start: InputKey; end: InputKey }[] = [
   },
 ];
 
-function safetyConcernTable(
-  draft: PsurDraft,
-  caption: string,
-  period: "start" | "end",
-): Block {
+function safetyConcernTable(draft: PsurDraft, caption: string, period: "start" | "end"): Block {
   const entries = SAFETY_CONCERNS.map(({ label, start, end }) => ({
     label,
     key: period === "start" ? start : end,
@@ -181,7 +177,10 @@ function safetyConcernTable(
     headers: ["Safety concern", "Details"],
     rows: entries.flatMap(({ label, key }) => {
       const details = value(draft, key);
-      const lines = details?.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+      const lines = details
+        ?.split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter(Boolean);
       return (lines?.length ? lines : [details ? details : placeholderText(key)]).map((line) => [
         label,
         line,
@@ -414,8 +413,9 @@ function sectionBlocksGenerated(draft: PsurDraft, id: DraftSectionId): Block[] {
 
     case "EXEC_SUMMARY": {
       const closedSignals =
-        f?.signals.filter((signal) => signal.status === "CONFIRMED" || signal.status === "REFUTED") ??
-        [];
+        f?.signals.filter(
+          (signal) => signal.status === "CONFIRMED" || signal.status === "REFUTED",
+        ) ?? [];
       return [
         { kind: "subheading", text: "Marketing authorisation", origin: "FIXED" },
         ...input(draft, "worldwideStatus"),
@@ -558,24 +558,33 @@ function sectionBlocksGenerated(draft: PsurDraft, id: DraftSectionId): Block[] {
               },
             ]
           : [];
-      const approvedLiterature = (draft.approvedExternalEvidence ?? []).filter(
-        (item) => item.psurSections.includes("S11"),
+      const approvedLiterature = (draft.approvedExternalEvidence ?? []).filter((item) =>
+        item.psurSections.includes("S11"),
       );
       const approvedBlocks: Block[] = approvedLiterature.length
-        ? [{
-            kind: "table",
-            caption: "Reviewer-approved external literature and public safety evidence",
-            origin: "RECORDS",
-            headers: ["Source", "Evidence", "Jurisdiction", "Date", "Retrieval", "Original source"],
-            rows: approvedLiterature.map((item) => [
-              item.sourceName,
-              item.title,
-              item.jurisdiction,
-              item.publicationDate ?? "Not reported",
-              item.retrievedAt.slice(0, 10),
-              item.originalUrl,
-            ]),
-          }]
+        ? [
+            {
+              kind: "table",
+              caption: "Reviewer-approved external literature and public safety evidence",
+              origin: "RECORDS",
+              headers: [
+                "Source",
+                "Evidence",
+                "Jurisdiction",
+                "Date",
+                "Retrieval",
+                "Original source",
+              ],
+              rows: approvedLiterature.map((item) => [
+                item.sourceName,
+                item.title,
+                item.jurisdiction,
+                item.publicationDate ?? "Not reported",
+                item.retrievedAt.slice(0, 10),
+                item.originalUrl,
+              ]),
+            },
+          ]
         : [];
       return [
         ...approvedBlocks,
@@ -604,23 +613,25 @@ function sectionBlocksGenerated(draft: PsurDraft, id: DraftSectionId): Block[] {
               text: `${n(late.length, "ICSR concerning", "ICSRs concerning")} ${draft.productName} ${late.length === 1 ? "was" : "were"} recorded between the data lock point (${dlp}) and ${longDate(f.takenAt)}, of which ${late.filter((r) => r.seriousness === "SERIOUS").length} serious.`,
               origin: "RECORDS",
             };
-      const approvedLate = (draft.approvedExternalEvidence ?? []).filter(
-        (item) => item.psurSections.includes("S14"),
+      const approvedLate = (draft.approvedExternalEvidence ?? []).filter((item) =>
+        item.psurSections.includes("S14"),
       );
       const externalLate: Block[] = approvedLate.length
-        ? [{
-            kind: "table",
-            caption: "Reviewer-approved late-breaking external safety information",
-            origin: "RECORDS",
-            headers: ["Source", "Information", "Jurisdiction", "Date", "Original source"],
-            rows: approvedLate.map((item) => [
-              item.sourceName,
-              item.title,
-              item.jurisdiction,
-              item.publicationDate ?? "Not reported",
-              item.originalUrl,
-            ]),
-          }]
+        ? [
+            {
+              kind: "table",
+              caption: "Reviewer-approved late-breaking external safety information",
+              origin: "RECORDS",
+              headers: ["Source", "Information", "Jurisdiction", "Date", "Original source"],
+              rows: approvedLate.map((item) => [
+                item.sourceName,
+                item.title,
+                item.jurisdiction,
+                item.publicationDate ?? "Not reported",
+                item.originalUrl,
+              ]),
+            },
+          ]
         : [];
       return [
         head,
@@ -643,7 +654,14 @@ function sectionBlocksGenerated(draft: PsurDraft, id: DraftSectionId): Block[] {
           kind: "table",
           caption: `Reviewer-approved external signal overview for ${draft.productName}`,
           origin: "RECORDS",
-          headers: ["Source", "Evidence / concern", "Jurisdiction", "Date", "Signal status", "Original source"],
+          headers: [
+            "Source",
+            "Evidence / concern",
+            "Jurisdiction",
+            "Date",
+            "Signal status",
+            "Original source",
+          ],
           rows: approvedSignals.map((item) => [
             item.sourceName,
             item.title,
@@ -674,7 +692,7 @@ function sectionBlocksGenerated(draft: PsurDraft, id: DraftSectionId): Block[] {
             x.origin,
             SIGNAL_STATE[x.status] ?? x.status,
             x.method,
-            x.detectionPeriod,
+            x.detectionPeriod || "Not recorded",
             String(x.caseCount),
             x.rationale ?? "—",
           ]),
@@ -811,7 +829,7 @@ function sectionBlocksGenerated(draft: PsurDraft, id: DraftSectionId): Block[] {
             signal.origin,
             SIGNAL_STATE[signal.status] ?? signal.status,
             signal.method,
-            signal.detectionPeriod,
+            signal.detectionPeriod || "Not recorded",
             String(signal.caseCount),
             signal.rationale ?? "—",
           ]),

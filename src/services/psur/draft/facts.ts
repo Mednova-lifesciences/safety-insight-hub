@@ -66,7 +66,7 @@ export interface SignalFact {
   reaction: string;
   status: Signal["status"];
   method: string;
-  detectionPeriod: string;
+  detectionPeriod?: string;
   caseCount: number;
   rationale?: string | undefined;
   decidedAt?: string | undefined;

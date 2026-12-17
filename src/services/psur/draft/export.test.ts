@@ -106,8 +106,17 @@ describe("Word export", () => {
       now: new Date("2026-09-10T00:00:00Z"),
     });
 
-    const t = await docText({ ...base, facts: missingPeriodFacts }, "working");
-    expect(t).toContain("Not recorded");
+    expect(missingPeriodFacts.signals[0]?.detectionPeriod).toBe("Not recorded");
+    const legacyFacts = {
+      ...facts,
+      signals: facts.signals.map((signal) => {
+        const legacySignal = { ...signal };
+        delete legacySignal.detectionPeriod;
+        return legacySignal;
+      }),
+    };
+    const text = await docText({ ...base, facts: legacyFacts }, "working");
+    expect(text).toContain("Not recorded");
   }, 20_000);
 
   it("builds a working draft at any stage, with placeholders and aids", async () => {
