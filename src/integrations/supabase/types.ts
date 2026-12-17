@@ -798,6 +798,15 @@ export type Database = {
       [_ in never]: never;
     };
     Functions: {
+      pv_create_case: { Args: { p_data: Json }; Returns: string };
+      pv_find_drug_terms: {
+        Args: { p_name: string };
+        Returns: Database["public"]["Tables"]["pv_dictionary_terms"]["Row"][];
+      };
+      pv_decide_coding: {
+        Args: { p_case: string; p_id: string; p_status: string; p_reason: string };
+        Returns: Json;
+      };
       get_organization_invite_code: {
         Args: Record<PropertyKey, never>;
         Returns: string;

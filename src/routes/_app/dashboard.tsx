@@ -1,13 +1,11 @@
-import { Link, createFileRoute } from "@tanstack/react-router";
-import type { ReactNode } from "react";
+﻿import { Link, createFileRoute } from "@tanstack/react-router";
+import "@/components/pv/assessor-dashboard.css";
 import {
   AlertTriangle,
   ArrowRight,
-  ClipboardCheck,
   ClipboardPlus,
   FileSpreadsheet,
   FileStack,
-  FileText,
   Inbox,
   Sparkles,
   Timer,
@@ -107,11 +105,9 @@ function DashboardPage() {
     case "PV_MANAGER":
       return <AdminDashboard />;
     case "REVIEW_OFFICER":
-      return <ReviewOfficerDashboard />;
     case "EVALUATOR":
-      return <EvaluatorDashboard />;
     case "PEER_REVIEWER":
-      return <PeerReviewerDashboard />;
+      return <AssessorDashboard role={user.role} />;
     default:
       return <FieldAssociateDashboard />;
   }
@@ -222,58 +218,6 @@ function AdminDashboard() {
   );
 }
 
-/**
- * The Administrator's dashboard — deliberately scoped to match the
- * Administrator's trimmed sidebar (Intelligent Intake + the three
- * processing tools, nothing else): a snapshot of what's moved through
- * line-list/E2B(R3) and PSUR processing, not the full operational
- * surface PV_MANAGER sees in AdminDashboard above.
- */
-/**
- * NAFDAC's three assessor dashboards.
- *
- * One report passes through three people in sequence, so each of them needs
- * to see the same pipeline from a different position in it: the officer
- * cares about what has not been triaged yet, the evaluator about what has
- * been handed to them, the peer reviewer about what is waiting to be
- * countersigned. Three components rather than one parameterised component,
- * because the counts they show are not the same measurement with a filter
- * swapped — they answer different questions.
- *
- * Every count is derived in-memory from the one documents query, the way
- * every other dashboard here already works. Counts are QUEUE-wide, not
- * per-person: queues are shared, so "peer reviewed" means "reviewed by a
- * peer reviewer", not "reviewed by you". Attributing them to individuals
- * would mean trusting the typed-in name in Section 13, which is a
- * signature rather than an identity.
- */
-function AssessorMetrics({
-  children,
-  label,
-}: {
-  children: (counts: Record<PsurWorkflowStage, number>, total: number) => ReactNode;
-  label: string;
-}) {
-  const docsQuery = usePvQuery(
-    ["psur", "documents"],
-    () => psurApi.documents(),
-    () => demoPsurDocuments,
-  );
-  return (
-    <QueryBoundary query={docsQuery} loadingLabel={label}>
-      {(docs, source) => (
-        <>
-          <div className="flex items-center justify-between">
-            <p className="label-caps">PSUR / PBRER pipeline</p>
-            <SourceTag source={source} />
-          </div>
-          {children(countByStage(docs), docs.length)}
-        </>
-      )}
-    </QueryBoundary>
-  );
-}
-
 /** Shared by all three: the same recent-activity panel, same query. */
 function AssessorActivity() {
   const auditQuery = usePvQuery(
@@ -290,130 +234,131 @@ function AssessorActivity() {
   );
 }
 
-function ReviewOfficerDashboard() {
-  const { user } = useAuth();
-  return (
-    <>
-      <PageHeader
-        title="Screening queue"
-        description={`${user?.name ?? "Review Officer"} — triage incoming periodic reports and decide what goes forward for scientific review.`}
-        actions={
-          <Button asChild size="sm">
-            <Link to="/screening">
-              <ClipboardCheck className="size-4" /> Open screening queue
-            </Link>
-          </Button>
-        }
-      />
-      <div className="space-y-4 p-6">
-        <AssessorMetrics label="Loading screening overview">
-          {(counts, total) => (
-            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-              <Metric
-                label="Awaiting screening"
-                value={counts.SCREENING}
-                tone={counts.SCREENING > 0 ? "warning" : "default"}
-                to="/screening"
-              />
-              <Metric
-                label="Sent for scientific review"
-                value={
-                  counts.AWAITING_EVALUATION + counts.AWAITING_PEER_REVIEW + counts.PEER_REVIEWED
-                }
-                to="/psur"
-              />
-              <Metric label="Returned to MAH" value={counts.RETURNED_TO_MAH} to="/screening" />
-              <Metric label="Reports received" value={total} to="/screening" />
-            </div>
-          )}
-        </AssessorMetrics>
-        <PsurForecastCard limit={6} />
-        <AssessorActivity />
-      </div>
-    </>
-  );
-}
+type AssessorRole = "REVIEW_OFFICER" | "EVALUATOR" | "PEER_REVIEWER";
+type Counts = Record<PsurWorkflowStage, number>;
+type QueueMetric = { label: string; value: number; to?: "/psur" | "/screening" };
 
-function EvaluatorDashboard() {
-  const { user } = useAuth();
-  return (
-    <>
-      <PageHeader
-        title="Scientific review queue"
-        description={`${user?.name ?? "Evaluator"} — assess periodic reports against the NAFDAC template and hand them on for peer review.`}
-        actions={
-          <Button asChild size="sm">
-            <Link to="/psur">
-              <FileText className="size-4" /> Open review queue
-            </Link>
-          </Button>
-        }
-      />
-      <div className="space-y-4 p-6">
-        <AssessorMetrics label="Loading review overview">
-          {(counts) => (
-            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-              <Metric
-                label="Sent for evaluation"
-                value={counts.AWAITING_EVALUATION}
-                tone={counts.AWAITING_EVALUATION > 0 ? "warning" : "default"}
-                to="/psur"
-              />
-              <Metric
-                label="Evaluated, awaiting peer review"
-                value={counts.AWAITING_PEER_REVIEW}
-                to="/psur"
-              />
-              <Metric label="Peer reviewed" value={counts.PEER_REVIEWED} to="/psur" />
-              <Metric label="Returned to MAH at screening" value={counts.RETURNED_TO_MAH} />
-            </div>
-          )}
-        </AssessorMetrics>
-        <ClusterFlagsCard />
-        <ObservedExpectedCard />
-        <AssessorActivity />
-      </div>
-    </>
-  );
-}
+const assessorQueues = {
+  REVIEW_OFFICER: {
+    title: "Screening queue",
+    description: "Triage incoming periodic reports for scientific review.",
+    stage: "SCREENING",
+    pending: "Awaiting screening",
+    to: "/screening",
+    action: "Open screening queue",
+    metrics: (c: Counts, total: number): QueueMetric[] => [
+      {
+        label: "Sent for scientific review",
+        value: c.AWAITING_EVALUATION + c.AWAITING_PEER_REVIEW + c.PEER_REVIEWED,
+        to: "/psur",
+      },
+      { label: "Returned to MAH", value: c.RETURNED_TO_MAH, to: "/screening" },
+      { label: "Reports received", value: total, to: "/screening" },
+    ],
+  },
+  EVALUATOR: {
+    title: "Scientific review queue",
+    description:
+      "Assess periodic reports against the NAFDAC template and hand them on for peer review.",
+    stage: "AWAITING_EVALUATION",
+    pending: "Sent for evaluation",
+    to: "/psur",
+    action: "Open review queue",
+    metrics: (c: Counts): QueueMetric[] => [
+      { label: "Evaluated, awaiting peer review", value: c.AWAITING_PEER_REVIEW, to: "/psur" },
+      { label: "Peer reviewed", value: c.PEER_REVIEWED, to: "/psur" },
+      { label: "Returned to MAH at screening", value: c.RETURNED_TO_MAH },
+    ],
+  },
+  PEER_REVIEWER: {
+    title: "Peer review queue",
+    description: "Check completed scientific reviews and countersign the final sign-off.",
+    stage: "AWAITING_PEER_REVIEW",
+    pending: "Awaiting peer review",
+    to: "/psur",
+    action: "Open peer review queue",
+    metrics: (c: Counts): QueueMetric[] => [
+      { label: "Peer reviewed", value: c.PEER_REVIEWED, to: "/psur" },
+      {
+        label: "In scientific review",
+        value: c.AWAITING_EVALUATION + c.AWAITING_PEER_REVIEW,
+        to: "/psur",
+      },
+    ],
+  },
+} as const;
 
-function PeerReviewerDashboard() {
-  const { user } = useAuth();
+function AssessorDashboard({ role }: { role: AssessorRole }) {
+  const queue = assessorQueues[role];
+  const docs = usePvQuery(
+    ["psur", "documents"],
+    () => psurApi.documents(),
+    () => demoPsurDocuments,
+  );
+  const counts = docs.data && !docs.error ? countByStage(docs.data.data) : undefined;
+
   return (
-    <>
-      <PageHeader
-        title="Peer review queue"
-        description={`${user?.name ?? "Peer Reviewer"} — check completed scientific reviews and countersign the final sign-off.`}
-        actions={
-          <Button asChild size="sm">
-            <Link to="/psur">
-              <FileText className="size-4" /> Open peer review queue
-            </Link>
-          </Button>
-        }
-      />
-      <div className="space-y-4 p-6">
-        <AssessorMetrics label="Loading peer review overview">
-          {(counts) => (
-            <div className="grid gap-3 sm:grid-cols-3">
-              <Metric
-                label="Awaiting peer review"
-                value={counts.AWAITING_PEER_REVIEW}
-                tone={counts.AWAITING_PEER_REVIEW > 0 ? "warning" : "default"}
-                to="/psur"
-              />
-              <Metric label="Peer reviewed" value={counts.PEER_REVIEWED} to="/psur" />
-              <Metric
-                label="In scientific review"
-                value={counts.AWAITING_EVALUATION + counts.AWAITING_PEER_REVIEW}
-                to="/psur"
-              />
-            </div>
-          )}
-        </AssessorMetrics>
+    <div className="assessor-overview">
+      <header className="assessor-hero">
+        <div className="assessor-glass" aria-hidden="true" />
+        <div className="relative max-w-xl">
+          <p className="mb-3 text-sm font-semibold text-blue-800">{ROLE_LABELS[role]}</p>
+          <h1 className="text-4xl leading-tight font-semibold tracking-tight sm:text-5xl">
+            {queue.title}
+          </h1>
+          <p className="mt-3 max-w-md text-sm leading-relaxed text-slate-600 sm:text-base">
+            {queue.description}
+          </p>
+          <div className="mt-6 flex flex-wrap items-center gap-x-5 gap-y-3">
+            <Button asChild className="min-h-11 bg-blue-700 px-5 text-white hover:bg-blue-800">
+              <Link to={queue.to}>
+                {queue.action}
+                <ArrowRight aria-hidden="true" className="size-4" />
+              </Link>
+            </Button>
+            {counts && docs.data && (
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-sm font-medium">
+                  <strong className="mr-1 text-xl tabular-nums">{counts[queue.stage]}</strong>{" "}
+                  {queue.pending}
+                </span>
+                <SourceTag source={docs.data.source} />
+              </div>
+            )}
+          </div>
+        </div>
+      </header>
+      <QueryBoundary query={docs} loadingLabel="Loading queue totals">
+        {(items) => (
+          <dl className="assessor-totals" aria-label="PSUR / PBRER pipeline">
+            {queue.metrics(counts!, items.length).map(({ label, value, to }) => (
+              <div key={label}>
+                <dt>
+                  {to ? (
+                    <Link to={to} className="hover:underline">
+                      {label}
+                    </Link>
+                  ) : (
+                    label
+                  )}
+                </dt>
+                <dd>{value}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
+      </QueryBoundary>
+      <div className="assessor-panels">
+        {role === "REVIEW_OFFICER" && <PsurForecastCard limit={6} />}
+        {role === "EVALUATOR" && (
+          <>
+            <ClusterFlagsCard />
+            <ObservedExpectedCard />
+          </>
+        )}
         <AssessorActivity />
       </div>
-    </>
+    </div>
   );
 }
 

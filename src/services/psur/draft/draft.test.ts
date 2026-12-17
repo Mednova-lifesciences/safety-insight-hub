@@ -45,7 +45,7 @@ const kase = (id: string, extra: Partial<CaseRecord> = {}): CaseRecord => ({
   reaction: "Rash",
   seriousness: "NON_SERIOUS",
   outcome: "RECOVERED",
-  workflowStep: "TRIAGE",
+  workflowStep: "CLOSED",
   assignedTo: "x",
   receivedDate: "2026-03-01",
   dueDate: "2026-03-01",
@@ -147,6 +147,25 @@ describe("buildDraftFacts", () => {
       fatal: 1,
     });
     expect(f.cumulative.total).toBe(5);
+  });
+  it("includes closed cases automatically and only manually selected non-closed cases", () => {
+    const scoped = buildDraftFacts({
+      drug,
+      periodStart: "2025-08-31",
+      dlp: "2026-08-31",
+      cases: [
+        kase("CLOSED"),
+        kase("OPEN", { workflowStep: "REVIEW" }),
+        kase("MANUAL", { workflowStep: "QC" }),
+      ],
+      manualCaseIds: ["MANUAL"],
+      signals: [],
+      registrations: [],
+      organisation: "Demo Org",
+    });
+
+    expect(scoped.lineListing.map((row) => row.caseId)).toEqual(["CLOSED", "MANUAL"]);
+    expect(scoped.source).toContain("1 closed and 1 manually included non-closed");
   });
   it("lists cases received after the DLP as late-breaking", () => {
     expect(f.lateBreaking.map((r) => r.caseId)).toEqual(["LATE"]);

@@ -5,6 +5,7 @@ import { buildDraftDocx } from "./draft-docx";
 import { presubmissionCheck, presubmissionSummary } from "./presubmission";
 import { buildDraftFacts } from "./facts";
 import { INPUTS, SECTIONS, type InputKey } from "./template";
+import { sectionBlocks } from "./content";
 import { draftReadiness } from "./status";
 import type { PsurDraft } from "./drafts";
 
@@ -152,6 +153,34 @@ describe("pre-submission check", () => {
     const off = presubmissionCheck({ ...complete(), ibd: "2019-07-15" }, "2026-09-10");
     expect(off.find((i) => i.key === "IBD_AND_FIRST_REGISTRATION_STATED")?.result).toBe("ACTION");
   });
+
+  it("keeps an unavailable IBD explicit and checks a manually anchored five-year period", async () => {
+    const manual = {
+      ...complete(),
+      ibd: undefined,
+      ibdUnavailableReason: "The supplied report records the IBD as NIL.",
+      periodStart: "2019-01-30",
+      dlp: "2024-01-30",
+      intervalMonths: 60,
+    };
+    const check = presubmissionCheck(manual, "2024-02-01").find(
+      (item) => item.key === "IBD_AND_FIRST_REGISTRATION_STATED",
+    );
+    expect(check?.result).toBe("MANUAL");
+    expect(check?.detail).toContain("manually anchored 60-month reporting period");
+
+    const title = sectionBlocks(manual, "TITLE_PAGE")
+      .filter((block) => block.kind === "field")
+      .map((block) => (block.kind === "field" ? `${block.label}: ${block.value}` : ""))
+      .join("\n");
+    expect(title).toContain("International birth date (IBD): NIL");
+    expect(title).toContain("The supplied report records the IBD as NIL.");
+
+    const wrongPeriod = presubmissionCheck({ ...manual, periodStart: "2019-01-29" }).find(
+      (item) => item.key === "IBD_AND_FIRST_REGISTRATION_STATED",
+    );
+    expect(wrongPeriod?.result).toBe("ACTION");
+  });
 });
 
 describe("found in the live test", () => {
@@ -161,6 +190,7 @@ describe("found in the live test", () => {
     drug: { id: "d1", name: "Paracetamol", ownBrand: true },
     periodStart: "2025-08-31",
     dlp: "2026-08-31",
+    manualCaseIds: ["MN-1", "MN-12"],
     cases: [
       {
         id: "MN-1",

@@ -1180,7 +1180,7 @@ function CaseDetailPage() {
                 </TabsContent>
 
                 <TabsContent value="coding" className="mt-4">
-                  <CodingWorkspace caseId={c.id} />
+                  <CodingWorkspace caseDetail={c} />
                 </TabsContent>
 
                 <TabsContent value="followup" className="mt-4">

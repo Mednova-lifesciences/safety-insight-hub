@@ -79,7 +79,7 @@ async def list_linelist_jobs(
 ):
     # Saved form code lists share this table (kind FORM_CODE_LIST); they are
     # not jobs. See src/services/api/linelist-code-list.ts.
-    rows = await _list_data_table("pv_linelist_jobs")
+    rows = await _list_data_table("pv_linelist_jobs", user.organization_id)
     return [r for r in rows if not (isinstance(r, dict) and r.get("kind") == "FORM_CODE_LIST")]
 
 
@@ -181,7 +181,7 @@ async def request_intake_information(
     await get_supabase_client().query(
         "pv_intake_conversations",
         method="PATCH",
-        filters={"id": conversation_id},
+        filters={"id": conversation_id, "organization_id": user.organization_id},
         data={"data": data, "updated_at": now},
     )
     await _record_pv_audit_event(
@@ -263,18 +263,14 @@ async def convert_intake_conversation(
         },
     }
 
-    # `existing` is a global count against a table with no organization
-    # filter here (this client uses the service-role key), while
-    # pv_cases.id is a single global primary key — two organizations
-    # converting their first conversation in the same request window would
-    # otherwise compute the identical id and collide on insert. Retry with
-    # a random jitter on a unique-violation instead of failing, matching
-    # the same fix already applied to the frontend's cases.create().
+    # pv_cases.id is a single global primary key. Generate a random-looking
+    # in-range suffix instead of using a global or organization-wide count,
+    # then retry on a unique-violation. This remains migration-free and
+    # makes concurrent conversions independent of any count read.
     case_id = None
     for attempt in range(5):
-        existing = await db.query("pv_cases", select="id")
-        jitter = 0 if attempt == 0 else random.randint(1, 900)
-        candidate_id = f"MN-{datetime.now(timezone.utc).year}-{900000 + len(existing) + 1 + jitter}"
+        suffix = random.randint(900000, 999999)
+        candidate_id = f"MN-{datetime.now(timezone.utc).year}-{suffix}"
         case_detail["id"] = candidate_id
         try:
             await db.query(
@@ -298,7 +294,7 @@ async def convert_intake_conversation(
     await db.query(
         "pv_intake_conversations",
         method="PATCH",
-        filters={"id": conversation_id},
+        filters={"id": conversation_id, "organization_id": user.organization_id},
         data={"data": data, "updated_at": datetime.now(timezone.utc).isoformat()},
     )
     await _record_pv_audit_event(
@@ -325,7 +321,7 @@ async def list_psur_documents(
 ):
     # The IBD register shares this table (kind PSUR_IBD_REGISTER); it is not
     # a document. See src/services/api/psur-ibd.ts.
-    rows = await _list_data_table("pv_psur_documents")
+    rows = await _list_data_table("pv_psur_documents", user.organization_id)
     return [r for r in rows if not (isinstance(r, dict) and r.get("kind") == "PSUR_IBD_REGISTER")]
 
 
@@ -333,9 +329,15 @@ async def list_psur_documents(
 async def list_notifications(
     user: AuthenticatedUser = Depends(require_permission("case.view")),
 ):
-    return await _list_data_table("pv_notifications")
+    return await _list_data_table("pv_notifications", user.organization_id)
 
 
-async def _list_data_table(table: str) -> list:
-    rows = await get_supabase_client().query(table, select="data")
+async def _list_data_table(table: str, organization_id: str) -> list:
+    if not organization_id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Organization context is required")
+    rows = await get_supabase_client().query(
+        table,
+        filters={"organization_id": organization_id},
+        select="data",
+    )
     return [row.get("data") for row in rows if row.get("data") is not None]

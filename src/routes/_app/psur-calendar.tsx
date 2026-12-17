@@ -30,9 +30,10 @@ import { usePermission } from "@/lib/auth";
 import { products as productsApi, type CatalogDrug } from "@/services/api/products";
 import { cases as casesApi } from "@/services/api/cases";
 import { demoCases, demoProducts } from "@/services/demo/dataset";
-import { todayIso } from "@/services/api/regulatory-clock";
+import { addDaysIso, todayIso } from "@/services/api/regulatory-clock";
 import {
   PSUR_INTERVALS,
+  addMonthsIso,
   buildCalendar,
   casesInPeriod,
   lineListingCsv,
@@ -87,26 +88,55 @@ function ScheduleDialog({ drug, onSaved }: { drug: CatalogDrug; onSaved: () => v
   const [ibd, setIbd] = useState("");
   const [interval, setInterval] = useState("");
   const [lastDlp, setLastDlp] = useState("");
+  const [ibdUnavailableReason, setIbdUnavailableReason] = useState("");
+  const [manualStartDate, setManualStartDate] = useState("");
+  const [manualDlp, setManualDlp] = useState("");
 
   async function save() {
     if (!interval) {
       toast.error("Choose the PSUR interval.");
       return;
     }
-    if (!ibd && !lastDlp) {
-      toast.error("Enter the birth date or the last data lock point.");
+    if (!ibd && !ibdUnavailableReason.trim()) {
+      toast.error("Record why the international birth date is unavailable.");
       return;
     }
     if (lastDlp && lastDlp > todayIso()) {
       toast.error("The last data lock point cannot be in the future.");
       return;
     }
+    const needsManualPeriod = !ibd && !lastDlp;
+    if (needsManualPeriod && (!manualStartDate || !manualDlp)) {
+      toast.error("Enter the start date and data lock point for the initial reporting period.");
+      return;
+    }
+    if (needsManualPeriod && (manualDlp <= manualStartDate || !ibdUnavailableReason.trim())) {
+      toast.error("Check the manual reporting dates and the reason the IBD is unavailable.");
+      return;
+    }
+    if (
+      needsManualPeriod &&
+      addDaysIso(manualStartDate, -1) !== addMonthsIso(manualDlp, -Number(interval))
+    ) {
+      toast.error(
+        `The manually entered period must match the selected ${interval}-month interval.`,
+      );
+      return;
+    }
     setSaving(true);
     const psur = {
       ...drug.psur,
       ibd: ibd || undefined,
+      ibdUnavailableReason: ibd ? undefined : ibdUnavailableReason.trim(),
       intervalMonths: Number(interval),
       lastDlp: lastDlp || undefined,
+      manualPeriod: needsManualPeriod
+        ? {
+            startDate: manualStartDate,
+            dlp: manualDlp,
+            rationale: "Manually anchored because no IBD or previous DLP is available.",
+          }
+        : undefined,
     };
     try {
       await productsApi.update(
@@ -115,7 +145,7 @@ function ScheduleDialog({ drug, onSaved }: { drug: CatalogDrug; onSaved: () => v
         {
           action: "PSUR_SCHEDULE_SET",
           previousValue: JSON.stringify(drug.psur ?? {}),
-          newValue: `IBD ${psur.ibd ?? "—"}, every ${psur.intervalMonths} months, last DLP ${psur.lastDlp ?? "—"}`,
+          newValue: `IBD ${psur.ibd ?? "NIL/unavailable"}, every ${psur.intervalMonths} months, last DLP ${psur.lastDlp ?? "—"}`,
           reason: `PSUR schedule for ${drug.name} set`,
         },
       );
@@ -138,6 +168,9 @@ function ScheduleDialog({ drug, onSaved }: { drug: CatalogDrug; onSaved: () => v
           setIbd(drug.psur?.ibd ?? "");
           setInterval(drug.psur?.intervalMonths ? String(drug.psur.intervalMonths) : "");
           setLastDlp(drug.psur?.lastDlp ?? "");
+          setIbdUnavailableReason(drug.psur?.ibdUnavailableReason ?? "");
+          setManualStartDate(drug.psur?.manualPeriod?.startDate ?? "");
+          setManualDlp(drug.psur?.manualPeriod?.dlp ?? "");
         }
       }}
     >
@@ -150,14 +183,18 @@ function ScheduleDialog({ drug, onSaved }: { drug: CatalogDrug; onSaved: () => v
         <DialogHeader>
           <DialogTitle>PSUR schedule — {drug.name}</DialogTitle>
           <DialogDescription>
-            The next data lock point follows the last one by the interval. Without a last data lock
-            point, it is worked out from the international birth date.
+            The next data lock point follows the last one by the interval. If neither a previous DLP
+            nor an IBD is available, enter the initial reporting period manually and record why the
+            IBD is unavailable.
           </DialogDescription>
         </DialogHeader>
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="space-y-1.5">
             <Label htmlFor="schedIbd">International birth date</Label>
             <Input id="schedIbd" type="date" value={ibd} onChange={(e) => setIbd(e.target.value)} />
+            <p className="text-xs text-muted-foreground">
+              Leave blank only when the source records no IBD (for example, “NIL”).
+            </p>
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="schedInterval">PSUR interval</Label>
@@ -168,7 +205,7 @@ function ScheduleDialog({ drug, onSaved }: { drug: CatalogDrug; onSaved: () => v
               <SelectContent>
                 {PSUR_INTERVALS.map((m) => (
                   <SelectItem key={m} value={String(m)}>
-                    {m === 36 ? "3 years" : m === 12 ? "1 year" : "6 months"}
+                    {m % 12 === 0 ? `${m / 12} year${m === 12 ? "" : "s"}` : `${m} months`}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -187,6 +224,46 @@ function ScheduleDialog({ drug, onSaved }: { drug: CatalogDrug; onSaved: () => v
               onChange={(e) => setLastDlp(e.target.value)}
             />
           </div>
+          {!ibd ? (
+            <div className="space-y-3 rounded-md border border-border p-3 sm:col-span-2">
+              <p className="text-sm font-medium">IBD unavailable</p>
+              <div className="space-y-1.5">
+                <Label htmlFor="ibdUnavailableReason">Why is the IBD unavailable?</Label>
+                <Input
+                  id="ibdUnavailableReason"
+                  value={ibdUnavailableReason}
+                  onChange={(e) => setIbdUnavailableReason(e.target.value)}
+                  placeholder="For example: the source report states IBD: NIL."
+                />
+              </div>
+              {!lastDlp ? (
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="manualStartDate">Initial reporting period starts</Label>
+                    <Input
+                      id="manualStartDate"
+                      type="date"
+                      value={manualStartDate}
+                      onChange={(e) => setManualStartDate(e.target.value)}
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="manualDlp">Initial data lock point</Label>
+                    <Input
+                      id="manualDlp"
+                      type="date"
+                      value={manualDlp}
+                      onChange={(e) => setManualDlp(e.target.value)}
+                    />
+                  </div>
+                </div>
+              ) : null}
+              <p className="text-xs text-muted-foreground">
+                The dates are stored as a manual schedule, not inferred from an IBD. A manager must
+                confirm the basis against the applicable requirements.
+              </p>
+            </div>
+          ) : null}
         </div>
         <DialogFooter>
           <Button onClick={save} disabled={saving}>
@@ -219,7 +296,14 @@ function RecordSubmissionDialog({
     try {
       await productsApi.update(
         drug.id,
-        { psur: { ...drug.psur, lastDlp: nextDlp, lastSubmittedOn: submittedOn } },
+        {
+          psur: {
+            ...drug.psur,
+            lastDlp: nextDlp,
+            lastSubmittedOn: submittedOn,
+            manualPeriod: undefined,
+          },
+        },
         {
           action: "PSUR_SUBMISSION_RECORDED",
           previousValue: `last DLP ${drug.psur?.lastDlp ?? "—"}`,
@@ -306,6 +390,7 @@ function DraftButton({ entry, drafts }: { entry: CalendarEntry; drafts: PsurDraf
             dlp: nextDlp,
             intervalMonths: drug.psur?.intervalMonths ?? 12,
             ibd: drug.psur?.ibd,
+            ibdUnavailableReason: drug.psur?.ibdUnavailableReason,
             inputs: prefill,
           });
           navigate({ to: "/psur-drafts/$draftId", params: { draftId: d.id } });
@@ -388,6 +473,11 @@ function CalendarTable({
                       {e.nextDlp ?? "—"}
                       {e.fromBirthDate ? (
                         <span className="block text-xs text-muted-foreground">from birth date</span>
+                      ) : null}
+                      {e.fromManualPeriod ? (
+                        <span className="block text-xs text-muted-foreground">
+                          manual initial period; IBD unavailable
+                        </span>
                       ) : null}
                     </td>
                     <td className="mono-num px-3 py-2 whitespace-nowrap">
@@ -496,8 +586,8 @@ function PsurCalendarPage() {
                 />
                 <p className="text-xs text-muted-foreground">
                   Deadline = data lock point + 70 days for intervals up to 12 months, + 90 days for
-                  longer ones. The line listing holds this organisation&apos;s cases for the product
-                  received in the reporting period.
+                  longer ones. Case counts and line listings include cases at Closed status only. A
+                  PV Manager can manually include other cases within an individual PSUR draft.
                 </p>
               </>
             );

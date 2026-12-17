@@ -245,12 +245,29 @@ export function sectionBlocks(draft: PsurDraft, id: DraftSectionId): Block[] {
               value: longDate(draft.ibd),
               origin: "RECORDS",
             }
-          : {
-              kind: "field",
-              label: "International birth date (IBD)",
-              value: "[TO BE COMPLETED — set the IBD on the PSUR calendar schedule.]",
-              origin: "PLACEHOLDER",
-            },
+          : draft.ibdUnavailableReason
+            ? {
+                kind: "field",
+                label: "International birth date (IBD)",
+                value: "NIL",
+                origin: "AUTHOR",
+              }
+            : {
+                kind: "field",
+                label: "International birth date (IBD)",
+                value: "[TO BE COMPLETED — set the IBD on the PSUR calendar schedule.]",
+                origin: "PLACEHOLDER",
+              },
+        ...(draft.ibdUnavailableReason
+          ? [
+              {
+                kind: "field" as const,
+                label: "Basis for IBD not stated",
+                value: draft.ibdUnavailableReason,
+                origin: "AUTHOR" as const,
+              },
+            ]
+          : []),
         ...input(draft, "firstNigerianRegistration", "Date of first NAFDAC registration"),
         {
           kind: "field",

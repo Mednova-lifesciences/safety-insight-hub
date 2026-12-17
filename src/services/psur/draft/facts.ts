@@ -194,6 +194,7 @@ export function buildDraftFacts(input: {
   periodStart: string;
   dlp: string;
   cases: CaseRecord[];
+  manualCaseIds?: string[];
   signals: Signal[];
   registrations: Registration[];
   organisation: string;
@@ -203,10 +204,17 @@ export function buildDraftFacts(input: {
 }): DraftFacts {
   const { drug, periodStart, dlp } = input;
   const now = input.now ?? new Date();
-  const mine = input.cases.filter((c) => isProductCase(c, drug)).sort(byDate);
+  const manualCaseIds = new Set(input.manualCaseIds ?? []);
+  const mine = input.cases
+    .filter(
+      (c) => isProductCase(c, drug) && (c.workflowStep === "CLOSED" || manualCaseIds.has(c.id)),
+    )
+    .sort(byDate);
   const cumulativeCases = mine.filter((c) => c.receivedDate <= dlp);
   const intervalCases = cumulativeCases.filter((c) => c.receivedDate > periodStart);
   const late = mine.filter((c) => c.receivedDate > dlp);
+  const closedCaseCount = mine.filter((c) => c.workflowStep === "CLOSED").length;
+  const manuallyIncludedCount = mine.filter((c) => c.workflowStep !== "CLOSED").length;
 
   const rows = new Map<string, ReactionRow>();
   for (const c of cumulativeCases) {
@@ -252,7 +260,9 @@ export function buildDraftFacts(input: {
 
   return {
     takenAt: now.toISOString(),
-    source: `${input.organisation} safety database (MedNova PV Assist): cases received for ${drug.name}`,
+    source:
+      `${input.organisation} safety database (MedNova PV Assist): cases for ${drug.name}; ` +
+      `${closedCaseCount} closed and ${manuallyIncludedCount} manually included non-closed`,
     product: {
       id: drug.id,
       name: drug.name,

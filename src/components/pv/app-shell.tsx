@@ -206,6 +206,13 @@ export const NAV: NavGroup[] = [
     label: "Oversight",
     items: [
       {
+        to: "/quality-control",
+        label: "Quality control",
+        icon: ShieldCheck,
+        permission: "case.view",
+        hiddenForRoles: ASSESSOR_ROLES,
+      },
+      {
         to: "/oversight",
         label: "Operational overview",
         icon: Gauge,

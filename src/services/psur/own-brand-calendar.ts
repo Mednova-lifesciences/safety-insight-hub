@@ -1,20 +1,20 @@
 import type { CaseSummary } from "@/types/pv";
 import type { CatalogDrug, PsurSchedule } from "@/services/api/products";
 import { SUBMISSION_WINDOW_DAYS } from "./screening-checklist";
-import { daysBetween } from "@/services/api/regulatory-clock";
+import { addDaysIso, daysBetween } from "@/services/api/regulatory-clock";
 import { describeIntake } from "@/services/api/intake-channel";
 
 /**
  * PSUR calendar for the organisation's OWN products — the ones it holds the
  * registration for. Date arithmetic only:
  *
- *   next DLP  = last DLP + interval; with no last DLP, the first birth-date
- *               anniversary (IBD + k × interval) whose deadline has not passed.
+ *   next DLP  = last DLP + interval; otherwise the next IBD anniversary, or
+ *               an explicitly entered initial period when no IBD is available.
  *   deadline  = next DLP + 70 days (interval ≤ 12 months) or + 90 days (> 12),
  *               the same windows the NAFDAC screening checklist applies.
  */
 
-export const PSUR_INTERVALS = [6, 12, 36] as const;
+export const PSUR_INTERVALS = [6, 12, 36, 60] as const;
 export const DUE_SOON_DAYS = 30;
 
 export type CalendarStatus = "OVERDUE" | "DUE_SOON" | "IN_PREPARATION" | "UPCOMING" | "NOT_SET_UP";
@@ -30,10 +30,18 @@ export interface CalendarEntry {
   daysToDeadline?: number | undefined;
   /** True when the next DLP was worked out from the birth date alone. */
   fromBirthDate?: boolean | undefined;
+  /** True when the first reporting period was entered manually because IBD is unavailable. */
+  fromManualPeriod?: boolean | undefined;
   label: string;
 }
 
 const ISO = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+function validIsoDate(value: string | undefined): value is string {
+  if (!value || !ISO.test(value)) return false;
+  const date = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(date.valueOf()) && date.toISOString().slice(0, 10) === value;
+}
 
 /** Adds calendar months, keeping the day where the month has it and
  *  otherwise using the month's last day (31 Aug + 6 months = 28/29 Feb). */
@@ -65,7 +73,27 @@ function deadlineOf(dlp: string, intervalMonths: number) {
 export function isScheduleComplete(s: PsurSchedule | undefined): s is PsurSchedule & {
   intervalMonths: number;
 } {
-  return !!s && !!s.intervalMonths && (!!s.lastDlp || !!s.ibd);
+  const interval = s?.intervalMonths;
+  if (!s || typeof interval !== "number" || !PSUR_INTERVALS.includes(interval as 6 | 12 | 36 | 60))
+    return false;
+  if (s.lastDlp || s.ibd) return true;
+  const manual = s.manualPeriod;
+  if (
+    !manual ||
+    !validIsoDate(manual.startDate) ||
+    !validIsoDate(manual.dlp) ||
+    typeof manual.rationale !== "string" ||
+    !manual.rationale.trim() ||
+    typeof s.ibdUnavailableReason !== "string" ||
+    !s.ibdUnavailableReason.trim()
+  )
+    return false;
+  const periodDays = daysBetween(manual.startDate, manual.dlp);
+  return (
+    periodDays !== undefined &&
+    periodDays > 0 &&
+    addDaysIso(manual.startDate, -1) === addMonthsIso(manual.dlp, -interval)
+  );
 }
 
 export function calendarEntry(drug: CatalogDrug, today: string): CalendarEntry {
@@ -75,9 +103,16 @@ export function calendarEntry(drug: CatalogDrug, today: string): CalendarEntry {
   }
   const interval = s.intervalMonths;
   let nextDlp: string | undefined;
+  let periodStart: string | undefined;
   let fromBirthDate = false;
+  let fromManualPeriod = false;
   if (s.lastDlp) {
     nextDlp = addMonthsIso(s.lastDlp, interval);
+    periodStart = s.lastDlp;
+  } else if (s.manualPeriod) {
+    nextDlp = s.manualPeriod.dlp;
+    periodStart = addDaysIso(s.manualPeriod.startDate, -1);
+    fromManualPeriod = true;
   } else if (s.ibd) {
     fromBirthDate = true;
     for (let k = 1; k <= 400; k++) {
@@ -88,12 +123,13 @@ export function calendarEntry(drug: CatalogDrug, today: string): CalendarEntry {
         break;
       }
     }
+    periodStart = nextDlp ? addMonthsIso(nextDlp, -interval) : undefined;
   }
-  if (!nextDlp) return { drug, status: "NOT_SET_UP", label: "Schedule dates not readable" };
+  if (!nextDlp || !periodStart)
+    return { drug, status: "NOT_SET_UP", label: "Schedule dates not readable" };
 
   const { deadline, window } = deadlineOf(nextDlp, interval);
   const daysToDeadline = daysBetween(today, deadline) ?? 0;
-  const periodStart = addMonthsIso(nextDlp, -interval);
   const base = {
     drug,
     periodStart,
@@ -102,6 +138,7 @@ export function calendarEntry(drug: CatalogDrug, today: string): CalendarEntry {
     windowDays: window,
     daysToDeadline,
     fromBirthDate,
+    fromManualPeriod,
   };
 
   if (daysToDeadline < 0) {
@@ -147,7 +184,7 @@ export function buildCalendar(catalog: CatalogDrug[], today: string): CalendarEn
 
 const norm = (s: string | undefined) => (s ?? "").trim().toLowerCase();
 
-/** Cases about this product received in the reporting period (start
+/** Closed cases about this product received in the reporting period (start
  *  exclusive, DLP inclusive). */
 export function casesInPeriod(
   cases: CaseSummary[],
@@ -156,6 +193,7 @@ export function casesInPeriod(
   dlp: string,
 ): CaseSummary[] {
   return cases
+    .filter((c) => c.workflowStep === "CLOSED")
     .filter((c) => c.productId === drug.id || (!c.productId && norm(c.product) === norm(drug.name)))
     .filter((c) => c.receivedDate > periodStart && c.receivedDate <= dlp)
     .sort((a, b) => a.receivedDate.localeCompare(b.receivedDate) || a.id.localeCompare(b.id));

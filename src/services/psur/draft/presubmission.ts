@@ -89,13 +89,25 @@ export function presubmissionCheck(draft: PsurDraft, today = todayIso()): Presub
         "The draft follows the NAFDAC template (title page, executive summary, Sections 1–21, appendices). Save the clean draft as a single PDF and check it opens fully.",
     },
     IBD_AND_FIRST_REGISTRATION_STATED: (() => {
-      if (!draft.ibd)
+      if (!draft.ibd && !draft.ibdUnavailableReason?.trim())
         return {
           result: "ACTION",
           detail: "Set the international birth date on the PSUR calendar schedule.",
         };
       if (!filled(draft, "firstNigerianRegistration"))
         return { result: "ACTION", detail: "Complete: Date of first NAFDAC registration." };
+      if (!draft.ibd) {
+        const expectedBoundary = addMonthsIso(draft.dlp, -draft.intervalMonths);
+        if (expectedBoundary !== draft.periodStart)
+          return {
+            result: "ACTION",
+            detail: `IBD is recorded as unavailable, but the manually entered reporting period does not match ${draft.intervalMonths} months ending on the DLP. Check the dates.`,
+          };
+        return {
+          result: "MANUAL",
+          detail: `IBD is recorded as unavailable. Confirm the stated basis and manually anchored ${draft.intervalMonths}-month reporting period with the applicable regulatory requirements.`,
+        };
+      }
       for (let k = 1; k <= 400; k++) {
         const anniversary = addMonthsIso(draft.ibd, k * draft.intervalMonths);
         if (!anniversary || anniversary > draft.dlp) break;

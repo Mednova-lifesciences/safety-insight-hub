@@ -353,14 +353,19 @@ function LiteratureScreeningPage() {
         title="Literature & Global Safety Monitoring"
         description="Scientific literature, regulatory safety updates, public adverse-event data, recalls, field safety notices and clinical-trial evidence. AI supports screening but does not decide signals or PSUR inclusion."
         actions={
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={activeResults.length === 0}
-            onClick={exportCsv}
-          >
-            <Download className="size-4" /> Export CSV
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button variant="outline" size="sm" asChild>
+              <Link to="/quality-control">Journal quality control</Link>
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={activeResults.length === 0}
+              onClick={exportCsv}
+            >
+              <Download className="size-4" /> Export CSV
+            </Button>
+          </div>
         }
       />
 

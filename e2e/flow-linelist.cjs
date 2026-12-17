@@ -35,7 +35,17 @@ async function uploadFile(page, file) {
   await L.expectNewToast(
     page,
     /File uploaded/,
-    () => page.locator('input[type="file"]').setInputFiles(file),
+    async () => {
+      await page.locator('input[type="file"]').setInputFiles(file);
+      const duplicate = page.getByRole("button", { name: "Upload it anyway", exact: true });
+      if (
+        await duplicate.waitFor({ timeout: 10000 }).then(
+          () => true,
+          () => false,
+        )
+      )
+        await duplicate.click();
+    },
     180000,
   );
   // The new job is opened: its issues section names the file.
@@ -362,9 +372,11 @@ async function main() {
     console.log("E2B buttons after preflight:", (await L.buttons(page)).join(" | "));
     console.log("E2B headings:", (await page.getByRole("heading").allInnerTexts()).join(" | "));
   } catch (e) {
+    process.exitCode = 1;
     await L.shot(page, "ll-failure");
     console.log("BUTTONS NOW:", (await L.buttons(page).catch(() => [])).join(" | "));
   } finally {
+    if (steps.some((step) => !step.ok)) process.exitCode = 1;
     L.report({ flow: "linelist", steps });
     await browser.close();
   }

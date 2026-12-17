@@ -44,12 +44,39 @@ function isH3SwallowedErrorBody(body: string): boolean {
   }
 }
 
+function documentPolicy(response: Response): Response {
+  if (!response.headers.get("content-type")?.includes("text/html")) return response;
+  const allowed = new Set(["'self'"]);
+  const db =
+    import.meta.env["VITE_SUPABASE_URL"] ||
+    import.meta.env["SUPABASE_URL"] ||
+    process.env["SUPABASE_URL"];
+  const api = import.meta.env["VITE_PV_API_BASE_URL"];
+  for (const endpoint of [db, api]) {
+    if (!endpoint) continue;
+    const url = new URL(endpoint);
+    if (!["https:", "http:"].includes(url.protocol)) continue;
+    allowed.add(url.origin);
+    if (endpoint === db) allowed.add(url.origin.replace(/^http/, "ws"));
+  }
+  const headers = new Headers(response.headers);
+  headers.set(
+    "Content-Security-Policy",
+    `default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src ${[...allowed].join(" ")}; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'`,
+  );
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}
+
 export default {
   async fetch(request: Request, env: unknown, ctx: unknown) {
     try {
       const handler = await getServerEntry();
       const response = await handler.fetch(request, env, ctx);
-      return await normalizeCatastrophicSsrResponse(response);
+      return documentPolicy(await normalizeCatastrophicSsrResponse(response));
     } catch (error) {
       console.error(error);
       return new Response(renderErrorPage(), {

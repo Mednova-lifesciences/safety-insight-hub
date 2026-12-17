@@ -4,16 +4,19 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { ArrowLeft, CheckCircle2, RefreshCw, Undo2 } from "lucide-react";
 import { PermissionGate } from "@/components/pv/permission-gate";
-import { PageHeader, Section, StatusPill, type Tone } from "@/components/pv/primitives";
+import { PageHeader, Paged, Section, StatusPill, type Tone } from "@/components/pv/primitives";
 import { DraftBlocks } from "@/components/pv/draft-blocks";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useCurrentUser, usePermission } from "@/lib/auth";
 import { currentActor } from "@/services/api/db";
+import { cases as casesApi } from "@/services/api/cases";
 import { psurDrafts, type PsurDraft } from "@/services/psur/draft/drafts";
 import { refreshDraftFacts } from "@/services/psur/draft/refresh";
+import { isProductCase } from "@/services/psur/draft/facts";
 import {
   INPUTS,
   SECTIONS,
@@ -36,6 +39,7 @@ import { ClipboardCheck, Download } from "lucide-react";
 import { monitoring, type EvidenceRecord } from "@/services/api/monitoring";
 import { Checkbox } from "@/components/ui/checkbox";
 import type { ApprovedExternalEvidence } from "@/services/psur/draft/drafts";
+import { WORKFLOW_LABELS } from "@/types/pv";
 
 const CHECK_TONE: Record<CheckResult, Tone> = {
   PASS: "success",
@@ -464,6 +468,175 @@ function SectionEditor({
   );
 }
 
+function CaseInclusionPanel({
+  draft,
+  onSaved,
+}: {
+  draft: PsurDraft;
+  onSaved: (draft: PsurDraft) => void;
+}) {
+  const canManage = usePermission("catalog.manage");
+  const [selectedIds, setSelectedIds] = useState<string[]>(draft.manualCaseIds ?? []);
+  const [search, setSearch] = useState("");
+  const [reason, setReason] = useState(draft.manualCaseReason ?? "");
+  const [saving, setSaving] = useState(false);
+  const query = useQuery({
+    queryKey: ["psur-case-inclusion", draft.productId],
+    queryFn: () => casesApi.list(),
+    enabled: canManage,
+  });
+
+  if (!canManage) {
+    return (
+      <Section title="Case inclusion">
+        <p className="text-sm text-muted-foreground">
+          Cases at Closed status are included automatically. A PV Manager or Administrator can
+          manually include other cases for this draft.
+          {(draft.manualCaseIds?.length ?? 0) > 0
+            ? ` ${draft.manualCaseIds!.length} non-closed case(s) have been selected.`
+            : ""}
+        </p>
+      </Section>
+    );
+  }
+
+  const matchingCases = (query.data ?? [])
+    .filter((c) => isProductCase(c, { id: draft.productId, name: draft.productName }))
+    .sort((a, b) => a.receivedDate.localeCompare(b.receivedDate) || a.id.localeCompare(b.id));
+  const closedCount = matchingCases.filter((c) => c.workflowStep === "CLOSED").length;
+  const candidates = matchingCases.filter((c) => c.workflowStep !== "CLOSED");
+  const selected = new Set(selectedIds);
+  const selectedManualCount = candidates.filter((c) => selected.has(c.id)).length;
+  const filteredCandidates = candidates.filter((c) =>
+    `${c.id} ${c.product} ${c.reaction}`.toLowerCase().includes(search.trim().toLowerCase()),
+  );
+  const hasChanges =
+    [...selectedIds].sort().join("\n") !== [...(draft.manualCaseIds ?? [])].sort().join("\n") ||
+    reason.trim() !== (draft.manualCaseReason ?? "");
+
+  async function saveSelection() {
+    if (selectedIds.length > 0 && !reason.trim()) {
+      toast.error("Record why these non-closed cases belong in this PSUR.");
+      return;
+    }
+    setSaving(true);
+    try {
+      const currentCandidates = new Set(candidates.map((c) => c.id));
+      const ids = selectedIds.filter((id) => currentCandidates.has(id));
+      onSaved(await psurDrafts.setManualCaseIds(draft, ids, reason));
+      setSelectedIds(ids);
+      toast.success(
+        "Case inclusion saved. Refresh the records before reviewing the updated draft.",
+      );
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not save the case inclusion.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Section
+      title="Case inclusion"
+      description="Closed cases are included automatically. A PV Manager can explicitly include other matching cases for this draft."
+    >
+      <div className="space-y-3">
+        <p className="text-sm text-muted-foreground">
+          {closedCount} closed case(s) will be included automatically; {selectedManualCount} of{" "}
+          {candidates.length} non-closed case(s) are selected manually. Included cases received
+          after the data lock point appear as late-breaking information.
+        </p>
+        {query.isPending ? (
+          <p role="status" className="text-sm text-muted-foreground">
+            Loading matching cases…
+          </p>
+        ) : null}
+        {query.isError ? (
+          <p role="alert" className="text-sm text-destructive">
+            Could not load cases for inclusion: {query.error.message}
+          </p>
+        ) : null}
+        {query.data ? (
+          <>
+            <Input
+              aria-label="Search cases for manual inclusion"
+              placeholder="Search by case ID, product, or reaction"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+            {filteredCandidates.length ? (
+              <Paged items={filteredCandidates}>
+                {(pageCases) => (
+                  <ul className="space-y-2">
+                    {pageCases.map((c) => (
+                      <li key={c.id}>
+                        <label className="flex items-start gap-3 rounded-md border p-3 text-sm">
+                          <Checkbox
+                            checked={selected.has(c.id)}
+                            onCheckedChange={(checked) =>
+                              setSelectedIds((ids) =>
+                                checked === true
+                                  ? [...new Set([...ids, c.id])]
+                                  : ids.filter((id) => id !== c.id),
+                              )
+                            }
+                          />
+                          <span>
+                            <span className="font-medium">{c.id}</span>
+                            <span className="block text-xs text-muted-foreground">
+                              Received {c.receivedDate} · {WORKFLOW_LABELS[c.workflowStep]} ·{" "}
+                              {c.reaction}
+                              {c.receivedDate > draft.dlp ? " · after DLP" : ""}
+                            </span>
+                          </span>
+                        </label>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </Paged>
+            ) : (
+              <p className="text-sm text-muted-foreground">
+                No non-closed matching cases are available for manual inclusion.
+              </p>
+            )}
+          </>
+        ) : null}
+        {selectedIds.length > 0 ? (
+          <div className="space-y-1.5">
+            <Label htmlFor="manual-case-reason">Reason for including non-closed cases</Label>
+            <Textarea
+              id="manual-case-reason"
+              rows={2}
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              placeholder="Explain why these cases are suitable for this PSUR before closure."
+            />
+          </div>
+        ) : null}
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={
+            !hasChanges ||
+            saving ||
+            query.isPending ||
+            query.isError ||
+            (selectedIds.length > 0 && !reason.trim())
+          }
+          onClick={saveSelection}
+        >
+          {saving ? "Saving…" : "Save case selection"}
+        </Button>
+        <p className="text-xs text-muted-foreground">
+          Changing this list removes the previous data snapshot. Then choose “Refresh data from
+          records” above; data-based sections must be reviewed again.
+        </p>
+      </div>
+    </Section>
+  );
+}
+
 function DraftWorkspace() {
   const { draftId } = Route.useParams();
   const user = useCurrentUser();
@@ -628,7 +801,10 @@ function DraftWorkspace() {
         </nav>
         <div ref={contentRef} className="min-w-0 scroll-mt-20">
           {selected === "CHECK" ? (
-            <PresubmissionPanel draft={draft} />
+            <div className="space-y-4">
+              <CaseInclusionPanel draft={draft} onSaved={setDraft} />
+              <PresubmissionPanel draft={draft} />
+            </div>
           ) : (
             <SectionEditor
               key={selected}

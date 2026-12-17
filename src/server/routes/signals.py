@@ -211,6 +211,14 @@ async def create_signal_candidate(
             "evidence_case_ids": request.evidence_case_ids,
             "state": "DETECTED",
         }
+
+        detection_run = db.table("signal_detection_runs")\
+            .select("id")\
+            .eq("id", request.detection_run_id)\
+            .eq("organization_id", user.organization_id)\
+            .execute()
+        if not detection_run.data:
+            raise HTTPException(status_code=404, detail="Signal detection run not found")
         
         result = db.table("signal_candidates").insert(candidate_data).execute()
         
@@ -220,6 +228,8 @@ async def create_signal_candidate(
             "message": "Signal candidate created and awaiting human review"
         }
     
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"Failed to create signal candidate: {e}")
         raise HTTPException(status_code=500, detail="Failed to create signal candidate")
@@ -285,6 +295,7 @@ async def get_signal_candidate(
         assessments = db.table("signal_assessments")\
             .select("*")\
             .eq("signal_candidate_id", candidate_id)\
+            .eq("organization_id", user.organization_id)\
             .order("assessed_at", desc=True)\
             .execute()
         
@@ -354,6 +365,7 @@ async def change_signal_state(
         db.table("signal_candidates")\
             .update({"state": request.new_state})\
             .eq("id", candidate_id)\
+            .eq("organization_id", user.organization_id)\
             .execute()
         
         logger.info(f"Signal {candidate_id} state changed: {current_state} → {request.new_state}")
@@ -396,6 +408,15 @@ async def create_signal_assessment(
     """
     try:
         db = get_supabase_client()
+
+        candidate = db.table("signal_candidates")\
+            .select("id")\
+            .eq("id", candidate_id)\
+            .eq("organization_id", user.organization_id)\
+            .single()\
+            .execute()
+        if not candidate.data:
+            raise HTTPException(status_code=404, detail="Signal candidate not found")
         
         assessment_data = {
             "organization_id": user.organization_id,
@@ -425,6 +446,8 @@ async def create_signal_assessment(
             "message": "Signal assessment recorded with human decision"
         }
     
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"Failed to create signal assessment: {e}")
         raise HTTPException(status_code=500, detail="Failed to create signal assessment")

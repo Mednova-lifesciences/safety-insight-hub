@@ -1,6 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
 import { apiRequest } from "./client";
-import { currentActor, newId, recordAudit, toJson } from "./db";
+import { newId, recordAudit, toJson } from "./db";
 import { ai } from "./ai";
 import type { CodingHistoryEntry, CodingSuggestion } from "@/types/pv";
 
@@ -161,14 +161,6 @@ async function bestMeddraMatch(verbatim: string): Promise<MeddraMatch | undefine
   return undefined;
 }
 
-async function fetchDictionaryTerms(kind?: "DRUG" | "REACTION"): Promise<DictionaryTermRow[]> {
-  let query = supabase.from("pv_dictionary_terms").select("*");
-  if (kind) query = query.eq("kind", kind);
-  const { data, error } = await query;
-  if (error) throw new Error(error.message);
-  return (data ?? []) as unknown as DictionaryTermRow[];
-}
-
 /** Candidate terms always come from the dictionary tables — never invented in
  *  the browser. Acceptance is an explicit, audited human action. */
 export const coding = {
@@ -194,13 +186,25 @@ export const coding = {
     const { cases } = await import("./cases");
     const detail = await cases.get(caseId);
 
-    const drugTerms = await fetchDictionaryTerms("DRUG");
-
-    const drugText = [detail.product, ...detail.suspectProducts.map((p) => p.reportedName)].join(
-      " ",
-    );
-    const drugHits = matchTerms(drugTerms, drugText);
-
+    const productNames = [
+      ...new Set(detail.suspectProducts.map((p) => p.reportedName.trim()).filter(Boolean)),
+    ];
+    const drugHits = (
+      await Promise.all(
+        productNames.map(async (sourceText) => {
+          const { data, error } = await supabase.rpc("pv_find_drug_terms", { p_name: sourceText });
+          if (error) throw new Error(error.message);
+          return matchTerms(
+            (data ?? []).map((row) => ({
+              ...row,
+              dictionary: "WHODrug" as const,
+              kind: "DRUG" as const,
+            })),
+            sourceText,
+          ).map((hit) => ({ ...hit, sourceText }));
+        }),
+      )
+    ).flat();
     // Reactions: each reported term is looked up in the full MedDRA
     // dictionary (the same one the search box uses). Only a term MedDRA has
     // nothing for gets an AI suggestion — always labelled, never a code.
@@ -215,17 +219,23 @@ export const coding = {
     const uncoded = reactionVerbatims.filter((_, i) => !meddra[i]);
 
     const [drugAi, reactionAiLists] = await Promise.all([
-      drugHits.length ? Promise.resolve([]) : aiCandidates("WHODrug", drugText),
+      Promise.all(
+        productNames
+          .filter((name) => !drugHits.some((h) => h.sourceText === name))
+          .map(async (sourceText) =>
+            (await aiCandidates("WHODrug", sourceText)).map((candidate) => ({
+              ...candidate,
+              sourceText,
+            })),
+          ),
+      ).then((groups) => groups.flat()),
       Promise.all(uncoded.map((v) => aiCandidates("MedDRA", v))),
     ]);
-    const notAlreadyMatched =
-      (hits: { row: DictionaryTermRow }[]) => (candidate: { term: string }) =>
-        !hits.some((h) => h.row.term.toLowerCase() === candidate.term.toLowerCase());
-
     const suggestions: CodingSuggestion[] = [
-      ...drugHits.map(({ row, matchType, confidence }) => ({
+      ...drugHits.map(({ row, matchType, confidence, sourceText }) => ({
         id: newId("cs"),
-        sourceText: detail.product,
+        sourceText,
+        sourceScoped: true,
         kind: "DRUG" as const,
         term: row.term,
         code: row.code,
@@ -236,9 +246,10 @@ export const coding = {
         evidence: `Matched to the product dictionary entry "${row.term}".`,
         status: "PENDING" as const,
       })),
-      ...drugAi.filter(notAlreadyMatched(drugHits)).map((c) => ({
+      ...drugAi.map((c) => ({
         id: newId("cs"),
-        sourceText: detail.product,
+        sourceText: c.sourceText,
+        sourceScoped: true,
         kind: "DRUG" as const,
         term: c.term,
         code: AI_SUGGESTED_CODE,
@@ -394,6 +405,7 @@ export const coding = {
     const suggestion: CodingSuggestion = {
       id: newId("cs"),
       sourceText,
+      sourceScoped: true,
       kind,
       term: term.term,
       code: term.code,
@@ -444,64 +456,12 @@ async function setStatus(
   status: "ACCEPTED" | "REJECTED",
   rationale: string,
 ): Promise<CodingSuggestion> {
-  const rowId = `${caseId}:${suggestionId}`;
-  const { data, error } = await supabase
-    .from("pv_coding_suggestions")
-    .select("data")
-    .eq("id", rowId)
-    .maybeSingle();
+  const { data, error } = await supabase.rpc("pv_decide_coding", {
+    p_case: caseId,
+    p_id: suggestionId,
+    p_status: status,
+    p_reason: rationale,
+  });
   if (error) throw new Error(error.message);
-  if (!data) throw new Error("Coding suggestion not found");
-  const next = { ...(data.data as unknown as CodingSuggestion), status };
-  const { error: upErr } = await supabase
-    .from("pv_coding_suggestions")
-    .update({ data: toJson(next) })
-    .eq("id", rowId);
-  if (upErr) throw new Error(upErr.message);
-
-  const actor = currentActor();
-  const entry: CodingHistoryEntry = {
-    id: newId("ch"),
-    at: new Date().toISOString(),
-    user: actor.name,
-    action: status === "ACCEPTED" ? "Accepted coding suggestion" : "Rejected coding suggestion",
-    detail: `${next.dictionary} ${next.code} — ${next.term}. ${rationale}`,
-  };
-  // The decision is saved. Its history entry, its audit entry and the
-  // change to the case do not depend on one another, so they are written
-  // together rather than one after another (each is a round trip).
-  const writes: Promise<unknown>[] = [
-    (async () => {
-      await supabase
-        .from("pv_coding_history")
-        .insert({ id: entry.id, case_id: caseId, data: toJson(entry) });
-    })(),
-    recordAudit({
-      action: status === "ACCEPTED" ? "CODING_ACCEPTED" : "CODING_REJECTED",
-      entity: "Case",
-      entityId: caseId,
-      newValue: `${next.dictionary} ${next.code}`,
-      reason: rationale,
-    }),
-  ];
-  if (status === "ACCEPTED") {
-    // Accepting isn't just a status flag on the suggestion row — it has to
-    // actually change the case, or "accepted" doesn't mean anything to a
-    // reviewer reading the case detail page afterwards.
-    writes.push(
-      (async () => {
-        const { cases } = await import("./cases");
-        await cases.applyCodedTerm(caseId, next.kind, {
-          term: next.term,
-          code: next.code,
-          dictionary: next.dictionary,
-          dictionaryVersion: next.dictionaryVersion,
-          acceptedBy: actor.name,
-          acceptedAt: new Date().toISOString(),
-        });
-      })(),
-    );
-  }
-  await Promise.all(writes);
-  return next;
+  return data as unknown as CodingSuggestion;
 }

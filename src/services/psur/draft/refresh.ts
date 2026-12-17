@@ -40,6 +40,7 @@ export async function refreshDraftFacts(
     periodStart: draft.periodStart,
     dlp: draft.dlp,
     cases: allCases as CaseRecord[],
+    manualCaseIds: draft.manualCaseIds ?? [],
     signals: signalList,
     registrations: regs,
     organisation,

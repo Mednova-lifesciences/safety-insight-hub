@@ -5,7 +5,7 @@
  * reloads the demo PSURs. Refuses any organisation whose name does not say
  * it holds synthetic data only. Configuration and the audit trail are kept.
  *
- *   SUPABASE_URL=… SUPABASE_SERVICE_ROLE_KEY=… node scripts/seed/reset-test-org.mjs
+ *   SUPABASE_URL=… SUPABASE_SERVICE_ROLE_KEY=… node scripts/seed/reset-test-org.mjs [--staff]
  */
 import { execFileSync } from "node:child_process";
 import path from "node:path";
@@ -84,6 +84,35 @@ for (const [table, filter] of [
   );
   if (!r.ok) throw new Error(`${table}: ${r.status} ${await r.text()}`);
   console.log(`cleared ${table} (coded demo files)`);
+}
+
+// --staff: also the staff section's records (cases and their coding,
+// seriousness and follow-ups, PSUR drafts, case signals, registrations,
+// branches, drug catalog), for a clean staff journey run (e2e/flow-staff.cjs).
+if (process.argv.includes("--staff")) {
+  for (const [table, filter] of [
+    ["pv_coding_suggestions", ""],
+    ["pv_coding_history", ""],
+    ["pv_seriousness", ""],
+    ["pv_follow_ups", ""],
+    ["pv_cases", ""],
+    ["pv_psur_drafts", ""],
+    ["pv_signals", "&or=(data->>source.is.null,data->>source.neq.LINE_LIST)"],
+    ["pv_registrations", ""],
+    ["pv_branches", ""],
+    ["pv_products", ""],
+  ]) {
+    const r = await fetch(`${url}/rest/v1/${table}?organization_id=eq.${org.id}${filter}`, {
+      method: "DELETE",
+      headers,
+    });
+    if (r.status === 404) {
+      console.log(`skipped ${table} (not created yet)`);
+      continue;
+    }
+    if (!r.ok) throw new Error(`${table}: ${r.status} ${await r.text()}`);
+    console.log(`cleared ${table} (staff section)`);
+  }
 }
 
 const here = path.dirname(fileURLToPath(import.meta.url));
