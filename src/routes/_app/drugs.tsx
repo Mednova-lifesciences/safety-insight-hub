@@ -38,6 +38,8 @@ import {
   type ProductSearchProfile,
 } from "@/services/api/product-search-profile";
 
+import { ProductDocumentsButton } from "@/components/pv/product-documents-dialog";
+
 export const Route = createFileRoute("/_app/drugs")({
   head: () => ({
     meta: [
@@ -675,7 +677,7 @@ function DrugTable({
                   <TableHead>Strength</TableHead>
                   <TableHead>Route</TableHead>
                   <TableHead>Holder</TableHead>
-                  {canManage ? <TableHead className="w-20" /> : null}
+                  <TableHead className="w-48">Actions</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -698,11 +700,12 @@ function DrugTable({
                         <span className="text-muted-foreground">Not recorded</span>
                       )}
                     </TableCell>
-                    {canManage ? (
-                      <TableCell>
-                        <DrugFormDialog drug={d} onSaved={onSaved} />
-                      </TableCell>
-                    ) : null}
+                    <TableCell>
+                      <div className="flex items-center gap-1">
+                        <ProductDocumentsButton product={d} />
+                        {canManage ? <DrugFormDialog drug={d} onSaved={onSaved} /> : null}
+                      </div>
+                    </TableCell>
                   </TableRow>
                 ))}
               </TableBody>
