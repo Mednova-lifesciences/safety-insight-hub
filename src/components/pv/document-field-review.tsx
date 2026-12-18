@@ -142,6 +142,7 @@ function ProposalCard({
     displayFieldValue(proposal.currentValue) !== edit;
   const periodSpecific = proposal.target.domain === "draft" && proposal.target.scope === "PERIOD";
   const pending = proposal.review_status === "PENDING";
+  const needsReason = conflict || edited || proposal.target.domain === "psur";
   async function apply(action: "APPROVED" | "EDITED" | "REJECTED") {
     setBusy(true);
     try {
@@ -254,7 +255,7 @@ function ProposalCard({
           ) : null}
           <Input
             aria-label={`Reason for ${proposal.target.label}`}
-            placeholder={conflict || edited ? "Reason required" : "Approval note (optional)"}
+            placeholder={needsReason ? "Reason required" : "Approval note (optional)"}
             value={reason}
             onChange={(event) => setReason(event.target.value)}
           />
@@ -263,7 +264,7 @@ function ProposalCard({
               size="sm"
               disabled={
                 busy ||
-                ((conflict || edited) && !reason.trim()) ||
+                (needsReason && !reason.trim()) ||
                 (periodSpecific && (!periodStart || !periodEnd))
               }
               onClick={() => void apply(edited ? "EDITED" : "APPROVED")}

@@ -38,6 +38,8 @@ import {
   type ProductSearchProfile,
 } from "@/services/api/product-search-profile";
 
+import { profileForCatalogSave } from "@/services/api/product-profile-save";
+import registry from "@/shared/document-field-registry.json";
 import { ProductDocumentsButton } from "@/components/pv/product-documents-dialog";
 
 export const Route = createFileRoute("/_app/drugs")({
@@ -148,18 +150,7 @@ function DrugFormDialog({ drug, onSaved }: { drug?: CatalogDrug; onSaved: () => 
       } else {
         savedDrug = await productsApi.create(input);
       }
-      const profileToSave: ProductSearchProfile = {
-        ...profile,
-        productId: savedDrug.id,
-        registeredName: input.name,
-        activeIngredients: input.activeIngredient
-          ? input.activeIngredient.split(/[;,]/).map((value) => value.trim()).filter(Boolean)
-          : profile.activeIngredients,
-        strength: input.strength ?? profile.strength,
-        route: input.route ?? profile.route,
-        marketingAuthorizationHolder: input.holder ?? profile.marketingAuthorizationHolder ?? "",
-        manufacturer: profile.manufacturer || input.holder || "",
-      };
+      const profileToSave = profileForCatalogSave(profile, savedDrug.id, input, drug);
       await productSearchProfiles.save(profileToSave);
       if (savedDrug.id) {
         for (const identifier of identifiers) {
@@ -384,6 +375,16 @@ function DrugFormDialog({ drug, onSaved }: { drug?: CatalogDrug; onSaved: () => 
                 </div>
               </div>
             ) : null}
+            <details className="space-y-3">
+              <summary className="cursor-pointer text-sm font-medium">Additional product / search fields</summary>
+              <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                {registry.filter((field) => field.domain === "profile" && !["productType", "inn", "genericName", "combinationIngredients", "saltForms", "manufacturer"].includes(field.path[0]!)).map((field) => {
+                  const key = field.path[0] as keyof ProductSearchProfile;
+                  const value = profile[key];
+                  return <div key={key} className="space-y-1.5"><Label htmlFor={`profile-detail-${key}`}>{field.label}{field.valueType === "array" ? " (comma separated)" : ""}</Label><Input id={`profile-detail-${key}`} value={Array.isArray(value) ? value.join(", ") : value} onChange={(event) => setProfile((current) => ({ ...current, [key]: field.valueType === "array" ? event.target.value.split(",").map((item) => item.trim()).filter(Boolean) : event.target.value }))} /></div>;
+                })}
+              </div>
+            </details>
             <div className="space-y-2">
               <div className="flex items-center justify-between">
                 <Label>Maintained identifiers</Label>

@@ -20,6 +20,7 @@ try:
   cursor.execute("select to_regclass('public.pv_product_document_field_proposals')")
   if cursor.fetchone()[0] is None:
    cursor.execute((Path(__file__).resolve().parents[1]/"supabase/migrations/20261218000600_apply_document_evidence.sql").read_text(encoding="utf-8"))
+  cursor.execute((Path(__file__).resolve().parents[1]/"supabase/migrations/20261218000700_require_schedule_approval_rationale.sql").read_text(encoding="utf-8"))
   cursor.execute("""select p.id,p.organization_id,e.id,e.document_id,e.document_version_id,e.product_id
   from public.profiles p join public.pv_product_document_extractions e on e.organization_id=p.organization_id
   join public.pv_product_documents d on d.id=e.document_id and d.current_version_id=e.document_version_id
