@@ -1,3 +1,4 @@
+import { DocumentBulkApproval } from "./document-bulk-approval";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -37,7 +38,7 @@ export function DocumentFieldReview({ productId }: { productId: string }) {
     ]);
   }
   if (query.isPending)
-    return <p className="text-sm text-muted-foreground">Loading document field proposals?</p>;
+    return <p className="text-sm text-muted-foreground">Loading document field proposals...</p>;
   if (query.error)
     return (
       <p role="alert" className="text-sm text-destructive">
@@ -63,6 +64,9 @@ export function DocumentFieldReview({ productId }: { productId: string }) {
           Missing source information stays blank.
         </p>
       </div>
+      {role === "PV_MANAGER" ? (
+        <DocumentBulkApproval proposals={proposals} onApplied={updated} />
+      ) : null}
       <div className="flex flex-wrap gap-2">
         {[["all", "All fields"], ...Object.entries(DOMAINS)].map(([value, label]) => (
           <Button
@@ -76,7 +80,7 @@ export function DocumentFieldReview({ productId }: { productId: string }) {
         ))}
       </div>
       <p className="text-sm">
-        {proposals.filter((proposal) => proposal.review_status === "APPLIED").length} applied ?{" "}
+        {proposals.filter((proposal) => proposal.review_status === "APPLIED").length} applied |{" "}
         {proposals.filter((proposal) => proposal.review_status === "PENDING").length} awaiting
         approval
       </p>
@@ -87,7 +91,7 @@ export function DocumentFieldReview({ productId }: { productId: string }) {
       ) : null}
       {!proposals.length ? (
         <p className="text-sm text-muted-foreground">
-          Use ?Extract application fields? on a processed document to prepare catalogue, schedule
+          Use "Extract application fields" on a processed document to prepare catalogue, schedule
           and draft proposals from its saved text.
         </p>
       ) : null}

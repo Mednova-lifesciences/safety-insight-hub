@@ -1298,6 +1298,8 @@ export type Database = {
       [_ in never]: never;
     };
     Functions: {
+      apply_product_document_proposals: { Args: { p_items: Json; p_reason?: string | null }; Returns: Json }
+
       apply_product_document_proposal: {
         Args: { p_proposal_id: string; p_action: string; p_expected_current_value: Json; p_edited_value?: Json | null; p_reason?: string | null; p_period_start?: string | null; p_period_end?: string | null }
         Returns: Json

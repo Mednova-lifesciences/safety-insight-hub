@@ -124,6 +124,19 @@ export const documentFieldReview = {
     if (error) throw new Error(error.message);
     return data;
   },
+  applyAll: async (items: import("./document-bulk-review").BulkDecision[], reason: string) => {
+    const { data, error } = await supabase.rpc("apply_product_document_proposals", {
+      p_items: items as never,
+      p_reason: reason.trim() || null,
+    });
+    if (error) throw new Error(error.message);
+    return data as {
+      status: string;
+      fields: number;
+      appliedDecisions: number;
+      alreadyApplied: number;
+    };
+  },
   enrich: (versionId: string) =>
     apiRequest("/api/ai/product-documents/enrich-version", {
       method: "POST",
