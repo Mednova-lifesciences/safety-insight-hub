@@ -13,12 +13,13 @@ from typing import Optional
 
 import httpx
 from fastapi import APIRouter, Header, HTTPException, BackgroundTasks
-from openai import AsyncOpenAI
+from openai import AsyncOpenAI, BadRequestError
 from fastapi import Depends
 from pydantic import BaseModel, Field
 
 from ..dependencies import AuthenticatedUser, get_current_user
 from ..ai.pdf_text import extract_pdf_text, split_into_chunks, chunk_page_range
+from ..ai.embedding_chunks import embedding_chunks
 from ..ai.document_proposals import build_proposals, extraction_instructions, SCHEMA_VERSION, approved_draft_inputs
 from ..ai.product_document_evidence import unpack_fields, field_evidence
 from ..ai.client import is_ai_configured, structured_completion
@@ -141,8 +142,8 @@ def _extract_docx(raw: bytes) -> str:
             "| " + " | ".join("---" for _ in padded[0]) + " |",
         ]
         lines.extend("| " + " | ".join(row) + " |" for row in padded[1:])
-        parts.append(f"[TABLE {table_index}]\\n" + "\\n".join(lines) + f"\\n[END TABLE]")
-    return "\\n\\n".join(parts)
+        parts.append(f"[TABLE {table_index}]\n" + "\n".join(lines) + f"\n[END TABLE]")
+    return "\n\n".join(parts)
 
 
 def _extract_spreadsheet(raw: bytes, filename: str) -> str:
@@ -170,15 +171,7 @@ def _extract_spreadsheet(raw: bytes, filename: str) -> str:
 
 
 def _chunk_text(text: str) -> list[dict]:
-    chunks = split_into_chunks(text)
-    return [
-        {
-            "sequence": index,
-            "content": chunk,
-        }
-        for index, chunk in enumerate(chunks)
-    ]
-
+    return embedding_chunks(text)
 
 async def _extract_image(raw: bytes, filename: str) -> tuple[str, int]:
     if not is_ai_configured():
@@ -335,34 +328,58 @@ async def _structured_extract(category: str, text: str) -> tuple[dict, str, str]
 
 
 async def _embed_chunks(chunks: list[dict]) -> list[list[float]]:
-    if not is_ai_configured():
-        raise HTTPException(503, "Embedding provider is not configured.")
+    if not is_ai_configured(): raise HTTPException(503, "Embedding provider is not configured.")
     client = AsyncOpenAI(api_key=os.environ["OPENAI_API_KEY"], max_retries=0)
-    last_error: Exception | None = None
-    response = None
-    for attempt in range(3):
-        try:
-            response = await client.embeddings.create(
-                model=EMBEDDING_MODEL,
-                input=[chunk["content"] for chunk in chunks],
-                timeout=60,
-            )
-            break
-        except Exception as error:
-            last_error = error
-            if attempt < 2:
-                import asyncio
-                await asyncio.sleep(1 * (attempt + 1))
-    if response is None:
-        raise RuntimeError(f"Embedding provider failed after retries: {type(last_error).__name__}")
-    vectors = [item.embedding for item in response.data]
-    if len(vectors) != len(chunks):
-        raise RuntimeError("Embedding provider returned an unexpected number of vectors.")
-    if EMBEDDING_DIMENSION and len(vectors[0]) != EMBEDDING_DIMENSION:
-        raise RuntimeError(
-            f"Embedding dimension mismatch: expected {EMBEDDING_DIMENSION}, received {len(vectors[0])}"
-        )
+    vectors = []
+    for offset in range(0, len(chunks), 32):
+        batch = chunks[offset:offset + 32]
+        response = None
+        last_error = None
+        for attempt in range(3):
+            try:
+                response = await client.embeddings.create(model=EMBEDDING_MODEL,
+                    input=[chunk["content"] for chunk in batch], timeout=60)
+                break
+            except BadRequestError:
+                raise RuntimeError("Embedding provider rejected the input; retrying an unchanged request cannot fix it.") from None
+            except Exception as error:
+                last_error = error
+                if attempt < 2:
+                    import asyncio
+                    await asyncio.sleep(attempt + 1)
+        if response is None: raise RuntimeError(f"Embedding provider failed after retries: {type(last_error).__name__}")
+        ordered = sorted(response.data, key=lambda item: item.index)
+        if [item.index for item in ordered] != list(range(len(batch))): raise RuntimeError("Unexpected embedding indices.")
+        for item in ordered:
+            if EMBEDDING_DIMENSION and len(item.embedding) != EMBEDDING_DIMENSION: raise RuntimeError("Embedding dimension mismatch.")
+            vectors.append(item.embedding)
     return vectors
+
+
+async def _index_saved_text(job: dict, text: str) -> int:
+    chunks = _chunk_text(text)
+    response = await _rest("GET", "/rest/v1/pv_product_document_chunks", params={
+        "document_version_id": "eq." + job["document_version_id"], "select": "id,content_hash,chunk_sequence,embedding"})
+    existing = response.json()
+    by_sequence = {row["chunk_sequence"]: row for row in existing}
+    pending = []
+    for chunk in chunks:
+        chunk["content_hash"] = hashlib.sha256(chunk["content"].encode("utf-8")).hexdigest()
+        saved = by_sequence.get(chunk["sequence"])
+        if saved and saved["content_hash"] != chunk["content_hash"]:
+            raise HTTPException(409, "Existing chunk boundaries differ; preserve the existing index and review reindexing.")
+        if not saved or not saved.get("embedding"): pending.append(chunk)
+    vectors = await _embed_chunks(pending) if pending else []
+    for chunk, vector in zip(pending, vectors):
+        start, end = chunk_page_range(chunk["content"])
+        await _rest("POST", "/rest/v1/pv_product_document_chunks",
+            params={"on_conflict": "document_version_id,chunk_sequence"}, prefer="resolution=merge-duplicates",
+            json_body={"id": by_sequence.get(chunk["sequence"], {}).get("id") or "pdc-" + str(uuid.uuid5(uuid.NAMESPACE_URL, job["document_version_id"] + chunk["content_hash"])),
+                **{key: job[key] for key in ("organization_id", "product_id", "document_id", "document_version_id")},
+                "chunk_sequence": chunk["sequence"], "page_start": start, "page_end": end,
+                "content": chunk["content"], "content_hash": chunk["content_hash"], "embedding": vector,
+                "embedding_model": EMBEDDING_MODEL, "embedding_dimension": EMBEDDING_DIMENSION, "processing_version": PROCESSING_VERSION})
+    return len(chunks)
 
 
 async def _publish_field_proposals(context: dict, extraction_id: str, payload: dict, text: str) -> int:
@@ -755,85 +772,84 @@ async def _process_document_job(job: dict) -> dict:
         ):
             raise HTTPException(403, "Document job context is inconsistent.")
         category = str(document.get("category") or "OTHER")
-        raw = await _download_storage_object(str(version["storage_path"]))
-        original_filename = str(version["original_filename"])
-
-        text, source_pages, extracted_pages, extraction_status = await _extract_text(raw, original_filename)
-        content_hash = hashlib.sha256(text.encode("utf-8")).hexdigest() if text else None
-
-        extracted_fields: dict = {}
-        conflicts: list = []
-        ai_model = ""
-        prompt_version = ""
-        if text and extraction_status in ("COMPLETED", "PARTIAL"):
-            extracted_fields, ai_model, prompt_version = await _structured_extract(category, text)
-            if isinstance(extracted_fields, dict) and "conflicts" in extracted_fields:
-                conflicts = extracted_fields.pop("conflicts", []) if isinstance(extracted_fields.get("conflicts"), list) else []
-
-        extraction_payload = extracted_fields
-        extracted_fields = unpack_fields(extracted_fields)
-        extraction_id = f"pde-{uuid.uuid4()}"
-        if "[OCR]" in text:
-            extraction_confidence = 0.80 if extraction_status == "COMPLETED" else 0.60
-        elif extraction_status == "COMPLETED":
-            extraction_confidence = 0.95
-        elif extraction_status == "PARTIAL":
-            extraction_confidence = 0.70
+        response = await _rest("GET", "/rest/v1/pv_product_document_extractions", params={
+            "organization_id": "eq." + job["organization_id"], "document_version_id": "eq." + job["document_version_id"], "select": "*"})
+        saved = response.json()
+        if saved and saved[0].get("extraction_status") == "COMPLETED" and saved[0].get("extracted_text"):
+            cached = saved[0]
+            text = cached["extracted_text"]
+            extraction_status = cached["extraction_status"]
+            extraction_id = cached["id"]
+            extracted_fields = cached["extracted_fields"]
+            ai_model = cached.get("ai_model")
+            prompt_version = cached.get("prompt_version")
+            context = cached.get("source_context") or {}
+            if not context.get("document_period"):
+                prior = await _rest("GET", "/rest/v1/pv_product_document_field_proposals", params={
+                    "document_version_id": "eq." + job["document_version_id"], "period_start": "not.is.null", "select": "period_start,period_end", "limit": "1"})
+                periods = prior.json()
+                if periods: context = {"document_period": {"start": periods[0]["period_start"], "end": periods[0]["period_end"]}}
+            extraction_payload = {"extracted_fields": extracted_fields, **context}
         else:
-            extraction_confidence = None
-        await _rest(
-            "POST",
-            "/rest/v1/pv_product_document_extractions",
-            prefer="resolution=merge-duplicates",
-            json_body={
-                "id": extraction_id,
-                "organization_id": job["organization_id"],
-                "product_id": job["product_id"],
-                "document_id": job["document_id"],
-                "document_version_id": job["document_version_id"],
-                "category": category,
-                "extracted_fields": extracted_fields,
-                "conflicts": conflicts,
-                "extracted_text": text[:800_000] if text else None,
-                "extraction_status": extraction_status,
-                "source_page_count": source_pages,
-                "extracted_page_count": extracted_pages,
-                "ai_model": ai_model or None,
-                "prompt_version": prompt_version or None,
-                "content_hash": content_hash,
-                "confidence": extraction_confidence,
-            },
-        )
+            if saved and saved[0].get("review_status") != "UNREVIEWED":
+                raise HTTPException(409, "Reviewed partial extraction must not be overwritten.")
+            raw = await _download_storage_object(str(version["storage_path"]))
+            original_filename = str(version["original_filename"])
+
+            text, source_pages, extracted_pages, extraction_status = await _extract_text(raw, original_filename)
+            content_hash = hashlib.sha256(text.encode("utf-8")).hexdigest() if text else None
+
+            extracted_fields: dict = {}
+            conflicts: list = []
+            ai_model = ""
+            prompt_version = ""
+            if text and extraction_status in ("COMPLETED", "PARTIAL"):
+                extracted_fields, ai_model, prompt_version = await _structured_extract(category, text)
+                if isinstance(extracted_fields, dict) and "conflicts" in extracted_fields:
+                    conflicts = extracted_fields.pop("conflicts", []) if isinstance(extracted_fields.get("conflicts"), list) else []
+
+            extraction_payload = extracted_fields
+            extracted_fields = unpack_fields(extracted_fields)
+            extraction_id = saved[0]["id"] if saved else f"pde-{uuid.uuid4()}"
+            if "[OCR]" in text:
+                extraction_confidence = 0.80 if extraction_status == "COMPLETED" else 0.60
+            elif extraction_status == "COMPLETED":
+                extraction_confidence = 0.95
+            elif extraction_status == "PARTIAL":
+                extraction_confidence = 0.70
+            else:
+                extraction_confidence = None
+            await _rest(
+                "POST",
+                "/rest/v1/pv_product_document_extractions",
+                params={"on_conflict": "organization_id,document_version_id"},
+                prefer="resolution=merge-duplicates",
+                json_body={
+                    "id": extraction_id,
+                    "organization_id": job["organization_id"],
+                    "product_id": job["product_id"],
+                    "document_id": job["document_id"],
+                    "document_version_id": job["document_version_id"],
+                    "category": category,
+                    "extracted_fields": extracted_fields,
+                    "source_context": {"document_period": extraction_payload.get("document_period") or {}, "missing_fields": extraction_payload.get("missing_fields") or []},
+                    "conflicts": conflicts,
+                    "extracted_text": text[:800_000] if text else None,
+                    "extraction_status": extraction_status,
+                    "source_page_count": source_pages,
+                    "extracted_page_count": extracted_pages,
+                    "ai_model": ai_model or None,
+                    "prompt_version": prompt_version or None,
+                    "content_hash": content_hash,
+                    "confidence": extraction_confidence,
+                },
+            )
 
         await _persist_field_evidence(job, extracted_fields, text, ai_model or None, prompt_version or None)
         await _publish_field_proposals(job, extraction_id, extraction_payload, text)
 
         if text and extraction_status == "COMPLETED":
-            chunks = _chunk_text(text)
-            vectors = await _embed_chunks(chunks)
-            for chunk, vector in zip(chunks, vectors):
-                chunk_hash = hashlib.sha256(chunk["content"].encode("utf-8")).hexdigest()
-                await _rest(
-                    "POST",
-                    "/rest/v1/pv_product_document_chunks",
-                    prefer="resolution=merge-duplicates",
-                    json_body={
-                        "id": f"pdc-{uuid.uuid4()}",
-                        "organization_id": job["organization_id"],
-                        "product_id": job["product_id"],
-                        "document_id": job["document_id"],
-                        "document_version_id": job["document_version_id"],
-                        "chunk_sequence": chunk["sequence"],
-                        "page_start": chunk_page_range(chunk["content"])[0],
-                        "page_end": chunk_page_range(chunk["content"])[1],
-                        "content": chunk["content"],
-                        "content_hash": chunk_hash,
-                        "embedding": vector,
-                        "embedding_model": EMBEDDING_MODEL,
-                        "embedding_dimension": EMBEDDING_DIMENSION,
-                        "processing_version": PROCESSING_VERSION,
-                    },
-                )
+            await _index_saved_text(job, text)
 
         await _set_job(
             job_id,

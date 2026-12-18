@@ -51,6 +51,7 @@ export interface ProductDocumentProcessingStatus {
   documentId: string;
   documentVersionId: string;
   jobStatus: "QUEUED" | "RUNNING" | "COMPLETED" | "FAILED" | "CANCELLED";
+  jobType?: string;
   extractionStatus?:
     "QUEUED" | "PROCESSING" | "COMPLETED" | "PARTIAL" | "FAILED" | "SCANNED_TEXT_NOT_FOUND";
   errorMessage?: string;
@@ -510,7 +511,7 @@ export const productDocuments = {
     const organizationId = await readOrganizationId(productId);
     const { data: jobRows, error: jobError } = await supabase
       .from("pv_product_document_jobs")
-      .select("document_id,document_version_id,status,error_message")
+      .select("document_id,document_version_id,status,error_message,job_type")
       .eq("organization_id", organizationId)
       .eq("product_id", productId)
       .order("created_at", { ascending: false });
@@ -537,6 +538,7 @@ export const productDocuments = {
         documentId: String(row.document_id),
         documentVersionId: String(row.document_version_id),
         jobStatus: row.status as ProductDocumentProcessingStatus["jobStatus"],
+        jobType: row.job_type ?? "EXTRACT_CHUNK_EMBED",
         ...(extractionStatus ? { extractionStatus } : {}),
         ...(row.error_message ? { errorMessage: String(row.error_message) } : {}),
       };

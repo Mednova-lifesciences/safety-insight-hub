@@ -416,7 +416,7 @@ export function ProductDocumentsButton({ product }: { product: CatalogDrug }) {
                     ) : null}
 
                     {current && (role === "PV_MANAGER" || role === "PV_COORDINATOR") ? <div className="mt-3 flex flex-wrap gap-2">
-                      {processing?.extractionStatus === "COMPLETED" ? <Button size="sm" variant="outline" disabled={busyVersion === current.id || processing?.jobStatus === "RUNNING"} onClick={() => void runVersion(current.id, true)}>Extract application fields</Button> : <Button size="sm" variant="outline" disabled={busyVersion === current.id || processing?.jobStatus === "RUNNING"} onClick={() => void runVersion(current.id, false)}>Process / retry</Button>}
+                      {processing?.extractionStatus === "COMPLETED" && (processing.jobStatus !== "FAILED" || processing.jobType === "ENRICH_FIELDS") ? <Button size="sm" variant="outline" disabled={busyVersion === current.id || processing?.jobStatus === "RUNNING"} onClick={() => void runVersion(current.id, true)}>Extract application fields</Button> : <Button size="sm" variant="outline" disabled={busyVersion === current.id || processing?.jobStatus === "RUNNING"} onClick={() => void runVersion(current.id, false)}>Process / retry</Button>}
                     </div> : null}
 
                     {document.versions.length > 0 ? (
