@@ -285,11 +285,24 @@ async def _structured_extract(category: str, text: str) -> tuple[dict, str, str]
 async def _embed_chunks(chunks: list[dict]) -> list[list[float]]:
     if not is_ai_configured():
         raise HTTPException(503, "Embedding provider is not configured.")
-    client = AsyncOpenAI(api_key=os.environ["OPENAI_API_KEY"])
-    response = await client.embeddings.create(
-        model=EMBEDDING_MODEL,
-        input=[chunk["content"] for chunk in chunks],
-    )
+    client = AsyncOpenAI(api_key=os.environ["OPENAI_API_KEY"], max_retries=0)
+    last_error: Exception | None = None
+    response = None
+    for attempt in range(3):
+        try:
+            response = await client.embeddings.create(
+                model=EMBEDDING_MODEL,
+                input=[chunk["content"] for chunk in chunks],
+                timeout=60,
+            )
+            break
+        except Exception as error:
+            last_error = error
+            if attempt < 2:
+                import asyncio
+                await asyncio.sleep(1 * (attempt + 1))
+    if response is None:
+        raise RuntimeError(f"Embedding provider failed after retries: {type(last_error).__name__}")
     vectors = [item.embedding for item in response.data]
     if len(vectors) != len(chunks):
         raise RuntimeError("Embedding provider returned an unexpected number of vectors.")
@@ -390,7 +403,7 @@ async def process_next(x_worker_secret: Optional[str] = Header(default=None)) ->
         conflicts: list = []
         ai_model = ""
         prompt_version = ""
-        if text and extraction_status == "COMPLETED":
+        if text and extraction_status in ("COMPLETED", "PARTIAL"):
             extracted_fields, ai_model, prompt_version = await _structured_extract(category, text)
             if isinstance(extracted_fields, dict) and "conflicts" in extracted_fields:
                 conflicts = extracted_fields.pop("conflicts", []) if isinstance(extracted_fields.get("conflicts"), list) else []

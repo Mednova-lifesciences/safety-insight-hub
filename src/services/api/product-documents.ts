@@ -486,12 +486,6 @@ export const productDocuments = {
     } catch (error) {
       if (completed)
         throw new Error(
-          error instanceof Error
-            ? error.message
-            : "The replacement completed but its metadata could not be read.",
-        );
-      if (completed)
-        throw new Error(
           errorMessage(error, "The replacement completed but its metadata could not be read."),
         );
       try {
