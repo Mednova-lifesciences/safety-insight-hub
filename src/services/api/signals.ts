@@ -3,6 +3,24 @@ import { currentActor, newId, recordAudit, toJson } from "./db";
 import { normalizeLiteratureSourceUrl } from "@/services/literature/screener";
 import type { Signal } from "@/types/pv";
 
+export interface DocumentSafetyCandidate {
+  id: string;
+  productId: string | null;
+  documentId: string | null;
+  documentVersionId: string | null;
+  chunkId: string | null;
+  finding: string;
+  sourceExcerpt: string | null;
+  pageNumber: number | null;
+  sectionReference: string | null;
+  candidateStatus: "CANDIDATE" | "FLAGGED" | "DISMISSED" | "UNDER_ASSESSMENT";
+  priority: string | null;
+  assignedReviewerId: string | null;
+  reviewerNote: string | null;
+  existingSignalId: string | null;
+  createdAt: string;
+}
+
 const norm = (s: string) => s.trim().toLowerCase();
 
 /**
@@ -307,6 +325,63 @@ export const signals = {
       reason: "AI-assisted document finding requires human assessment",
     });
     return id;
+  },
+
+  documentCandidates: async (): Promise<DocumentSafetyCandidate[]> => {
+    const { data, error } = await supabase
+      .from("pv_safety_candidates")
+      .select(
+        "id,product_id,document_id,document_version_id,chunk_id,finding,source_excerpt,page_number,section_reference,candidate_status,priority,assigned_reviewer_id,reviewer_note,existing_signal_id,created_at",
+      )
+      .order("created_at", { ascending: false });
+    if (error) throw new Error(error.message);
+    return (data ?? []).map((row) => ({
+      id: String(row.id),
+      productId: row.product_id ? String(row.product_id) : null,
+      documentId: row.document_id ? String(row.document_id) : null,
+      documentVersionId: row.document_version_id ? String(row.document_version_id) : null,
+      chunkId: row.chunk_id ? String(row.chunk_id) : null,
+      finding: String(row.finding),
+      sourceExcerpt: row.source_excerpt ? String(row.source_excerpt) : null,
+      pageNumber: typeof row.page_number === "number" ? row.page_number : null,
+      sectionReference: row.section_reference ? String(row.section_reference) : null,
+      candidateStatus: row.candidate_status as DocumentSafetyCandidate["candidateStatus"],
+      priority: row.priority ? String(row.priority) : null,
+      assignedReviewerId: row.assigned_reviewer_id ? String(row.assigned_reviewer_id) : null,
+      reviewerNote: row.reviewer_note ? String(row.reviewer_note) : null,
+      existingSignalId: row.existing_signal_id ? String(row.existing_signal_id) : null,
+      createdAt: String(row.created_at),
+    }));
+  },
+
+  reviewDocumentCandidate: async (input: {
+    candidateId: string;
+    status: "FLAGGED" | "DISMISSED" | "UNDER_ASSESSMENT";
+    note: string;
+    priority?: string;
+    existingSignalId?: string;
+  }): Promise<void> => {
+    if (!input.note.trim()) throw new Error("A documented review note is required.");
+    const { error } = await supabase
+      .from("pv_safety_candidates")
+      .update({
+        candidate_status: input.status,
+        reviewer_note: input.note.trim(),
+        priority: input.priority ?? null,
+        existing_signal_id: input.existingSignalId ?? null,
+        reviewer_id: currentActor().name,
+        reviewed_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", input.candidateId);
+    if (error) throw new Error(error.message);
+    await recordAudit({
+      action: "DOCUMENT_SAFETY_CANDIDATE_REVIEWED",
+      entity: "SafetyCandidate",
+      entityId: input.candidateId,
+      newValue: input.status,
+      reason: input.note.trim(),
+    });
   },
 
   /**

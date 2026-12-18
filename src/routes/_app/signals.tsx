@@ -3,7 +3,7 @@ import { PermissionGate } from "@/components/pv/permission-gate";
 import { ChevronRight, RefreshCw } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
-import { signals as signalsApi } from "@/services/api/signals";
+import { signals as signalsApi, type DocumentSafetyCandidate } from "@/services/api/signals";
 import { cases as casesApi } from "@/services/api/cases";
 import { demoCases, demoSignals } from "@/services/demo/dataset";
 import {
@@ -565,9 +565,134 @@ function SignalsPage() {
             );
           }}
         </QueryBoundary>
+        <DocumentCandidateReview />
         <BatchBranchClusters />
       </div>
     </>
+  );
+}
+
+function DocumentCandidateReview() {
+  const canDecide = usePermission("signal.decide");
+  const candidatesQuery = usePvQuery(
+    ["document-safety-candidates"],
+    () => signalsApi.documentCandidates(),
+    () => [] as DocumentSafetyCandidate[],
+  );
+  const [notes, setNotes] = useState<Record<string, string>>({});
+  const [priorities, setPriorities] = useState<Record<string, string>>({});
+
+  async function review(
+    candidate: DocumentSafetyCandidate,
+    status: "FLAGGED" | "DISMISSED" | "UNDER_ASSESSMENT",
+  ) {
+    try {
+      await signalsApi.reviewDocumentCandidate({
+        candidateId: candidate.id,
+        status,
+        note: notes[candidate.id] ?? "",
+        priority: priorities[candidate.id] || undefined,
+      });
+      toast.success("Document safety candidate review recorded.");
+      candidatesQuery.refetch();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Candidate review failed.");
+    }
+  }
+
+  return (
+    <Section
+      className="mt-4"
+      title="Document-derived safety candidates"
+      description="AI-assisted observations remain candidates until an authorised reviewer assesses them."
+    >
+      <QueryBoundary query={candidatesQuery} loadingLabel="Loading document candidates">
+        {(candidates) =>
+          candidates.length === 0 ? (
+            <EmptyState title="No document-derived candidates" />
+          ) : (
+            <ul className="space-y-2">
+              {candidates.map((candidate) => (
+                <li key={candidate.id} className="rounded-md border border-border p-3">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium">{candidate.finding}</p>
+                      {candidate.sourceExcerpt ? (
+                        <blockquote className="mt-1 border-l-2 border-border pl-2 text-xs text-muted-foreground">
+                          {candidate.sourceExcerpt}
+                        </blockquote>
+                      ) : null}
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        Document {candidate.documentId ?? "unknown"} · Version{" "}
+                        {candidate.documentVersionId ?? "unknown"}
+                        {candidate.pageNumber ? ` · Page ${candidate.pageNumber}` : ""}
+                        {candidate.sectionReference ? ` · ${candidate.sectionReference}` : ""}
+                      </p>
+                    </div>
+                    <StatusPill
+                      tone={candidate.candidateStatus === "DISMISSED" ? "neutral" : "warning"}
+                    >
+                      {candidate.candidateStatus.replaceAll("_", " ").toLowerCase()}
+                    </StatusPill>
+                  </div>
+                  {candidate.candidateStatus !== "DISMISSED" ? (
+                    <div className="mt-3 grid gap-2 sm:grid-cols-[10rem_1fr_auto]">
+                      <Input
+                        value={priorities[candidate.id] ?? ""}
+                        onChange={(event) =>
+                          setPriorities((values) => ({
+                            ...values,
+                            [candidate.id]: event.target.value,
+                          }))
+                        }
+                        placeholder="Priority"
+                        disabled={!canDecide}
+                      />
+                      <Textarea
+                        value={notes[candidate.id] ?? ""}
+                        onChange={(event) =>
+                          setNotes((values) => ({
+                            ...values,
+                            [candidate.id]: event.target.value,
+                          }))
+                        }
+                        placeholder="Assessment note"
+                        disabled={!canDecide}
+                      />
+                      <div className="flex flex-wrap gap-1">
+                        <Button
+                          size="sm"
+                          disabled={!canDecide}
+                          onClick={() => void review(candidate, "FLAGGED")}
+                        >
+                          Flag
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={!canDecide}
+                          onClick={() => void review(candidate, "UNDER_ASSESSMENT")}
+                        >
+                          Assess
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          disabled={!canDecide}
+                          onClick={() => void review(candidate, "DISMISSED")}
+                        >
+                          Dismiss
+                        </Button>
+                      </div>
+                    </div>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          )
+        }
+      </QueryBoundary>
+    </Section>
   );
 }
 
