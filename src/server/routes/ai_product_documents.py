@@ -18,7 +18,8 @@ from fastapi import Depends
 from pydantic import BaseModel, Field
 
 from ..dependencies import AuthenticatedUser, get_current_user
-from ..ai.pdf_text import extract_pdf_text, split_into_chunks
+from ..ai.pdf_text import extract_pdf_text, split_into_chunks, chunk_page_range
+from ..ai.product_document_evidence import unpack_fields, field_evidence
 from ..ai.client import is_ai_configured, structured_completion
 
 logger = logging.getLogger(__name__)
@@ -366,6 +367,25 @@ async def _embed_chunks(chunks: list[dict]) -> list[list[float]]:
             f"Embedding dimension mismatch: expected {EMBEDDING_DIMENSION}, received {len(vectors[0])}"
         )
     return vectors
+
+
+async def _persist_field_evidence(context: dict, fields: dict, text: str, model, prompt) -> int:
+    count = 0
+    for key, value in fields.items():
+        evidence = field_evidence(value, text)
+        await _rest(
+            "POST", "/rest/v1/pv_product_document_field_provenance",
+            params={"on_conflict": "organization_id,document_version_id,field_key"},
+            prefer="resolution=ignore-duplicates",
+            json_body={
+                "id": "pdfp-" + str(uuid.uuid5(uuid.NAMESPACE_URL, context["document_version_id"] + ":" + key)),
+                **{name: context[name] for name in ("organization_id", "product_id", "document_id", "document_version_id")},
+                "field_key": key, **evidence, "ai_model": model,
+                "prompt_version": prompt, "validation_status": "PENDING",
+            },
+        )
+        count += 1
+    return count
 
 
 async def _set_job(job_id: str, payload: dict) -> None:
@@ -733,6 +753,7 @@ async def process_next(x_worker_secret: Optional[str] = Header(default=None)) ->
             if isinstance(extracted_fields, dict) and "conflicts" in extracted_fields:
                 conflicts = extracted_fields.pop("conflicts", []) if isinstance(extracted_fields.get("conflicts"), list) else []
 
+        extracted_fields = unpack_fields(extracted_fields)
         extraction_id = f"pde-{uuid.uuid4()}"
         if "[OCR]" in text:
             extraction_confidence = 0.80 if extraction_status == "COMPLETED" else 0.60
@@ -766,27 +787,7 @@ async def process_next(x_worker_secret: Optional[str] = Header(default=None)) ->
             },
         )
 
-        if isinstance(extracted_fields, dict):
-            for field_key, normalized in extracted_fields.items():
-                if field_key == "conflicts":
-                    continue
-                await _rest(
-                    "POST",
-                    "/rest/v1/pv_product_document_field_provenance",
-                    prefer="resolution=merge-duplicates",
-                    json_body={
-                        "id": f"pdfp-{uuid.uuid4()}",
-                        "organization_id": job["organization_id"],
-                        "product_id": job["product_id"],
-                        "document_id": job["document_id"],
-                        "document_version_id": job["document_version_id"],
-                        "field_key": str(field_key),
-                        "normalized_value": normalized,
-                        "ai_model": ai_model or None,
-                        "prompt_version": prompt_version or None,
-                        "validation_status": "PENDING",
-                    },
-                )
+        await _persist_field_evidence(job, extracted_fields, text, ai_model or None, prompt_version or None)
 
         if text and extraction_status == "COMPLETED":
             chunks = _chunk_text(text)
@@ -804,6 +805,8 @@ async def process_next(x_worker_secret: Optional[str] = Header(default=None)) ->
                         "document_id": job["document_id"],
                         "document_version_id": job["document_version_id"],
                         "chunk_sequence": chunk["sequence"],
+                        "page_start": chunk_page_range(chunk["content"])[0],
+                        "page_end": chunk_page_range(chunk["content"])[1],
                         "content": chunk["content"],
                         "content_hash": chunk_hash,
                         "embedding": vector,
@@ -817,8 +820,8 @@ async def process_next(x_worker_secret: Optional[str] = Header(default=None)) ->
             job_id,
             {
                 "status": "COMPLETED",
-                "completed_at": now,
-                "updated_at": now,
+                "completed_at": datetime.now(timezone.utc).isoformat(),
+                "updated_at": datetime.now(timezone.utc).isoformat(),
                 "error_code": None,
                 "error_message": None,
                 "data": {"extraction_status": extraction_status},
@@ -837,3 +840,49 @@ async def process_next(x_worker_secret: Optional[str] = Header(default=None)) ->
             },
         )
         return {"processed": True, "job_id": job_id, "status": "FAILED", "error": str(error)}
+
+
+class ReconcileEvidenceRequest(BaseModel):
+    organization_id: str = Field(min_length=1)
+    product_id: str = Field(min_length=1)
+    document_version_id: str = Field(min_length=1)
+
+
+@router.post("/worker/reconcile-evidence")
+async def reconcile_evidence(request: ReconcileEvidenceRequest, x_worker_secret: Optional[str] = Header(default=None)) -> dict:
+    expected = os.getenv("PRODUCT_DOCUMENT_WORKER_SECRET", "")
+    if not expected or not secrets.compare_digest(x_worker_secret or "", expected):
+        raise HTTPException(401, "Worker authentication required.")
+    version = await _get_document_version(request.document_version_id)
+    document = await _get_document(version["document_id"])
+    if (version["organization_id"] != request.organization_id
+            or document["organization_id"] != request.organization_id
+            or document["product_id"] != request.product_id):
+        raise HTTPException(403, "Document context does not match.")
+    response = await _rest("GET", "/rest/v1/pv_product_document_extractions",
+        params={"document_version_id": "eq." + request.document_version_id, "select": "*"})
+    rows = response.json()
+    if len(rows) != 1:
+        raise HTTPException(409, "Expected one saved extraction.")
+    extraction = rows[0]
+    if extraction["review_status"] != "UNREVIEWED":
+        raise HTTPException(409, "Reviewed evidence must not be rewritten.")
+    if extraction["extraction_status"] != "COMPLETED":
+        raise HTTPException(409, "Evidence extraction is not complete.")
+    fields = unpack_fields(extraction["extracted_fields"])
+    context = {"organization_id": request.organization_id, "product_id": request.product_id,
+        "document_id": document["id"], "document_version_id": version["id"]}
+    count = await _persist_field_evidence(context, fields, extraction.get("extracted_text") or "",
+        extraction.get("ai_model"), extraction.get("prompt_version"))
+    # Preserve the full field evidence; only remove the accidental outer response wrapper.
+    await _rest("PATCH", "/rest/v1/pv_product_document_extractions",
+        params={"id": "eq." + extraction["id"], "review_status": "eq.UNREVIEWED"},
+        json_body={"extracted_fields": fields})
+    response = await _rest("GET", "/rest/v1/pv_product_document_chunks",
+        params={"document_version_id": "eq." + version["id"], "select": "id,content"})
+    chunks = response.json()
+    for chunk in chunks:
+        start, end = chunk_page_range(chunk["content"])
+        await _rest("PATCH", "/rest/v1/pv_product_document_chunks",
+            params={"id": "eq." + chunk["id"]}, json_body={"page_start": start, "page_end": end})
+    return {"document_version_id": version["id"], "fields": count, "chunks": len(chunks), "status": "RECONCILED"}
