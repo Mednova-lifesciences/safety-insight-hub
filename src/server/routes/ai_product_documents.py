@@ -241,6 +241,59 @@ async def _extract_scanned_pdf(raw: bytes) -> tuple[str, int, int, str]:
     return combined, total_pages, total_pages - len(unreadable_pages), status
 
 
+async def _extract_hybrid_pdf(raw: bytes) -> tuple[str, int, int, str]:
+    """Extract text-bearing pages from the PDF and OCR only pages with no text."""
+    try:
+        import fitz
+        import pdfplumber
+    except ImportError:
+        return await _extract_scanned_pdf(raw)
+
+    parts: list[str] = []
+    unreadable_pages: list[int] = []
+    extracted_page_numbers: list[int] = []
+    ocr_page_numbers: list[int] = []
+    try:
+        with pdfplumber.open(io.BytesIO(raw)) as pdf:
+            total_pages = len(pdf.pages)
+            scanned = fitz.open(stream=raw, filetype="pdf")
+            for index, page in enumerate(pdf.pages):
+                page_number = index + 1
+                page_text = ""
+                try:
+                    from ..ai.pdf_text import _page_text_with_tables
+                    page_text = _page_text_with_tables(page, page_number)
+                except Exception:
+                    page_text = (page.extract_text() or "").strip()
+
+                if page_text.strip():
+                    parts.append(f"\n\n--- page {page_number} ---\n{page_text.strip()}")
+                    extracted_page_numbers.append(page_number)
+                    continue
+
+                pix = scanned.load_page(index).get_pixmap(matrix=fitz.Matrix(1.5, 1.5), alpha=False)
+                ocr_text, _ = await _extract_image(pix.tobytes("png"), f"page-{page_number}.png")
+                if ocr_text.strip():
+                    parts.append(f"\n\n--- page {page_number} ---\n[OCR]\n{ocr_text.strip()}")
+                    extracted_page_numbers.append(page_number)
+                    ocr_page_numbers.append(page_number)
+                else:
+                    unreadable_pages.append(page_number)
+            scanned.close()
+    except Exception as error:
+        logger.error("Hybrid PDF extraction failed: %s", type(error).__name__)
+        return "", 0, 0, "FAILED"
+
+    combined = "".join(parts)
+    if unreadable_pages:
+        combined += "\n\n--- OCR UNREADABLE PAGES: " + ",".join(map(str, unreadable_pages)) + " ---"
+    if unreadable_pages:
+        status = "PARTIAL" if extracted_page_numbers else "SCANNED_TEXT_NOT_FOUND"
+    else:
+        status = "COMPLETED"
+    return combined, total_pages, len(extracted_page_numbers), status
+
+
 async def _extract_text(raw: bytes, filename: str) -> tuple[str, Optional[int], Optional[int], str]:
     lower = filename.lower()
     if lower.endswith(".pdf"):
@@ -248,6 +301,8 @@ async def _extract_text(raw: bytes, filename: str) -> tuple[str, Optional[int], 
         extracted_pages = len({int(token) for token in __import__("re").findall(r"--- page (\d+) ---", text)})
         if not text.strip():
             return await _extract_scanned_pdf(raw)
+        if text.strip() and pages > extracted_pages:
+            return await _extract_hybrid_pdf(raw)
         if "TEXT TRUNCATED:" in text:
             return text, pages, extracted_pages, "PARTIAL"
         return text, pages, extracted_pages, "COMPLETED"
@@ -382,7 +437,11 @@ async def _process_due_schedule() -> dict:
         drafts_response = await _rest(
             "GET",
             "/rest/v1/pv_psur_drafts",
-            params={"select": "id,data", "limit": "1000"},
+            params={
+                "organization_id": f"eq.{organization_id}",
+                "select": "id,data",
+                "limit": "1000",
+            },
         )
         existing_draft_id: str | None = None
         for draft_row in drafts_response.json():
@@ -421,6 +480,95 @@ async def _process_due_schedule() -> dict:
         )
         draft_id = f"psurdraft-{uuid.uuid4()}"
         now = datetime.now(timezone.utc).isoformat()
+        evidence_payload: dict = {
+            "draftId": draft_id,
+            "productId": product_id,
+            "periodStart": reporting_period_start,
+            "dlp": data_lock_point,
+            "documentVersions": [],
+            "approvedProductFacts": [],
+            "literatureReferences": [],
+            "caseReferences": [],
+            "signalAssessments": [],
+            "templateVersion": 2,
+            "generationMetadata": {
+                "generatedAt": now,
+                "generatedBy": "Scheduled generation",
+                "processingVersion": PROCESSING_VERSION,
+            },
+        }
+        try:
+            document_versions = await _rest(
+                "GET",
+                "/rest/v1/pv_product_document_versions",
+                params={
+                    "organization_id": f"eq.{organization_id}",
+                    "select": "id,document_id,version_number,sha256_hash,original_filename,upload_status",
+                    "limit": "1000",
+                },
+            )
+            evidence_payload["documentVersions"] = document_versions.json()
+        except HTTPException:
+            pass
+        try:
+            approved_facts = await _rest(
+                "GET",
+                "/rest/v1/pv_product_document_field_provenance",
+                params={
+                    "organization_id": f"eq.{organization_id}",
+                    "product_id": f"eq.{product_id}",
+                    "validation_status": "eq.VALID",
+                    "select": "field_key,normalized_value,document_id,document_version_id,page_number,reviewer_decision,reviewed_at",
+                    "limit": "1000",
+                },
+            )
+            evidence_payload["approvedProductFacts"] = approved_facts.json()
+        except HTTPException:
+            pass
+        try:
+            literature = await _rest(
+                "GET",
+                "/rest/v1/pv_external_evidence",
+                params={
+                    "organization_id": f"eq.{organization_id}",
+                    "product_id": f"eq.{product_id}",
+                    "psur_inclusion_status": "in.(INCLUDE_IN_PSUR,CONTEXTUAL_EVIDENCE)",
+                    "select": "id,title,source_name,source_type,doi,pmid,original_url,publication_date,retrieved_at,psur_inclusion_status,reviewer,reviewed_at",
+                    "limit": "1000",
+                },
+            )
+            evidence_payload["literatureReferences"] = literature.json()
+        except HTTPException:
+            pass
+        try:
+            cases = await _rest(
+                "GET",
+                "/rest/v1/pv_cases",
+                params={
+                    "organization_id": f"eq.{organization_id}",
+                    "select": "id,data",
+                    "limit": "10000",
+                },
+            )
+            evidence_payload["caseReferences"] = cases.json()
+        except HTTPException:
+            pass
+        try:
+            candidates = await _rest(
+                "GET",
+                "/rest/v1/pv_safety_candidates",
+                params={
+                    "organization_id": f"eq.{organization_id}",
+                    "product_id": f"eq.{product_id}",
+                    "select": "id,finding,candidate_status,reviewer_id,reviewer_note,reviewed_at,existing_signal_id,source_reference",
+                    "limit": "1000",
+                },
+            )
+            evidence_payload["signalAssessments"] = candidates.json()
+        except HTTPException:
+            pass
+        snapshot_payload = json.dumps(evidence_payload, sort_keys=True, separators=(",", ":"))
+        immutable_hash = hashlib.sha256(snapshot_payload.encode("utf-8")).hexdigest()
         draft_data = {
             "formatVersion": 2,
             "productId": product_id,
@@ -435,6 +583,16 @@ async def _process_due_schedule() -> dict:
             "createdBy": "Scheduled generation",
             "createdAt": now,
             "updatedAt": now,
+            "evidenceSnapshot": {
+                "takenAt": now,
+                "immutableHash": immutable_hash,
+                "templateVersion": 2,
+                "productId": product_id,
+                "reportingPeriod": {
+                    "periodStart": reporting_period_start,
+                    "dlp": data_lock_point,
+                },
+            },
         }
         await _rest(
             "POST",
@@ -443,6 +601,30 @@ async def _process_due_schedule() -> dict:
                 "id": draft_id,
                 "organization_id": organization_id,
                 "data": draft_data,
+            },
+        )
+        await _rest(
+            "POST",
+            "/rest/v1/pv_psur_evidence_snapshots",
+            json_body={
+                "id": f"psures-{uuid.uuid4()}",
+                "organization_id": organization_id,
+                "psur_draft_id": draft_id,
+                "product_id": product_id,
+                "report_type": "PSUR",
+                "reporting_period": {
+                    "periodStart": reporting_period_start,
+                    "dlp": data_lock_point,
+                },
+                "data_lock_point": data_lock_point,
+                "jurisdiction": "NAFDAC",
+                "template_version": "2",
+                "evidence_selection": evidence_payload,
+                "generated_by": "Scheduled generation",
+                "generated_at": now,
+                "document_version": "scheduled-evidence-v1",
+                "immutable_hash": immutable_hash,
+                "data": draft_data["evidenceSnapshot"],
             },
         )
         await _rest(
@@ -552,6 +734,14 @@ async def process_next(x_worker_secret: Optional[str] = Header(default=None)) ->
                 conflicts = extracted_fields.pop("conflicts", []) if isinstance(extracted_fields.get("conflicts"), list) else []
 
         extraction_id = f"pde-{uuid.uuid4()}"
+        if "[OCR]" in text:
+            extraction_confidence = 0.80 if extraction_status == "COMPLETED" else 0.60
+        elif extraction_status == "COMPLETED":
+            extraction_confidence = 0.95
+        elif extraction_status == "PARTIAL":
+            extraction_confidence = 0.70
+        else:
+            extraction_confidence = None
         await _rest(
             "POST",
             "/rest/v1/pv_product_document_extractions",
@@ -572,6 +762,7 @@ async def process_next(x_worker_secret: Optional[str] = Header(default=None)) ->
                 "ai_model": ai_model or None,
                 "prompt_version": prompt_version or None,
                 "content_hash": content_hash,
+                "confidence": extraction_confidence,
             },
         )
 

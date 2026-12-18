@@ -280,7 +280,6 @@ export const signals = {
     pageNumber?: number;
     sectionReference?: string;
   }): Promise<string> => {
-    const id = newId("sfc");
     const deduplicationText = `${payload.productId}|${payload.documentId}|${payload.documentVersionId}|${payload.finding.trim().toLowerCase()}`;
     const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(deduplicationText));
     const deduplicationHash = Array.from(new Uint8Array(hash))
@@ -294,8 +293,30 @@ export const signals = {
     if (!product?.organization_id) {
       throw new Error("The product organisation could not be determined.");
     }
-    const { error } = await supabase.from("pv_safety_candidates").insert({
-      id,
+    const { data: existing } = await supabase
+      .from("pv_safety_candidates")
+      .select("id,source_reference,data")
+      .eq("organization_id", product.organization_id)
+      .eq("deduplication_hash", deduplicationHash)
+      .maybeSingle();
+    const id = existing?.id ? String(existing.id) : newId("sfc");
+    const existingReferences =
+      existing?.data && typeof existing.data === "object"
+        ? (existing.data as Record<string, unknown>).supportingReferences
+        : undefined;
+    const references = Array.isArray(existingReferences) ? existingReferences : [];
+    const reference = {
+      documentId: payload.documentId,
+      documentVersionId: payload.documentVersionId,
+      chunkId: payload.chunkId ?? null,
+      pageNumber: payload.pageNumber ?? null,
+      sectionReference: payload.sectionReference ?? null,
+    };
+    const uniqueReferences = [...references, reference].filter(
+      (item, index, all) =>
+        all.findIndex((candidate) => JSON.stringify(candidate) === JSON.stringify(item)) === index,
+    );
+    const row = {
       organization_id: product.organization_id,
       product_id: payload.productId,
       document_id: payload.documentId,
@@ -308,14 +329,19 @@ export const signals = {
       section_reference: payload.sectionReference ?? null,
       candidate_status: "CANDIDATE",
       deduplication_hash: deduplicationHash,
-      source_reference: {
-        documentId: payload.documentId,
-        documentVersionId: payload.documentVersionId,
-        chunkId: payload.chunkId ?? null,
-        pageNumber: payload.pageNumber ?? null,
-        sectionReference: payload.sectionReference ?? null,
+      source_reference: reference,
+      data: {
+        source: "DOCUMENT",
+        supportingReferences: uniqueReferences,
       },
-    });
+    };
+    const { error } = existing?.id
+      ? await supabase
+          .from("pv_safety_candidates")
+          .update(row)
+          .eq("id", id)
+          .eq("organization_id", product.organization_id)
+      : await supabase.from("pv_safety_candidates").insert({ id, ...row });
     if (error) throw new Error(error.message);
     await recordAudit({
       action: "DOCUMENT_SAFETY_CANDIDATE_CREATED",
