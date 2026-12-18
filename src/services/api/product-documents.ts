@@ -55,6 +55,17 @@ export interface ProductDocumentProcessingStatus {
   errorMessage?: string;
 }
 
+export interface ProductDocumentExtractionField {
+  extractionId: string;
+  documentId: string;
+  documentVersionId: string;
+  fieldKey: string;
+  proposedValue: unknown;
+  existingValue?: unknown;
+  confidence?: number;
+  reviewStatus: "UNREVIEWED" | "APPROVED" | "REJECTED" | "CONFLICT";
+}
+
 export function retryQueueIndexes(queue: UploadQueueItem[], retryFailedOnly: boolean): number[] {
   return queue
     .map((item, index) => ({ item, index }))
@@ -529,6 +540,50 @@ export const productDocuments = {
         ...(row.error_message ? { errorMessage: String(row.error_message) } : {}),
       };
     });
+  },
+
+  reviewFields: async (productId: string): Promise<ProductDocumentExtractionField[]> => {
+    const organizationId = await readOrganizationId(productId);
+    const { data: extractionRows, error: extractionError } = await supabase
+      .from("pv_product_document_extractions")
+      .select("id,document_id,document_version_id,extracted_fields,confidence,review_status")
+      .eq("organization_id", organizationId)
+      .eq("product_id", productId)
+      .order("created_at", { ascending: false });
+    if (extractionError) throw new Error(extractionError.message);
+
+    return (extractionRows ?? []).flatMap((row) => {
+      const fields = row.extracted_fields as Record<string, unknown> | null;
+      if (!fields) return [];
+      return Object.entries(fields)
+        .filter(([key]) => key !== "conflicts")
+        .map(([fieldKey, proposedValue]) => ({
+          extractionId: String(row.id),
+          documentId: String(row.document_id),
+          documentVersionId: String(row.document_version_id),
+          fieldKey,
+          proposedValue,
+          confidence: typeof row.confidence === "number" ? row.confidence : undefined,
+          reviewStatus: row.review_status as ProductDocumentExtractionField["reviewStatus"],
+        }));
+    });
+  },
+
+  reviewField: async (input: {
+    extractionId: string;
+    fieldKey: string;
+    action: "APPROVED" | "REJECTED" | "EDITED";
+    approvedValue?: unknown;
+    reason?: string;
+  }): Promise<void> => {
+    const { error } = await supabase.rpc("review_product_document_field", {
+      p_extraction_id: input.extractionId,
+      p_field_key: input.fieldKey,
+      p_action: input.action,
+      p_approved_value: input.approvedValue ?? null,
+      p_reason: input.reason?.trim() || null,
+    });
+    if (error) throw new Error(error.message);
   },
 
   signedUrl: async (version: ProductDocumentVersion): Promise<string> => {

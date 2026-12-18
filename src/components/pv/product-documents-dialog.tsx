@@ -24,6 +24,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import {
   Select,
   SelectContent,
@@ -48,6 +49,8 @@ export function ProductDocumentsButton({ product }: { product: CatalogDrug }) {
   const [replaceDocumentId, setReplaceDocumentId] = useState<string | null>(null);
   const [replaceFile, setReplaceFile] = useState<File | null>(null);
   const [replaceUploading, setReplaceUploading] = useState(false);
+  const [editedValues, setEditedValues] = useState<Record<string, string>>({});
+  const [reviewReasons, setReviewReasons] = useState<Record<string, string>>({});
 
   const query = useQuery({
     queryKey: ["product-documents", product.id],
@@ -57,6 +60,11 @@ export function ProductDocumentsButton({ product }: { product: CatalogDrug }) {
   const processingQuery = useQuery({
     queryKey: ["product-document-processing", product.id],
     queryFn: () => productDocuments.processingStatus(product.id),
+    enabled: open,
+  });
+  const reviewQuery = useQuery({
+    queryKey: ["product-document-review", product.id],
+    queryFn: () => productDocuments.reviewFields(product.id),
     enabled: open,
   });
 
@@ -152,6 +160,38 @@ export function ProductDocumentsButton({ product }: { product: CatalogDrug }) {
     } catch (error) {
       toast.error(
         error instanceof Error ? error.message : "The download link could not be created.",
+      );
+    }
+  }
+
+  async function reviewField(
+    extractionId: string,
+    fieldKey: string,
+    action: "APPROVED" | "REJECTED" | "EDITED",
+  ) {
+    const key = `${extractionId}:${fieldKey}`;
+    try {
+      const approvedValue =
+        action === "EDITED"
+          ? (editedValues[key] ?? "")
+          : action === "APPROVED"
+            ? reviewQuery.data?.find(
+                (field) => field.extractionId === extractionId && field.fieldKey === fieldKey,
+              )?.proposedValue
+            : undefined;
+      const reason = reviewReasons[key]?.trim();
+      await productDocuments.reviewField({
+        extractionId,
+        fieldKey,
+        action,
+        ...(approvedValue !== undefined ? { approvedValue } : {}),
+        ...(reason ? { reason } : {}),
+      });
+      toast.success(`Extracted field ${action.toLowerCase()}.`);
+      void queryClient.invalidateQueries({ queryKey: ["product-document-review", product.id] });
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : "The review action could not be recorded.",
       );
     }
   }
@@ -439,6 +479,78 @@ export function ProductDocumentsButton({ product }: { product: CatalogDrug }) {
             )}
           </div>
         </div>
+
+        {reviewQuery.data && reviewQuery.data.length > 0 ? (
+          <div className="space-y-2 rounded-md border border-border p-3">
+            <p className="label-caps">Extracted field review</p>
+            {reviewQuery.data.map((field) => {
+              const key = `${field.extractionId}:${field.fieldKey}`;
+              const proposed =
+                typeof field.proposedValue === "string"
+                  ? field.proposedValue
+                  : JSON.stringify(field.proposedValue);
+              return (
+                <div key={key} className="grid gap-2 rounded-md border border-border p-2">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div>
+                      <p className="text-sm font-medium">{field.fieldKey}</p>
+                      <p className="text-xs text-muted-foreground">
+                        Proposed: {proposed}
+                        {typeof field.confidence === "number"
+                          ? ` · confidence ${Math.round(field.confidence * 100)}%`
+                          : ""}
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        Document version: {field.documentVersionId}
+                      </p>
+                    </div>
+                    <span className="text-xs text-muted-foreground">{field.reviewStatus}</span>
+                  </div>
+                  <Textarea
+                    value={editedValues[key] ?? proposed}
+                    onChange={(event) =>
+                      setEditedValues((values) => ({ ...values, [key]: event.target.value }))
+                    }
+                    aria-label={`Edit extracted value for ${field.fieldKey}`}
+                  />
+                  <Input
+                    value={reviewReasons[key] ?? ""}
+                    onChange={(event) =>
+                      setReviewReasons((values) => ({ ...values, [key]: event.target.value }))
+                    }
+                    placeholder="Review reason"
+                  />
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      size="sm"
+                      onClick={() =>
+                        void reviewField(field.extractionId, field.fieldKey, "APPROVED")
+                      }
+                    >
+                      Approve
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => void reviewField(field.extractionId, field.fieldKey, "EDITED")}
+                    >
+                      Edit and approve
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() =>
+                        void reviewField(field.extractionId, field.fieldKey, "REJECTED")
+                      }
+                    >
+                      Reject
+                    </Button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        ) : null}
 
         <DialogFooter>
           <Button variant="outline" onClick={() => setOpen(false)}>

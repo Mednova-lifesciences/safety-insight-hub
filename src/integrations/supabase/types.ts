@@ -1094,6 +1094,75 @@ export type Database = {
         };
         Relationships: [];
       };
+      pv_safety_candidates: {
+        Row: {
+          id: string;
+          organization_id: string;
+          product_id: string | null;
+          document_id: string | null;
+          document_version_id: string | null;
+          chunk_id: string | null;
+          source_type: string;
+          finding: string;
+          source_excerpt: string | null;
+          page_number: number | null;
+          section_reference: string | null;
+          candidate_status: string;
+          priority: string | null;
+          reviewer_id: string | null;
+          assigned_reviewer_id: string | null;
+          reviewer_note: string | null;
+          reviewed_at: string | null;
+          confidence: number | null;
+          ai_model: string | null;
+          deduplication_hash: string | null;
+          source_reference: Json;
+          existing_signal_id: string | null;
+          data: Json;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id: string;
+          organization_id: string;
+          product_id?: string | null;
+          document_id?: string | null;
+          document_version_id?: string | null;
+          chunk_id?: string | null;
+          source_type?: string;
+          finding: string;
+          source_excerpt?: string | null;
+          page_number?: number | null;
+          section_reference?: string | null;
+          candidate_status?: string;
+          priority?: string | null;
+          reviewer_id?: string | null;
+          assigned_reviewer_id?: string | null;
+          reviewer_note?: string | null;
+          reviewed_at?: string | null;
+          confidence?: number | null;
+          ai_model?: string | null;
+          deduplication_hash?: string | null;
+          source_reference?: Json;
+          existing_signal_id?: string | null;
+          data?: Json;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          candidate_status?: string;
+          priority?: string | null;
+          assigned_reviewer_id?: string | null;
+          reviewer_id?: string | null;
+          reviewer_note?: string | null;
+          reviewed_at?: string | null;
+          existing_signal_id?: string | null;
+          source_reference?: Json;
+          data?: Json;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
       pv_psur_drafts: {
         Row: {
           created_at: string;
@@ -1201,6 +1270,20 @@ export type Database = {
       [_ in never]: never;
     };
     Functions: {
+      review_product_document_field: {
+        Args: {
+          p_extraction_id: string;
+          p_field_key: string;
+          p_action: string;
+          p_approved_value?: Json;
+          p_reason?: string;
+        };
+        Returns: undefined;
+      };
+      sync_pv_psur_schedule: {
+        Args: { p_product_id: string };
+        Returns: undefined;
+      };
       enqueue_product_document_processing: {
         Args: { p_document_id: string; p_version_id: string };
         Returns: undefined;

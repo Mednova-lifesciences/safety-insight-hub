@@ -131,14 +131,27 @@ export const signals = {
 
   get: (signalId: string) => readSignal(signalId),
 
-  update: async (signalId: string, changes: { product?: string; reaction?: string; detectionMethod?: string; detectionPeriod?: string; rationale?: string }): Promise<Signal> => {
+  update: async (
+    signalId: string,
+    changes: {
+      product?: string;
+      reaction?: string;
+      detectionMethod?: string;
+      detectionPeriod?: string;
+      rationale?: string;
+    },
+  ): Promise<Signal> => {
     const signal = await readSignal(signalId);
     const next: Signal = {
       ...signal,
       ...(changes.product?.trim() ? { product: changes.product.trim() } : {}),
       ...(changes.reaction?.trim() ? { reaction: changes.reaction.trim() } : {}),
-      ...(changes.detectionMethod?.trim() ? { detectionMethod: changes.detectionMethod.trim() } : {}),
-      ...(changes.detectionPeriod?.trim() ? { detectionPeriod: changes.detectionPeriod.trim() } : {}),
+      ...(changes.detectionMethod?.trim()
+        ? { detectionMethod: changes.detectionMethod.trim() }
+        : {}),
+      ...(changes.detectionPeriod?.trim()
+        ? { detectionPeriod: changes.detectionPeriod.trim() }
+        : {}),
       ...(changes.rationale !== undefined ? { rationale: changes.rationale.trim() || null } : {}),
     };
     await saveSignal(next);
@@ -155,7 +168,8 @@ export const signals = {
 
   dismiss: async (signalId: string, rationale: string): Promise<Signal> => {
     const signal = await readSignal(signalId);
-    if (!rationale.trim()) throw new Error("A documented rationale is required to dismiss a signal.");
+    if (!rationale.trim())
+      throw new Error("A documented rationale is required to dismiss a signal.");
     const next: Signal = {
       ...signal,
       status: "MONITOR",
@@ -236,6 +250,63 @@ export const signals = {
       reason: rationale,
     });
     return next;
+  },
+
+  documentCandidate: async (payload: {
+    productId: string;
+    documentId: string;
+    documentVersionId: string;
+    chunkId?: string;
+    finding: string;
+    sourceExcerpt?: string;
+    pageNumber?: number;
+    sectionReference?: string;
+  }): Promise<string> => {
+    const id = newId("sfc");
+    const deduplicationText = `${payload.productId}|${payload.documentId}|${payload.documentVersionId}|${payload.finding.trim().toLowerCase()}`;
+    const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(deduplicationText));
+    const deduplicationHash = Array.from(new Uint8Array(hash))
+      .map((byte) => byte.toString(16).padStart(2, "0"))
+      .join("");
+    const { data: product } = await supabase
+      .from("pv_products")
+      .select("organization_id")
+      .eq("id", payload.productId)
+      .maybeSingle();
+    if (!product?.organization_id) {
+      throw new Error("The product organisation could not be determined.");
+    }
+    const { error } = await supabase.from("pv_safety_candidates").insert({
+      id,
+      organization_id: product.organization_id,
+      product_id: payload.productId,
+      document_id: payload.documentId,
+      document_version_id: payload.documentVersionId,
+      chunk_id: payload.chunkId ?? null,
+      source_type: "DOCUMENT",
+      finding: payload.finding,
+      source_excerpt: payload.sourceExcerpt ?? null,
+      page_number: payload.pageNumber ?? null,
+      section_reference: payload.sectionReference ?? null,
+      candidate_status: "CANDIDATE",
+      deduplication_hash: deduplicationHash,
+      source_reference: {
+        documentId: payload.documentId,
+        documentVersionId: payload.documentVersionId,
+        chunkId: payload.chunkId ?? null,
+        pageNumber: payload.pageNumber ?? null,
+        sectionReference: payload.sectionReference ?? null,
+      },
+    });
+    if (error) throw new Error(error.message);
+    await recordAudit({
+      action: "DOCUMENT_SAFETY_CANDIDATE_CREATED",
+      entity: "SafetyCandidate",
+      entityId: id,
+      newValue: payload.finding,
+      reason: "AI-assisted document finding requires human assessment",
+    });
+    return id;
   },
 
   /**

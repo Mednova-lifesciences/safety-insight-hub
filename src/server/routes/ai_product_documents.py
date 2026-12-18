@@ -47,13 +47,23 @@ def _headers() -> dict[str, str]:
     }
 
 
-async def _rest(method: str, path: str, *, params: dict | None = None, json_body: dict | list | None = None) -> httpx.Response:
+async def _rest(
+    method: str,
+    path: str,
+    *,
+    params: dict | None = None,
+    json_body: dict | list | None = None,
+    prefer: str | None = None,
+) -> httpx.Response:
+    headers = _headers()
+    if prefer:
+        headers["Prefer"] = prefer
     async with httpx.AsyncClient(timeout=60.0) as client:
         response = await client.request(
             method,
             f"{SUPABASE_URL}{path}",
             params=params,
-            headers=_headers(),
+            headers=headers,
             json=json_body,
         )
     if response.status_code >= 400:
@@ -200,13 +210,44 @@ async def _extract_image(raw: bytes, filename: str) -> tuple[str, int]:
     return text.strip(), 1
 
 
+async def _extract_scanned_pdf(raw: bytes) -> tuple[str, int, int, str]:
+    try:
+        import fitz
+    except ImportError:
+        return "", 0, 0, "SCANNED_TEXT_NOT_FOUND"
+
+    document = fitz.open(stream=raw, filetype="pdf")
+    total_pages = len(document)
+    extracted_pages: list[str] = []
+    unreadable_pages: list[int] = []
+
+    for page_number in range(total_pages):
+        page = document.load_page(page_number)
+        pix = page.get_pixmap(matrix=fitz.Matrix(1.5, 1.5), alpha=False)
+        png = pix.tobytes("png")
+        text, _ = await _extract_image(png, f"page-{page_number + 1}.png")
+        if text.strip():
+            extracted_pages.append(f"\n\n--- page {page_number + 1} ---\n{text.strip()}")
+        else:
+            unreadable_pages.append(page_number + 1)
+
+    document.close()
+    combined = "\n".join(extracted_pages)
+    if unreadable_pages:
+        combined += "\n\n--- OCR UNREADABLE PAGES: " + ",".join(map(str, unreadable_pages)) + " ---"
+    status = "COMPLETED" if not unreadable_pages and combined.strip() else (
+        "PARTIAL" if combined.strip() else "SCANNED_TEXT_NOT_FOUND"
+    )
+    return combined, total_pages, total_pages - len(unreadable_pages), status
+
+
 async def _extract_text(raw: bytes, filename: str) -> tuple[str, Optional[int], Optional[int], str]:
     lower = filename.lower()
     if lower.endswith(".pdf"):
         text, pages = extract_pdf_text(raw)
         extracted_pages = len({int(token) for token in __import__("re").findall(r"--- page (\d+) ---", text)})
         if not text.strip():
-            return "", pages, 0, "SCANNED_TEXT_NOT_FOUND"
+            return await _extract_scanned_pdf(raw)
         if "TEXT TRUNCATED:" in text:
             return text, pages, extracted_pages, "PARTIAL"
         return text, pages, extracted_pages, "COMPLETED"
@@ -330,6 +371,14 @@ async def process_next(x_worker_secret: Optional[str] = Header(default=None)) ->
     try:
         version = await _get_document_version(str(job["document_version_id"]))
         document = await _get_document(str(job["document_id"]))
+        if (
+            str(version["organization_id"]) != str(job["organization_id"])
+            or str(document["organization_id"]) != str(job["organization_id"])
+            or str(document["id"]) != str(job["document_id"])
+            or str(version["document_id"]) != str(job["document_id"])
+            or str(document["product_id"]) != str(job["product_id"])
+        ):
+            raise HTTPException(403, "Document job context is inconsistent.")
         category = str(document.get("category") or "OTHER")
         raw = await _download_storage_object(str(version["storage_path"]))
         original_filename = str(version["original_filename"])
@@ -350,6 +399,7 @@ async def process_next(x_worker_secret: Optional[str] = Header(default=None)) ->
         await _rest(
             "POST",
             "/rest/v1/pv_product_document_extractions",
+            prefer="resolution=merge-duplicates",
             json_body={
                 "id": extraction_id,
                 "organization_id": job["organization_id"],
@@ -376,6 +426,7 @@ async def process_next(x_worker_secret: Optional[str] = Header(default=None)) ->
                 await _rest(
                     "POST",
                     "/rest/v1/pv_product_document_field_provenance",
+                    prefer="resolution=merge-duplicates",
                     json_body={
                         "id": f"pdfp-{uuid.uuid4()}",
                         "organization_id": job["organization_id"],
@@ -398,6 +449,7 @@ async def process_next(x_worker_secret: Optional[str] = Header(default=None)) ->
                 await _rest(
                     "POST",
                     "/rest/v1/pv_product_document_chunks",
+                    prefer="resolution=merge-duplicates",
                     json_body={
                         "id": f"pdc-{uuid.uuid4()}",
                         "organization_id": job["organization_id"],
