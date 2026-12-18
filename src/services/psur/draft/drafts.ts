@@ -26,10 +26,12 @@ export interface ApprovedExternalEvidence {
   pmid?: string | null;
   abstract?: string | null;
   psurSections: DraftSectionId[];
-  signalStatus: "NOT_ASSESSED" | "POTENTIAL" | "UNDER_ASSESSMENT" | "ACCEPTED" | "NOT_VALIDATED" | "MONITOR";
+  signalStatus:
+    "NOT_ASSESSED" | "POTENTIAL" | "UNDER_ASSESSMENT" | "ACCEPTED" | "NOT_VALIDATED" | "MONITOR";
   reviewer: string;
   approvedAt: string;
-  inclusionStatus?: "PENDING_REVIEW" | "INCLUDE_IN_PSUR" | "EXCLUDE_FROM_PSUR" | "CONTEXTUAL_EVIDENCE" | undefined;
+  inclusionStatus?:
+    "PENDING_REVIEW" | "INCLUDE_IN_PSUR" | "EXCLUDE_FROM_PSUR" | "CONTEXTUAL_EVIDENCE" | undefined;
   reviewerComment?: string | undefined;
   psurInterpretation?: string | undefined;
 }
@@ -57,6 +59,15 @@ export interface PsurDraft {
   manualCaseReason?: string | undefined;
   /** Facts from the safety database, as last refreshed. */
   facts?: DraftFacts | undefined;
+  evidenceSnapshot?:
+    | {
+        takenAt: string;
+        immutableHash: string;
+        templateVersion: number;
+        productId: string;
+        reportingPeriod: { periodStart: string; dlp: string };
+      }
+    | undefined;
   /** External evidence explicitly selected by a human reviewer for PSUR use. */
   approvedExternalEvidence?: ApprovedExternalEvidence[] | undefined;
   createdBy: string;
@@ -270,9 +281,54 @@ export const psurDrafts = {
   },
 
   saveFacts: async (draft: PsurDraft, facts: DraftFacts): Promise<PsurDraft> => {
+    const snapshotPayload = JSON.stringify({
+      draftId: draft.id,
+      productId: draft.productId,
+      periodStart: draft.periodStart,
+      dlp: draft.dlp,
+      facts,
+      approvedExternalEvidence: draft.approvedExternalEvidence ?? [],
+      templateVersion: draft.formatVersion ?? CURRENT_DRAFT_FORMAT_VERSION,
+    });
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(snapshotPayload));
+    const immutableHash = Array.from(new Uint8Array(digest))
+      .map((byte) => byte.toString(16).padStart(2, "0"))
+      .join("");
+    const evidenceSnapshot = {
+      takenAt: facts.takenAt,
+      immutableHash,
+      templateVersion: draft.formatVersion ?? CURRENT_DRAFT_FORMAT_VERSION,
+      productId: draft.productId,
+      reportingPeriod: { periodStart: draft.periodStart, dlp: draft.dlp },
+    };
+    const { data: productRow, error: productError } = await supabase
+      .from("pv_products")
+      .select("organization_id")
+      .eq("id", draft.productId)
+      .maybeSingle();
+    if (productError) throw new Error(productError.message);
+    if (!productRow?.organization_id)
+      throw new Error("The draft product organization could not be determined.");
+    const { error: snapshotError } = await supabase.from("pv_psur_evidence_snapshots").insert({
+      id: newId("psures"),
+      organization_id: productRow.organization_id,
+      psur_draft_id: draft.id,
+      product_id: draft.productId,
+      report_type: "PSUR",
+      reporting_period: evidenceSnapshot.reportingPeriod,
+      data_lock_point: draft.dlp,
+      jurisdiction: "NAFDAC",
+      template_version: String(evidenceSnapshot.templateVersion),
+      evidence_selection: snapshotPayload,
+      document_version: "draft-facts-v1",
+      immutable_hash: immutableHash,
+      data: toJson(evidenceSnapshot),
+    });
+    if (snapshotError) throw new Error(snapshotError.message);
     const next: PsurDraft = {
       ...draft,
       facts,
+      evidenceSnapshot,
       sections: clearDataReviewMarks(draft.sections),
       updatedAt: new Date().toISOString(),
     };

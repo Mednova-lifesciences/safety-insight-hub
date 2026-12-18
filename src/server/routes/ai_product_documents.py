@@ -322,6 +322,148 @@ async def _set_job(job_id: str, payload: dict) -> None:
     )
 
 
+async def _process_due_schedule() -> dict:
+    from datetime import date
+
+    today = date.today().isoformat()
+    response = await _rest(
+        "GET",
+        "/rest/v1/pv_psur_schedules",
+        params={
+            "schedule_status": "eq.ACTIVE",
+            "select": "*",
+            "order": "data_lock_point.asc",
+            "limit": "20",
+        },
+    )
+    schedules = response.json()
+    for schedule in schedules:
+        data_lock_point = str(schedule.get("data_lock_point") or "")
+        if not data_lock_point:
+            continue
+        reporting_period_start = str(schedule.get("reporting_period_start") or "")
+        if not reporting_period_start:
+            continue
+        if data_lock_point > today:
+            continue
+
+        schedule_id = str(schedule["id"])
+        organization_id = str(schedule["organization_id"])
+        product_id = str(schedule["product_id"])
+        deadline = str(schedule["submission_deadline"] or "")
+
+        run_key = f"{organization_id}|{schedule_id}|{reporting_period_start}|{data_lock_point}"
+        run_id = "psurr-" + hashlib.sha256(run_key.encode("utf-8")).hexdigest()[:32]
+        existing_run = await _rest(
+            "GET",
+            "/rest/v1/pv_psur_schedule_runs",
+            params={"id": f"eq.{run_id}", "select": "id,status,draft_id"},
+        )
+        if existing_run.json():
+            continue
+        run_response = await _rest(
+            "POST",
+            "/rest/v1/pv_psur_schedule_runs",
+            prefer="resolution=merge-duplicates",
+            json_body={
+                "id": run_id,
+                "organization_id": organization_id,
+                "schedule_id": schedule_id,
+                "product_id": product_id,
+                "reporting_period_start": reporting_period_start,
+                "data_lock_point": data_lock_point,
+                "submission_deadline": deadline,
+                "status": "QUEUED",
+            },
+        )
+        if run_response.status_code not in (200, 201):
+            continue
+
+        drafts_response = await _rest(
+            "GET",
+            "/rest/v1/pv_psur_drafts",
+            params={"select": "id,data", "limit": "1000"},
+        )
+        existing_draft_id: str | None = None
+        for draft_row in drafts_response.json():
+            draft_data = draft_row.get("data") or {}
+            if (
+                str(draft_data.get("productId") or "") == product_id
+                and str(draft_data.get("periodStart") or "") == reporting_period_start
+                and str(draft_data.get("dlp") or "") == data_lock_point
+            ):
+                existing_draft_id = str(draft_row["id"])
+                break
+
+        if existing_draft_id:
+            await _rest(
+                "PATCH",
+                "/rest/v1/pv_psur_schedule_runs",
+                params={"id": f"eq.{run_id}"},
+                json_body={
+                    "status": "SKIPPED",
+                    "draft_id": existing_draft_id,
+                    "completed_at": datetime.now(timezone.utc).isoformat(),
+                },
+            )
+            continue
+
+        product_response = await _rest(
+            "GET",
+            "/rest/v1/pv_products",
+            params={"id": f"eq.{product_id}", "select": "id,data"},
+        )
+        product_rows = product_response.json()
+        product_name = (
+            str((product_rows[0].get("data") or {}).get("name") or "Unknown product")
+            if product_rows
+            else "Unknown product"
+        )
+        draft_id = f"psurdraft-{uuid.uuid4()}"
+        now = datetime.now(timezone.utc).isoformat()
+        draft_data = {
+            "formatVersion": 2,
+            "productId": product_id,
+            "productName": product_name,
+            "periodStart": reporting_period_start,
+            "dlp": data_lock_point,
+            "intervalMonths": int(schedule["reporting_interval_months"]),
+            "status": "DRAFT",
+            "inputs": {},
+            "sections": {},
+            "manualCaseIds": [],
+            "createdBy": "Scheduled generation",
+            "createdAt": now,
+            "updatedAt": now,
+        }
+        await _rest(
+            "POST",
+            "/rest/v1/pv_psur_drafts",
+            json_body={
+                "id": draft_id,
+                "organization_id": organization_id,
+                "data": draft_data,
+            },
+        )
+        await _rest(
+            "PATCH",
+            "/rest/v1/pv_psur_schedule_runs",
+            params={"id": f"eq.{run_id}"},
+            json_body={
+                "status": "DRAFT_CREATED",
+                "draft_id": draft_id,
+                "completed_at": now,
+            },
+        )
+        return {
+            "processed": True,
+            "schedule_run_id": run_id,
+            "draft_id": draft_id,
+            "status": "DRAFT_CREATED",
+        }
+    return {"processed": False, "status": "NO_DUE_SCHEDULE"}
+
+
 @router.post("/search")
 async def search_documents(
     request: DocumentSearchRequest,
@@ -377,7 +519,8 @@ async def process_next(x_worker_secret: Optional[str] = Header(default=None)) ->
     worker_id = f"worker-{uuid.uuid4()}"
     job = await _claim_job(worker_id)
     if not job:
-        return {"processed": False}
+        schedule_result = await _process_due_schedule()
+        return schedule_result
 
     job_id = str(job["id"])
     now = datetime.now(timezone.utc).isoformat()
