@@ -2,6 +2,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { currentActor, newId, recordAudit, toJson } from "@/services/api/db";
 import { isMissingTable } from "@/services/api/branches";
 import { SECTIONS, SECTION_BY_ID, INPUTS, type DraftSectionId, type InputKey } from "./template";
+import { selectApprovedDocumentInputs, type ApprovedDocumentInput } from "./document-inputs";
 import type { DraftFacts } from "./facts";
 
 /** A PSUR being written by the organisation for one of its own products. */
@@ -70,6 +71,7 @@ export interface PsurDraft {
     | undefined;
   /** External evidence explicitly selected by a human reviewer for PSUR use. */
   approvedExternalEvidence?: ApprovedExternalEvidence[] | undefined;
+  documentEvidence?: ApprovedDocumentInput[] | undefined;
   createdBy: string;
   createdAt: string;
   updatedAt: string;
@@ -165,13 +167,25 @@ export const psurDrafts = {
     inputs?: Partial<Record<InputKey, string>>;
   }): Promise<PsurDraft> => {
     const actor = currentActor();
+    const { data: product, error: productError } = await supabase.from("pv_products")
+      .select("id,data").eq("id", input.productId).maybeSingle();
+    if (productError) throw new Error(productError.message);
+    if (!product) throw new Error("The selected product is no longer available.");
+    const productData = product.data as Record<string, unknown>;
+    const approved = selectApprovedDocumentInputs(productData, input.periodStart, input.dlp);
+    const baseInputs: Partial<Record<InputKey, string>> = {};
+    if (typeof productData["holder"] === "string") baseInputs.mahName = productData["holder"];
+    if (typeof productData["activeIngredient"] === "string") baseInputs.activeSubstance = productData["activeIngredient"];
+    if (typeof productData["nafdacRegistrationNumber"] === "string") baseInputs.nafdacRegNo = productData["nafdacRegistrationNumber"];
     const now = new Date().toISOString();
     const draft: PsurDraft = {
       id: newId("psurdraft"),
       formatVersion: CURRENT_DRAFT_FORMAT_VERSION,
       ...input,
+      productName: typeof productData["name"] === "string" ? productData["name"] : input.productName,
       status: "DRAFT",
-      inputs: input.inputs ?? {},
+      inputs: { ...baseInputs, ...approved.inputs, ...input.inputs },
+      documentEvidence: approved.evidence,
       sections: {},
       manualCaseIds: [],
       createdBy: actor.name,
@@ -288,6 +302,7 @@ export const psurDrafts = {
       dlp: draft.dlp,
       facts,
       approvedExternalEvidence: draft.approvedExternalEvidence ?? [],
+      documentEvidence: draft.documentEvidence ?? [],
       templateVersion: draft.formatVersion ?? CURRENT_DRAFT_FORMAT_VERSION,
     });
     const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(snapshotPayload));

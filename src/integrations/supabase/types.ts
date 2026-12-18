@@ -8,6 +8,34 @@ export type Database = {
   };
   public: {
     Tables: {
+      pv_product_document_field_proposals: {
+        Row: {
+          id: string
+          organization_id: string
+          product_id: string
+          extraction_id: string
+          document_id: string
+          document_version_id: string
+          target_key: string
+          source_field: string
+          proposed_value: Json
+          source_quote: string | null
+          source_reference: string | null
+          page_number: number | null
+          period_start: string | null
+          period_end: string | null
+          review_status: string
+          applied_value: Json | null
+          reviewer_id: string | null
+          reviewed_at: string | null
+          reason: string | null
+          created_at: string
+        }
+        Insert: never
+        Update: never
+        Relationships: []
+      }
+
       pv_audit_events: {
         Row: {
           data: Json;
@@ -1270,6 +1298,11 @@ export type Database = {
       [_ in never]: never;
     };
     Functions: {
+      apply_product_document_proposal: {
+        Args: { p_proposal_id: string; p_action: string; p_expected_current_value: Json; p_edited_value?: Json | null; p_reason?: string | null; p_period_start?: string | null; p_period_end?: string | null }
+        Returns: Json
+      }
+
       review_product_document_field: {
         Args: {
           p_extraction_id: string;

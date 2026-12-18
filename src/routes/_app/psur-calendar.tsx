@@ -34,7 +34,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { usePvQuery } from "@/lib/data-source";
-import { usePermission } from "@/lib/auth";
+import { usePermission, useCurrentUser } from "@/lib/auth";
+import { refreshDraftFacts } from "@/services/psur/draft/refresh";
 import { products as productsApi, type CatalogDrug } from "@/services/api/products";
 import { cases as casesApi } from "@/services/api/cases";
 import { demoCases, demoProducts } from "@/services/demo/dataset";
@@ -50,6 +51,7 @@ import {
   type CalendarStatus,
 } from "@/services/psur/own-brand-calendar";
 import type { CaseSummary } from "@/types/pv";
+import { ProductDocumentsButton } from "@/components/pv/product-documents-dialog";
 import { supabase } from "@/integrations/supabase/client";
 
 export const Route = createFileRoute("/_app/psur-calendar")({
@@ -367,6 +369,7 @@ function RecordSubmissionDialog({
 }
 
 function DraftButton({ entry, drafts }: { entry: CalendarEntry; drafts: PsurDraft[] | undefined }) {
+  const user = useCurrentUser();
   const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
   const { drug, periodStart, nextDlp } = entry;
@@ -388,10 +391,6 @@ function DraftButton({ entry, drafts }: { entry: CalendarEntry; drafts: PsurDraf
       onClick={async () => {
         setBusy(true);
         try {
-          // Prefilled only from the catalog entry; the author checks them.
-          const prefill: Partial<Record<"mahName" | "activeSubstance", string>> = {};
-          if (drug.holder) prefill.mahName = drug.holder;
-          if (drug.activeIngredient) prefill.activeSubstance = drug.activeIngredient;
           const d = await psurDrafts.create({
             productId: drug.id,
             productName: drug.name,
@@ -400,8 +399,10 @@ function DraftButton({ entry, drafts }: { entry: CalendarEntry; drafts: PsurDraf
             intervalMonths: drug.psur?.intervalMonths ?? 12,
             ibd: drug.psur?.ibd,
             ibdUnavailableReason: drug.psur?.ibdUnavailableReason,
-            inputs: prefill,
+
           });
+          try { await refreshDraftFacts(d, user?.organisation ?? drug.holder ?? "Organization"); }
+          catch (error) { toast.error(`Draft created; safety-record refresh is still needed: ${error instanceof Error ? error.message : "source unavailable"}`); }
           navigate({ to: "/psur-drafts/$draftId", params: { draftId: d.id } });
         } catch (err) {
           toast.error(err instanceof Error ? err.message : "The draft could not be started.");
@@ -531,7 +532,7 @@ function CalendarTable({
                           />
                         ) : null}
                         {canDraft ? <DraftButton entry={e} drafts={drafts} /> : null}
-                        {canManage ? <ScheduleDialog drug={e.drug} onSaved={onSaved} /> : null}
+                        {canManage ? <><ScheduleDialog drug={e.drug} onSaved={onSaved} /><ProductDocumentsButton product={e.drug} /></> : null}
                       </div>
                     </td>
                   </tr>

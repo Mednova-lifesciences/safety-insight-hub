@@ -888,6 +888,14 @@ function sectionBlocksGenerated(draft: PsurDraft, id: DraftSectionId): Block[] {
           origin: "AID",
         },
       );
+      if (draft.documentEvidence?.length) blocks.push({
+        kind: "table", caption: "Manager-approved document evidence used in this draft",
+        headers: ["Field", "Source document version", "Location", "Source excerpt"],
+        rows: draft.documentEvidence.map((source) => [source.sourceField, source.documentVersionId,
+          source.pageNumber ? `Page ${source.pageNumber}` : source.sourceReference || "Source text",
+          source.sourceQuote?.slice(0, 500) || "See saved document evidence"]),
+        note: "These values were approved for this product. Period-specific evidence is included only when its reporting period matches this draft.",
+      });
       return blocks;
     }
   }

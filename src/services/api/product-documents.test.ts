@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { vi, beforeEach } from "vitest";
 
+const apiRequestMock = vi.fn().mockResolvedValue({ status: "RUNNING" });
+vi.mock("./client", () => ({ apiRequest: (...args: unknown[]) => apiRequestMock(...args) }));
 const fromMock = vi.fn();
 const rpcMock = vi.fn();
 const storageUploadMock = vi.fn();
@@ -100,6 +102,7 @@ describe("mocked product document lifecycle", () => {
       }),
     ).resolves.toBeDefined();
     expect(storageUploadMock).toHaveBeenCalledOnce();
+    expect(apiRequestMock).toHaveBeenCalledWith("/api/ai/product-documents/process-version", { method: "POST", body: { document_version_id: "pdocv-test" } });
   });
 
   it("distinguishes version metadata failure and does not call storage cleanup", async () => {

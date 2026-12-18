@@ -60,6 +60,14 @@ export const Route = createFileRoute("/_app/drugs")({
 });
 
 type DrugForm = {
+  doseUnit: string;
+  packSize: string;
+  dosageForm: string;
+  manufacturer: string;
+  nafdacRegistrationNumber: string;
+  approvalDate: string;
+  expiryDate: string;
+
   name: string;
   activeIngredient: string;
   strength: string;
@@ -69,6 +77,14 @@ type DrugForm = {
 };
 
 const EMPTY_FORM: DrugForm = {
+  doseUnit: "",
+  packSize: "",
+  dosageForm: "",
+  manufacturer: "",
+  nafdacRegistrationNumber: "",
+  approvalDate: "",
+  expiryDate: "",
+
   name: "",
   activeIngredient: "",
   strength: "",
@@ -80,6 +96,14 @@ const EMPTY_FORM: DrugForm = {
 function formFrom(d: CatalogDrug): DrugForm {
   return {
     name: d.name,
+    doseUnit: d.doseUnit ?? "",
+    packSize: d.packSize ?? "",
+    dosageForm: d.dosageForm ?? "",
+    manufacturer: d.manufacturer ?? "",
+    nafdacRegistrationNumber: d.nafdacRegistrationNumber ?? "",
+    approvalDate: d.approvalDate ?? "",
+    expiryDate: d.expiryDate ?? "",
+
     activeIngredient: d.activeIngredient ?? "",
     strength: d.strength ?? "",
     route: d.route ?? "",
@@ -107,7 +131,13 @@ function DrugFormDialog({ drug, onSaved }: { drug?: CatalogDrug; onSaved: () => 
       activeIngredient: form.activeIngredient.trim() || undefined,
       strength: form.strength.trim() || undefined,
       route: form.route.trim() || undefined,
-      doseUnit: drug?.doseUnit,
+      doseUnit: form.doseUnit.trim() || undefined,
+      packSize: form.packSize.trim() || undefined,
+      dosageForm: form.dosageForm.trim() || undefined,
+      manufacturer: form.manufacturer.trim() || undefined,
+      nafdacRegistrationNumber: form.nafdacRegistrationNumber.trim() || undefined,
+      approvalDate: form.approvalDate.trim() || undefined,
+      expiryDate: form.expiryDate.trim() || undefined,
       holder: form.holder.trim() || undefined,
       ownBrand: form.ownBrand || undefined,
     };
@@ -189,7 +219,7 @@ function DrugFormDialog({ drug, onSaved }: { drug?: CatalogDrug; onSaved: () => 
           </Button>
         )}
       </DialogTrigger>
-      <DialogContent>
+      <DialogContent className="max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{drug ? `Edit ${drug.name}` : "Add a drug to the catalog"}</DialogTitle>
           <DialogDescription>
@@ -240,6 +270,15 @@ function DrugFormDialog({ drug, onSaved }: { drug?: CatalogDrug; onSaved: () => 
               value={form.holder}
               onChange={(e) => setForm((f) => ({ ...f, holder: e.target.value }))}
             />
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-1.5"><Label htmlFor="catalog-doseUnit">Dose unit</Label><Input id="catalog-doseUnit" value={form.doseUnit} onChange={(event) => setForm((current) => ({ ...current, doseUnit: event.target.value }))} /></div>
+            <div className="space-y-1.5"><Label htmlFor="catalog-packSize">Pack size</Label><Input id="catalog-packSize" value={form.packSize} onChange={(event) => setForm((current) => ({ ...current, packSize: event.target.value }))} /></div>
+            <div className="space-y-1.5"><Label htmlFor="catalog-dosageForm">Catalogue dosage form</Label><Input id="catalog-dosageForm" value={form.dosageForm} onChange={(event) => setForm((current) => ({ ...current, dosageForm: event.target.value }))} /></div>
+            <div className="space-y-1.5"><Label htmlFor="catalog-manufacturer">Catalogue manufacturer</Label><Input id="catalog-manufacturer" value={form.manufacturer} onChange={(event) => setForm((current) => ({ ...current, manufacturer: event.target.value }))} /></div>
+            <div className="space-y-1.5"><Label htmlFor="catalog-nafdacRegistrationNumber">NAFDAC registration number</Label><Input id="catalog-nafdacRegistrationNumber" value={form.nafdacRegistrationNumber} onChange={(event) => setForm((current) => ({ ...current, nafdacRegistrationNumber: event.target.value }))} /></div>
+            <div className="space-y-1.5"><Label htmlFor="catalog-approvalDate">Nigerian approval date</Label><Input id="catalog-approvalDate" type="date" value={form.approvalDate} onChange={(event) => setForm((current) => ({ ...current, approvalDate: event.target.value }))} /></div>
+            <div className="space-y-1.5"><Label htmlFor="catalog-expiryDate">Registration expiry date</Label><Input id="catalog-expiryDate" type="date" value={form.expiryDate} onChange={(event) => setForm((current) => ({ ...current, expiryDate: event.target.value }))} /></div>
           </div>
           <div className="rounded-md border border-border p-3 space-y-3">
             <p className="label-caps">Product Search Profile</p>
@@ -417,7 +456,7 @@ function mapCsvRow(headers: string[], row: string[]): Partial<CatalogDrug> {
     const value = row[i]?.trim();
     if (!key || !value) return;
     if (key === "ownBrand") out.ownBrand = YES.has(value.toLowerCase());
-    else out[key] = value;
+    else if (key !== "psur" && key !== "psurScheduleSource") out[key] = value;
   });
   return out;
 }

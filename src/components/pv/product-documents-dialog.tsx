@@ -24,7 +24,9 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
+import { DocumentFieldReview } from "./document-field-review";
+import { documentFieldReview } from "@/services/api/document-field-review";
+import { useRole } from "@/lib/auth";
 import {
   Select,
   SelectContent,
@@ -49,8 +51,8 @@ export function ProductDocumentsButton({ product }: { product: CatalogDrug }) {
   const [replaceDocumentId, setReplaceDocumentId] = useState<string | null>(null);
   const [replaceFile, setReplaceFile] = useState<File | null>(null);
   const [replaceUploading, setReplaceUploading] = useState(false);
-  const [editedValues, setEditedValues] = useState<Record<string, string>>({});
-  const [reviewReasons, setReviewReasons] = useState<Record<string, string>>({});
+  const role = useRole();
+  const [busyVersion, setBusyVersion] = useState<string | null>(null);
 
   const query = useQuery({
     queryKey: ["product-documents", product.id],
@@ -61,12 +63,9 @@ export function ProductDocumentsButton({ product }: { product: CatalogDrug }) {
     queryKey: ["product-document-processing", product.id],
     queryFn: () => productDocuments.processingStatus(product.id),
     enabled: open,
+    refetchInterval: open ? 4000 : false,
   });
-  const reviewQuery = useQuery({
-    queryKey: ["product-document-review", product.id],
-    queryFn: () => productDocuments.reviewFields(product.id),
-    enabled: open,
-  });
+
 
   function invalidate() {
     void queryClient.invalidateQueries({ queryKey: ["product-documents", product.id] });
@@ -164,36 +163,14 @@ export function ProductDocumentsButton({ product }: { product: CatalogDrug }) {
     }
   }
 
-  async function reviewField(
-    extractionId: string,
-    fieldKey: string,
-    action: "APPROVED" | "REJECTED" | "EDITED",
-  ) {
-    const key = `${extractionId}:${fieldKey}`;
+  async function runVersion(versionId: string, enrich: boolean) {
+    setBusyVersion(versionId);
     try {
-      const approvedValue =
-        action === "EDITED"
-          ? (editedValues[key] ?? "")
-          : action === "APPROVED"
-            ? reviewQuery.data?.find(
-                (field) => field.extractionId === extractionId && field.fieldKey === fieldKey,
-              )?.proposedValue
-            : undefined;
-      const reason = reviewReasons[key]?.trim();
-      await productDocuments.reviewField({
-        extractionId,
-        fieldKey,
-        action,
-        ...(approvedValue !== undefined ? { approvedValue } : {}),
-        ...(reason ? { reason } : {}),
-      });
-      toast.success(`Extracted field ${action.toLowerCase()}.`);
-      void queryClient.invalidateQueries({ queryKey: ["product-document-review", product.id] });
-    } catch (error) {
-      toast.error(
-        error instanceof Error ? error.message : "The review action could not be recorded.",
-      );
-    }
+      await (enrich ? documentFieldReview.enrich(versionId) : documentFieldReview.process(versionId));
+      toast.success(enrich ? "Extracting application fields from saved evidence." : "Document processing started.");
+      invalidate();
+    } catch (error) { toast.error(error instanceof Error ? error.message : "Processing could not be started."); }
+    finally { setBusyVersion(null); }
   }
 
   const documents = query.data ?? [];
@@ -368,7 +345,7 @@ export function ProductDocumentsButton({ product }: { product: CatalogDrug }) {
                         ) : null}
                         {processing ? (
                           <p className="mt-1 text-xs text-muted-foreground">
-                            Processing: {processing.extractionStatus ?? processing.jobStatus}
+                            Processing: {processing.jobStatus}{processing.extractionStatus && processing.extractionStatus !== "COMPLETED" ? ` ? Extraction: ${processing.extractionStatus}` : ""}
                             {processing.errorMessage ? ` — ${processing.errorMessage}` : ""}
                           </p>
                         ) : null}
@@ -438,6 +415,10 @@ export function ProductDocumentsButton({ product }: { product: CatalogDrug }) {
                       </div>
                     ) : null}
 
+                    {current && (role === "PV_MANAGER" || role === "PV_COORDINATOR") ? <div className="mt-3 flex flex-wrap gap-2">
+                      {processing?.extractionStatus === "COMPLETED" ? <Button size="sm" variant="outline" disabled={busyVersion === current.id || processing?.jobStatus === "RUNNING"} onClick={() => void runVersion(current.id, true)}>Extract application fields</Button> : <Button size="sm" variant="outline" disabled={busyVersion === current.id || processing?.jobStatus === "RUNNING"} onClick={() => void runVersion(current.id, false)}>Process / retry</Button>}
+                    </div> : null}
+
                     {document.versions.length > 0 ? (
                       <details className="mt-3">
                         <summary className="cursor-pointer text-sm font-medium">
@@ -480,77 +461,7 @@ export function ProductDocumentsButton({ product }: { product: CatalogDrug }) {
           </div>
         </div>
 
-        {reviewQuery.data && reviewQuery.data.length > 0 ? (
-          <div className="space-y-2 rounded-md border border-border p-3">
-            <p className="label-caps">Extracted field review</p>
-            {reviewQuery.data.map((field) => {
-              const key = `${field.extractionId}:${field.fieldKey}`;
-              const proposed =
-                typeof field.proposedValue === "string"
-                  ? field.proposedValue
-                  : JSON.stringify(field.proposedValue);
-              return (
-                <div key={key} className="grid gap-2 rounded-md border border-border p-2">
-                  <div className="flex flex-wrap items-start justify-between gap-2">
-                    <div>
-                      <p className="text-sm font-medium">{field.fieldKey}</p>
-                      <p className="text-xs text-muted-foreground">
-                        Proposed: {proposed}
-                        {typeof field.confidence === "number"
-                          ? ` · confidence ${Math.round(field.confidence * 100)}%`
-                          : ""}
-                      </p>
-                      <p className="text-xs text-muted-foreground">
-                        Document version: {field.documentVersionId}
-                      </p>
-                    </div>
-                    <span className="text-xs text-muted-foreground">{field.reviewStatus}</span>
-                  </div>
-                  <Textarea
-                    value={editedValues[key] ?? proposed}
-                    onChange={(event) =>
-                      setEditedValues((values) => ({ ...values, [key]: event.target.value }))
-                    }
-                    aria-label={`Edit extracted value for ${field.fieldKey}`}
-                  />
-                  <Input
-                    value={reviewReasons[key] ?? ""}
-                    onChange={(event) =>
-                      setReviewReasons((values) => ({ ...values, [key]: event.target.value }))
-                    }
-                    placeholder="Review reason"
-                  />
-                  <div className="flex flex-wrap gap-2">
-                    <Button
-                      size="sm"
-                      onClick={() =>
-                        void reviewField(field.extractionId, field.fieldKey, "APPROVED")
-                      }
-                    >
-                      Approve
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => void reviewField(field.extractionId, field.fieldKey, "EDITED")}
-                    >
-                      Edit and approve
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() =>
-                        void reviewField(field.extractionId, field.fieldKey, "REJECTED")
-                      }
-                    >
-                      Reject
-                    </Button>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        ) : null}
+        {open ? <DocumentFieldReview productId={product.id} /> : null}
 
         <DialogFooter>
           <Button variant="outline" onClick={() => setOpen(false)}>

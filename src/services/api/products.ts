@@ -9,6 +9,9 @@ export interface CatalogDrug {
   strength?: string | undefined;
   doseUnit?: string | undefined;
   route?: string | undefined;
+  packSize?: string | undefined;
+  dosageForm?: string | undefined;
+  manufacturer?: string | undefined;
   /** Marketing authorisation holder — whoever holds the NAFDAC registration. */
   holder?: string | undefined;
   /** The organisation itself holds the registration (e.g. a private label). */
@@ -45,6 +48,12 @@ export interface CatalogDrugInput {
   strength?: string | undefined;
   doseUnit?: string | undefined;
   route?: string | undefined;
+  packSize?: string | undefined;
+  dosageForm?: string | undefined;
+  manufacturer?: string | undefined;
+  nafdacRegistrationNumber?: string | undefined;
+  approvalDate?: string | undefined;
+  expiryDate?: string | undefined;
   holder?: string | undefined;
   ownBrand?: boolean | undefined;
   psur?: PsurSchedule | undefined;

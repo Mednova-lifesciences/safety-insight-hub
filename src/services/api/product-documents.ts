@@ -1,3 +1,4 @@
+import { apiRequest } from "./client";
 import { supabase } from "@/integrations/supabase/client";
 import { currentActor, newId, recordAudit } from "./db";
 
@@ -330,6 +331,9 @@ export const productDocuments = {
           p_version_id: versionId,
         });
         if (enqueueError) throw enqueueError;
+        await apiRequest("/api/ai/product-documents/process-version", {
+          method: "POST", body: { document_version_id: versionId },
+        });
       } catch (enqueueError) {
         console.error("Product document processing could not be queued", enqueueError);
       }
@@ -454,6 +458,9 @@ export const productDocuments = {
           p_version_id: versionId,
         });
         if (enqueueError) throw enqueueError;
+        await apiRequest("/api/ai/product-documents/process-version", {
+          method: "POST", body: { document_version_id: versionId },
+        });
       } catch (enqueueError) {
         console.error("Replacement product document processing could not be queued", enqueueError);
       }
