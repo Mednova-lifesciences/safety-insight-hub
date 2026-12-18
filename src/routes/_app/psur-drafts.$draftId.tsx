@@ -15,6 +15,7 @@ import { useCurrentUser, usePermission } from "@/lib/auth";
 import { currentActor } from "@/services/api/db";
 import { cases as casesApi } from "@/services/api/cases";
 import { literatureRuns } from "@/services/api/literature-runs";
+import { productDocuments } from "@/services/api/product-documents";
 import { psurDrafts, type PsurDraft } from "@/services/psur/draft/drafts";
 import { refreshDraftFacts } from "@/services/psur/draft/refresh";
 import { isProductCase } from "@/services/psur/draft/facts";
@@ -51,6 +52,135 @@ const CHECK_LABEL: Record<CheckResult, string> = {
   ACTION: "Action needed",
   MANUAL: "Confirm by hand",
 };
+
+function FirstPsurReadinessPanel({ draft }: { draft: PsurDraft }) {
+  const [loading, setLoading] = useState(true);
+  const [documentCount, setDocumentCount] = useState(0);
+  const [completedDocumentCount, setCompletedDocumentCount] = useState(0);
+  const [literatureCount, setLiteratureCount] = useState(0);
+  const [approvedLiteratureCount, setApprovedLiteratureCount] = useState(0);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    Promise.all([
+      productDocuments.list(draft.productId),
+      literatureRuns.evidenceForProduct(draft.productId),
+    ])
+      .then(([documents, literature]) => {
+        if (!active) return;
+        setDocumentCount(documents.length);
+        setCompletedDocumentCount(
+          documents.filter((document) =>
+            document.versions.some((version) => version.uploadStatus === "UPLOADED"),
+          ).length,
+        );
+        setLiteratureCount(literature.length);
+        setApprovedLiteratureCount(
+          literature.filter(
+            (record) =>
+              record.psur_inclusion_status === "INCLUDE_IN_PSUR" ||
+              record.psur_inclusion_status === "CONTEXTUAL_EVIDENCE",
+          ).length,
+        );
+        setError(null);
+      })
+      .catch((caught: unknown) => {
+        if (active) {
+          setError(
+            caught instanceof Error ? caught.message : "Evidence readiness could not be checked.",
+          );
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [draft.productId]);
+
+  const items = [
+    {
+      label: "Product document library",
+      value: documentCount,
+      detail:
+        documentCount === 0
+          ? "No supporting documents uploaded."
+          : `${completedDocumentCount} of ${documentCount} logical documents has a completed version.`,
+    },
+    {
+      label: "Literature evidence",
+      value: literatureCount,
+      detail:
+        literatureCount === 0
+          ? "No literature evidence retrieved for this product."
+          : `${approvedLiteratureCount} record(s) marked for PSUR inclusion or context.`,
+    },
+    {
+      label: "Interval case evidence",
+      value: draft.facts?.interval.total ?? 0,
+      detail: draft.facts
+        ? `${draft.facts.interval.total} ICSR(s) in the reporting interval.`
+        : "Refresh data from records before relying on case counts.",
+    },
+    {
+      label: "Exposure evidence",
+      value:
+        draft.inputs.exposureNigeriaInterval ||
+        draft.inputs.exposureNigeriaCumulative ||
+        draft.inputs.exposureGlobal
+          ? 1
+          : 0,
+      detail:
+        draft.inputs.exposureNigeriaInterval ||
+        draft.inputs.exposureNigeriaCumulative ||
+        draft.inputs.exposureGlobal
+          ? "At least one exposure field is recorded."
+          : "Patient or population exposure has not been recorded.",
+    },
+    {
+      label: "Evidence snapshot",
+      value: draft.evidenceSnapshot ? 1 : 0,
+      detail: draft.evidenceSnapshot
+        ? `Frozen ${draft.evidenceSnapshot.takenAt}; hash ${draft.evidenceSnapshot.immutableHash.slice(0, 12)}`
+        : "No immutable evidence snapshot has been saved.",
+    },
+  ];
+
+  return (
+    <Section
+      title="First-PSUR evidence readiness"
+      description="This readiness summary identifies missing evidence. It does not approve or generate regulatory claims."
+    >
+      {loading ? (
+        <p className="text-sm text-muted-foreground">Checking evidence sources…</p>
+      ) : error ? (
+        <p className="rounded-md border border-destructive/30 p-3 text-sm text-destructive">
+          {error}
+        </p>
+      ) : (
+        <ul className="space-y-2">
+          {items.map((item) => (
+            <li
+              key={item.label}
+              className="grid gap-1 rounded-md border border-border p-3 sm:grid-cols-[14rem_1fr]"
+            >
+              <div className="flex items-center gap-2">
+                <StatusPill tone={item.value > 0 ? "success" : "warning"}>
+                  {item.value > 0 ? "Available" : "Missing"}
+                </StatusPill>
+                <span className="text-sm font-medium">{item.label}</span>
+              </div>
+              <span className="text-sm text-muted-foreground">{item.detail}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Section>
+  );
+}
 
 function PresubmissionPanel({ draft }: { draft: PsurDraft }) {
   const items = presubmissionCheck(draft);
@@ -135,7 +265,19 @@ function ApprovedEvidenceSelector({
       const result = await monitoring.sync({
         product_id: draft.productId,
         product: draft.productName,
-        sources: ["pubmed", "europepmc", "openfda_drug", "openfda_device", "clinicaltrials", "fda_recalls", "nafdac", "ema", "mhra", "tga", "health_canada"],
+        sources: [
+          "pubmed",
+          "europepmc",
+          "openfda_drug",
+          "openfda_device",
+          "clinicaltrials",
+          "fda_recalls",
+          "nafdac",
+          "ema",
+          "mhra",
+          "tga",
+          "health_canada",
+        ],
       });
       setEvidence(result.evidence);
       setSearched(true);
@@ -165,7 +307,9 @@ function ApprovedEvidenceSelector({
       setSearched(true);
       toast.success(`${saved.length} saved evidence record(s) loaded for ${draft.productName}.`);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Saved external evidence could not be loaded.");
+      toast.error(
+        err instanceof Error ? err.message : "Saved external evidence could not be loaded.",
+      );
     } finally {
       setLoadingSaved(false);
     }
@@ -180,42 +324,59 @@ function ApprovedEvidenceSelector({
     if (checked) {
       const found = existing.find((item) => item.internalId === record.internal_id);
       if (found) {
-        next = existing.map((item) => item.internalId === record.internal_id
-          ? { ...item, psurSections: [...new Set([...item.psurSections, sectionId])] }
-          : item);
+        next = existing.map((item) =>
+          item.internalId === record.internal_id
+            ? { ...item, psurSections: [...new Set([...item.psurSections, sectionId])] }
+            : item,
+        );
       } else {
-        next = [...existing, {
-          internalId: record.internal_id,
-          title: record.title,
-          sourceName: record.source_name,
-          sourceType: record.source_type,
-          evidenceClass: record.evidence_class,
-          jurisdiction: record.jurisdiction,
-          ...(record.publication_date !== undefined
-            ? { publicationDate: record.publication_date }
-            : {}),
-          retrievedAt: record.retrieved_at,
-          originalUrl: record.original_url,
-          ...(record.doi !== undefined ? { doi: record.doi } : {}),
-          ...(record.pmid !== undefined ? { pmid: record.pmid } : {}),
-          ...(record.abstract !== undefined ? { abstract: record.abstract } : {}),
-          psurSections: [sectionId],
-          signalStatus: record.signal_status,
-          reviewer: actor.name,
-          approvedAt: now,
-        }];
+        next = [
+          ...existing,
+          {
+            internalId: record.internal_id,
+            title: record.title,
+            sourceName: record.source_name,
+            sourceType: record.source_type,
+            evidenceClass: record.evidence_class,
+            jurisdiction: record.jurisdiction,
+            ...(record.publication_date !== undefined
+              ? { publicationDate: record.publication_date }
+              : {}),
+            retrievedAt: record.retrieved_at,
+            originalUrl: record.original_url,
+            ...(record.doi !== undefined ? { doi: record.doi } : {}),
+            ...(record.pmid !== undefined ? { pmid: record.pmid } : {}),
+            ...(record.abstract !== undefined ? { abstract: record.abstract } : {}),
+            psurSections: [sectionId],
+            signalStatus: record.signal_status,
+            reviewer: actor.name,
+            approvedAt: now,
+          },
+        ];
       }
     } else {
       next = existing
-        .map((item) => item.internalId === record.internal_id
-          ? { ...item, psurSections: item.psurSections.filter((id) => id !== sectionId) }
-          : item)
+        .map((item) =>
+          item.internalId === record.internal_id
+            ? { ...item, psurSections: item.psurSections.filter((id) => id !== sectionId) }
+            : item,
+        )
         .filter((item) => item.psurSections.length > 0);
     }
 
     try {
-      onChange(await psurDrafts.update(draft, { approvedExternalEvidence: next }, `External evidence selection updated for ${sectionHeading(SECTION_BY_ID[sectionId])}`));
-      toast.success(checked ? "External evidence approved for this PSUR section." : "Evidence removed from this PSUR section.");
+      onChange(
+        await psurDrafts.update(
+          draft,
+          { approvedExternalEvidence: next },
+          `External evidence selection updated for ${sectionHeading(SECTION_BY_ID[sectionId])}`,
+        ),
+      );
+      toast.success(
+        checked
+          ? "External evidence approved for this PSUR section."
+          : "Evidence removed from this PSUR section.",
+      );
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not save evidence selection.");
     }
@@ -229,7 +390,12 @@ function ApprovedEvidenceSelector({
       description="Search live sources or load this product’s saved Literature results, then select evidence for this PSUR section. The draft saves each selection for export."
       actions={
         <div className="flex flex-wrap gap-2">
-          <Button size="sm" variant="outline" disabled={busy || loadingSaved} onClick={loadSavedEvidence}>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={busy || loadingSaved}
+            onClick={loadSavedEvidence}
+          >
             {loadingSaved ? "Loading…" : "Load saved Literature results"}
           </Button>
           <Button size="sm" variant="outline" disabled={busy || loadingSaved} onClick={search}>
@@ -239,15 +405,26 @@ function ApprovedEvidenceSelector({
       }
     >
       {!searched ? (
-        <p className="text-sm text-muted-foreground">No saved evidence has been loaded or live search run for this section yet.</p>
+        <p className="text-sm text-muted-foreground">
+          No saved evidence has been loaded or live search run for this section yet.
+        </p>
       ) : evidence.length === 0 ? (
-        <p className="text-sm text-muted-foreground">No evidence was returned. The source-health results remain visible on the Literature & Global Safety Monitoring page.</p>
+        <p className="text-sm text-muted-foreground">
+          No evidence was returned. The source-health results remain visible on the Literature &
+          Global Safety Monitoring page.
+        </p>
       ) : (
         <div className="max-h-96 space-y-2 overflow-y-auto">
           {evidence.map((record) => {
-            const isApproved = approved.some((item) => item.internalId === record.internal_id && item.psurSections.includes(sectionId));
+            const isApproved = approved.some(
+              (item) =>
+                item.internalId === record.internal_id && item.psurSections.includes(sectionId),
+            );
             return (
-              <label key={record.internal_id} className="flex cursor-pointer items-start gap-3 rounded-md border border-border p-3">
+              <label
+                key={record.internal_id}
+                className="flex cursor-pointer items-start gap-3 rounded-md border border-border p-3"
+              >
                 <Checkbox
                   checked={isApproved}
                   onCheckedChange={(checked) => void toggle(record, checked === true)}
@@ -256,12 +433,22 @@ function ApprovedEvidenceSelector({
                 <span className="min-w-0 flex-1">
                   <span className="block text-sm font-medium">{record.title}</span>
                   <span className="mono-num block text-xs text-muted-foreground">
-                    {record.source_name} · {record.jurisdiction} · {record.publication_date ?? "Date not reported"}
+                    {record.source_name} · {record.jurisdiction} ·{" "}
+                    {record.publication_date ?? "Date not reported"}
                   </span>
                   {record.evidence_class === "PASSIVE_SURVEILLANCE" ? (
-                    <span className="mt-1 block text-xs text-warning">Suspected association; not proof of causality or incidence.</span>
+                    <span className="mt-1 block text-xs text-warning">
+                      Suspected association; not proof of causality or incidence.
+                    </span>
                   ) : null}
-                  <a className="mt-1 block text-xs text-primary underline" href={record.original_url} target="_blank" rel="noreferrer">Open original source</a>
+                  <a
+                    className="mt-1 block text-xs text-primary underline"
+                    href={record.original_url}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    Open original source
+                  </a>
                 </span>
               </label>
             );
@@ -759,9 +946,7 @@ function DraftWorkspace() {
   async function exportDocx(version: DraftVersion) {
     setExporting(version);
     toast.message(
-      version === "clean"
-        ? "Preparing clean PSUR draft…"
-        : "Preparing working PSUR draft…",
+      version === "clean" ? "Preparing clean PSUR draft…" : "Preparing working PSUR draft…",
     );
     try {
       await downloadDraftDocx(draft, version);
@@ -772,9 +957,7 @@ function DraftWorkspace() {
         newValue: `${draft.productName}, DLP ${draft.dlp}`,
       });
       toast.success(
-        version === "clean"
-          ? "Clean PSUR draft downloaded."
-          : "Working PSUR draft downloaded.",
+        version === "clean" ? "Clean PSUR draft downloaded." : "Working PSUR draft downloaded.",
       );
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "The draft could not be exported.");
@@ -901,7 +1084,10 @@ function DraftWorkspace() {
         </nav>
         <div ref={contentRef} className="min-w-0 scroll-mt-20">
           {selected === "CHECK" ? (
-            <PresubmissionPanel draft={draft} />
+            <div className="space-y-4">
+              <FirstPsurReadinessPanel draft={draft} />
+              <PresubmissionPanel draft={draft} />
+            </div>
           ) : (
             <SectionEditor
               key={selected}

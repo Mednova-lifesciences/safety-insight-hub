@@ -31,7 +31,9 @@ interface LiteratureRunRow {
 }
 
 function isJsonObject(value: Json | undefined): value is { [key: string]: Json | undefined } {
-  return value !== undefined && value !== null && typeof value === "object" && !Array.isArray(value);
+  return (
+    value !== undefined && value !== null && typeof value === "object" && !Array.isArray(value)
+  );
 }
 
 function parseRunData(value: Json): LiteratureRunData {
@@ -92,7 +94,7 @@ async function evidenceForProduct(productId: string): Promise<EvidenceRecord[]> 
         original_url: row.original_url ?? "",
         canonical_url: row.canonical_url ?? row.original_url ?? "",
         title: row.title,
-        authors: Array.isArray(row.authors) ? row.authors as string[] : [],
+        authors: Array.isArray(row.authors) ? (row.authors as string[]) : [],
         publisher: row.publisher,
         abstract: row.abstract,
         content: row.content,
@@ -107,17 +109,19 @@ async function evidenceForProduct(productId: string): Promise<EvidenceRecord[]> 
         full_text_available: !!row.full_text_available,
         extraction_status: row.extraction_status,
         duplicate_fingerprint: row.duplicate_fingerprint,
-        screening_status: row.psur_inclusion_status === "INCLUDE_IN_PSUR"
-          ? "INCLUDED_IN_PSUR"
-          : row.psur_inclusion_status === "EXCLUDE_FROM_PSUR"
-            ? "EXCLUDED_FROM_PSUR"
-            : "NEEDS_HUMAN_REVIEW",
+        screening_status:
+          row.psur_inclusion_status === "INCLUDE_IN_PSUR"
+            ? "INCLUDED_IN_PSUR"
+            : row.psur_inclusion_status === "EXCLUDE_FROM_PSUR"
+              ? "EXCLUDED_FROM_PSUR"
+              : "NEEDS_HUMAN_REVIEW",
         signal_status: row.signal_status ?? "NOT_ASSESSED",
         ai_relevance: row.ai_relevance,
         ai_rationale: row.ai_rationale,
         is_demo: !!row.is_demo,
         match_class: match.matchClass as EvidenceRecord["match_class"],
-        matched_identifier: typeof match.matchedIdentifier === "string" ? match.matchedIdentifier : undefined,
+        matched_identifier:
+          typeof match.matchedIdentifier === "string" ? match.matchedIdentifier : undefined,
         match_reason: typeof match.reason === "string" ? match.reason : undefined,
         match_confidence: typeof match.confidence === "number" ? match.confidence : undefined,
       };
@@ -230,7 +234,9 @@ export const literatureRuns = {
     newValue: string,
   ): Promise<LiteratureRun> => {
     const run = await findRun(runId);
-    const previous = run.response.evidence.find((item) => item.internal_id === evidence.internal_id);
+    const previous = run.response.evidence.find(
+      (item) => item.internal_id === evidence.internal_id,
+    );
     if (!previous) throw new Error("The evidence record is no longer in this monitoring run.");
     const response = updateEvidenceInRun(run.response, evidence.internal_id, update);
     const updatedAt = new Date().toISOString();
