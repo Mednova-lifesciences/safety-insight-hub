@@ -66,7 +66,7 @@ export interface SignalFact {
   reaction: string;
   status: Signal["status"];
   method: string;
-  detectionPeriod: string;
+  detectionPeriod?: string;
   caseCount: number;
   rationale?: string | undefined;
   decidedAt?: string | undefined;
@@ -80,8 +80,16 @@ export interface LiteratureHit {
   sourceUrl?: string | undefined;
   sourceType?: string | undefined;
   jurisdiction?: string | undefined;
-  psurInclusionStatus?: "PENDING_REVIEW" | "INCLUDE_IN_PSUR" | "EXCLUDE_FROM_PSUR" | "CONTEXTUAL_EVIDENCE" | undefined;
-  signalStatus?: "NOT_ASSESSED" | "POTENTIAL" | "UNDER_ASSESSMENT" | "ACCEPTED" | "NOT_VALIDATED" | "MONITOR" | undefined;
+  psurInclusionStatus?:
+    "PENDING_REVIEW" | "INCLUDE_IN_PSUR" | "EXCLUDE_FROM_PSUR" | "CONTEXTUAL_EVIDENCE" | undefined;
+  signalStatus?:
+    | "NOT_ASSESSED"
+    | "POTENTIAL"
+    | "UNDER_ASSESSMENT"
+    | "ACCEPTED"
+    | "NOT_VALIDATED"
+    | "MONITOR"
+    | undefined;
 }
 
 export interface ClusterFact {
@@ -294,7 +302,7 @@ export function buildDraftFacts(input: {
       reaction: s.reaction,
       status: s.status,
       method: s.detectionMethod,
-      detectionPeriod: s.detectionPeriod,
+      detectionPeriod: s.detectionPeriod?.trim() || "Not recorded",
       caseCount: s.caseCount,
       rationale: s.rationale ?? undefined,
       decidedAt: s.decidedAt ?? undefined,
@@ -310,7 +318,11 @@ export function buildDraftFacts(input: {
       .filter((s) => s.literature)
       .filter((s) => {
         const inclusion = s.literature!.psurInclusionStatus;
-        return inclusion === undefined || inclusion === "INCLUDE_IN_PSUR" || inclusion === "CONTEXTUAL_EVIDENCE";
+        return (
+          inclusion === undefined ||
+          inclusion === "INCLUDE_IN_PSUR" ||
+          inclusion === "CONTEXTUAL_EVIDENCE"
+        );
       })
       .map((s) => ({
         publication: s.literature!.publication,
@@ -321,7 +333,16 @@ export function buildDraftFacts(input: {
         sourceType: s.literature!.sourceType,
         jurisdiction: s.literature!.jurisdiction,
         psurInclusionStatus: s.literature!.psurInclusionStatus,
-        signalStatus: s.status === "CONFIRMED" ? "ACCEPTED" : s.status === "REFUTED" ? "NOT_VALIDATED" : s.status === "MONITOR" ? "MONITOR" : s.status === "UNDER_REVIEW" ? "UNDER_ASSESSMENT" : "POTENTIAL",
+        signalStatus:
+          s.status === "CONFIRMED"
+            ? "ACCEPTED"
+            : s.status === "REFUTED"
+              ? "NOT_VALIDATED"
+              : s.status === "MONITOR"
+                ? "MONITOR"
+                : s.status === "UNDER_REVIEW"
+                  ? "UNDER_ASSESSMENT"
+                  : "POTENTIAL",
       })),
     byChannel: [...channels.entries()]
       .map(([name, count]) => ({ name, count }))

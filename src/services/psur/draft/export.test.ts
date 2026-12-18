@@ -82,6 +82,43 @@ async function docText(d: PsurDraft, v: "working" | "clean") {
 }
 
 describe("Word export", () => {
+  it("exports signals when the detection period is not recorded", async () => {
+    const missingPeriodFacts = buildDraftFacts({
+      drug: { id: "d1", name: "Paracetamol", ownBrand: true },
+      periodStart: "2025-08-31",
+      dlp: "2026-08-31",
+      cases: [],
+      signals: [
+        {
+          id: "s",
+          reference: "S",
+          product: "Paracetamol",
+          reaction: "Liver injury",
+          detectionMethod: "Signal review",
+          caseCount: 0,
+          statistic: [],
+          supportingCaseIds: [],
+          status: "POTENTIAL",
+        },
+      ],
+      registrations: [],
+      organisation: "Demo",
+      now: new Date("2026-09-10T00:00:00Z"),
+    });
+
+    expect(missingPeriodFacts.signals[0]?.detectionPeriod).toBe("Not recorded");
+    const legacyFacts = {
+      ...facts,
+      signals: facts.signals.map((signal) => {
+        const legacySignal = { ...signal };
+        delete legacySignal.detectionPeriod;
+        return legacySignal;
+      }),
+    };
+    const text = await docText({ ...base, facts: legacyFacts }, "working");
+    expect(text).toContain("Not recorded");
+  }, 20_000);
+
   it("builds a working draft at any stage, with placeholders and aids", async () => {
     const t = await docText(base, "working");
     expect(t).toContain("WORKING DRAFT");
@@ -105,7 +142,9 @@ describe("Word export", () => {
         expect(t).toContain(`${subsection.number}. ${subsection.title}`);
       }
     }
-    expect(t).toContain("Appendix VI — List of the Sources of Information Used to Prepare the PSUR");
+    expect(t).toContain(
+      "Appendix VI — List of the Sources of Information Used to Prepare the PSUR",
+    );
   }, 20_000);
 
   it("refuses the clean draft until every section is done", () => {
