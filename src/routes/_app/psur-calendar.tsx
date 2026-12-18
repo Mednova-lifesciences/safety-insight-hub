@@ -50,6 +50,7 @@ import {
   type CalendarStatus,
 } from "@/services/psur/own-brand-calendar";
 import type { CaseSummary } from "@/types/pv";
+import { supabase } from "@/integrations/supabase/client";
 
 export const Route = createFileRoute("/_app/psur-calendar")({
   head: () => ({
@@ -160,6 +161,10 @@ function ScheduleDialog({ drug, onSaved }: { drug: CatalogDrug; onSaved: () => v
           reason: `PSUR schedule for ${drug.name} set`,
         },
       );
+      const { error: syncError } = await supabase.rpc("sync_pv_psur_schedule", {
+        p_product_id: drug.id,
+      });
+      if (syncError) throw new Error(syncError.message);
       toast.success(`Schedule saved for ${drug.name}.`);
       setOpen(false);
       onSaved();
