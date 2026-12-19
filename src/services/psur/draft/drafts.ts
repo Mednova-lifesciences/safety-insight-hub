@@ -1,3 +1,4 @@
+import { stableEvidence } from "./stable-evidence";
 import { supabase } from "@/integrations/supabase/client";
 import { currentActor, newId, recordAudit, toJson } from "@/services/api/db";
 import { isMissingTable } from "@/services/api/branches";
@@ -269,7 +270,7 @@ export const psurDrafts = {
         sections[section.id] = { ...sections[section.id], reviewed: undefined };
     }
     const evidenceChanged =
-      JSON.stringify(draft.documentEvidence ?? []) !== JSON.stringify(merged.evidence);
+      stableEvidence(draft.documentEvidence ?? []) !== stableEvidence(merged.evidence);
     if (!merged.changed.length && !evidenceChanged)
       return { draft, changed: merged.changed, skipped: merged.skipped };
     const next: PsurDraft = {

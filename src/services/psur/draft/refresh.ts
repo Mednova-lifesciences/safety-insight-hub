@@ -1,3 +1,4 @@
+import { stableEvidence } from "./stable-evidence";
 import { cases as casesApi } from "@/services/api/cases";
 import { products as productsApi } from "@/services/api/products";
 import { signals as signalsApi } from "@/services/api/signals";
@@ -67,9 +68,9 @@ export async function refreshDraftFacts(
   }));
   const comparable = (value: typeof facts | undefined) => value && { ...value, takenAt: "" };
   if (onlyIfChanged && draft.evidenceSnapshot &&
-      JSON.stringify(comparable(draft.facts)) === JSON.stringify(comparable(facts)) &&
-      JSON.stringify(draft.approvedExternalEvidence ?? []) === JSON.stringify(approvedExternalEvidence) &&
-      JSON.stringify(draft.literatureSearchHistory ?? []) === JSON.stringify(literatureSearchHistory)) {
+      stableEvidence(comparable(draft.facts)) === stableEvidence(comparable(facts)) &&
+      stableEvidence(draft.approvedExternalEvidence ?? []) === stableEvidence(approvedExternalEvidence) &&
+      stableEvidence(draft.literatureSearchHistory ?? []) === stableEvidence(literatureSearchHistory)) {
     return draft;
   }
   return psurDrafts.saveFacts({ ...draft, approvedExternalEvidence, literatureSearchHistory }, facts);
