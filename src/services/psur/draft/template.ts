@@ -93,7 +93,12 @@ export type InputKey =
   | "integratedBenefitRisk"
   | "conclusionsActions"
   | "previousQueries"
-  | "rmpVersion";
+  | "rmpVersion"
+  | "compositionRows"
+  | "rsiSummaryRows"
+  | "annualExposureRows"
+  | "rsiReactionRows"
+  | "rsiFullText";
 
 export interface InputDef {
   key: InputKey;
@@ -124,6 +129,41 @@ export interface SectionDef {
 }
 
 export const INPUTS: Record<InputKey, InputDef> = {
+  compositionRows: {
+    key: "compositionRows",
+    label: "Product composition and pharmacological class",
+    hint: "Enter one row per ingredient: ingredient | strength and dose basis | pharmacological class.",
+    multiline: true,
+    required: true,
+  },
+  rsiSummaryRows: {
+    key: "rsiSummaryRows",
+    label: "Summary of Reference Safety Information",
+    hint: "Enter one row per safety category: safety category | guidance and SmPC section.",
+    multiline: true,
+    required: true,
+  },
+  annualExposureRows: {
+    key: "annualExposureRows",
+    label: "Annual sales and estimated patient exposure",
+    hint: "Enter one row per year, including the covered partial year and totals: year | units sold and pack size | estimated patient exposure (range). Use validated sales records only.",
+    multiline: true,
+    required: true,
+  },
+  rsiReactionRows: {
+    key: "rsiReactionRows",
+    label: "Adverse drug reactions listed in the RSI",
+    hint: "Enter one row per listed reaction: System Organ Class | Preferred Term(s) | frequency, as stated in the approved RSI.",
+    multiline: true,
+    required: true,
+  },
+  rsiFullText: {
+    key: "rsiFullText",
+    label: "Full approved SmPC / reference safety information",
+    hint: "Paste the complete approved SmPC for this product and version, including all numbered headings. Do not use another product’s label.",
+    multiline: true,
+    required: true,
+  },
   mahName: {
     key: "mahName",
     label: "Marketing authorisation holder",
@@ -164,7 +204,8 @@ export const INPUTS: Record<InputKey, InputDef> = {
   },
   identifiedRisksSpecificStart: {
     key: "identifiedRisksSpecificStart",
-    label: "Important identified risks — specific indications/populations, interval start",
+    label:
+      "Important identified risks — specific indications/populations, interval start",
     hint: "List important identified risks limited to specific indications or populations at the beginning of the interval.",
     multiline: true,
     required: true,
@@ -199,7 +240,8 @@ export const INPUTS: Record<InputKey, InputDef> = {
   },
   identifiedRisksSpecificEnd: {
     key: "identifiedRisksSpecificEnd",
-    label: "Important identified risks — specific indications/populations, interval end",
+    label:
+      "Important identified risks — specific indications/populations, interval end",
     hint: "List important identified risks limited to specific indications or populations at the end of the interval.",
     multiline: true,
     required: true,
@@ -538,7 +580,7 @@ export const SECTIONS: SectionDef[] = [
     naAllowed: false,
     guidance:
       "Report number and interval, the product and its indications, and the scope of the report.",
-    inputs: ["indications"],
+    inputs: ["indications", "compositionRows"],
   },
   {
     id: "S2",
@@ -568,7 +610,7 @@ export const SECTIONS: SectionDef[] = [
     naAllowed: false,
     guidance:
       "The RSI in force at the start of the interval and significant changes made during it.",
-    inputs: ["rsiTypeVersion", "rsiChanges"],
+    inputs: ["rsiTypeVersion", "rsiChanges", "rsiSummaryRows", "rsiFullText"],
   },
   {
     id: "S5",
@@ -580,16 +622,21 @@ export const SECTIONS: SectionDef[] = [
       "Cumulative subject exposure in clinical trials and interval/cumulative patient exposure from marketing experience, with the method of estimation. NAFDAC requires Nigerian exposure; global figures do not substitute.",
     inputs: [
       "clinicalTrialExposure",
+      "annualExposureRows",
       "exposureNigeriaInterval",
       "exposureNigeriaCumulative",
       "exposureMethod",
       "exposureGlobal",
     ],
     subsections: [
-      { number: "5.1", title: "Cumulative Subject Exposure in Clinical Trials" },
+      {
+        number: "5.1",
+        title: "Cumulative Subject Exposure in Clinical Trials",
+      },
       {
         number: "5.2",
-        title: "Cumulative and Interval Patient Exposure from Marketing Experience",
+        title:
+          "Cumulative and Interval Patient Exposure from Marketing Experience",
       },
     ],
   },
@@ -601,16 +648,18 @@ export const SECTIONS: SectionDef[] = [
     naAllowed: false,
     guidance:
       "Interval and cumulative summary tabulations of adverse reactions from post-marketing sources, by MedDRA preferred term where the case is coded (reported term otherwise), with Nigerian case counts.",
-    inputs: ["tabulationComment"],
+    inputs: ["tabulationComment", "rsiReactionRows"],
     subsections: [
       { number: "6.1", title: "Reference Information" },
       {
         number: "6.2",
-        title: "Cumulative Summary Tabulations of Serious Adverse Events from Clinical Trials",
+        title:
+          "Cumulative Summary Tabulations of Serious Adverse Events from Clinical Trials",
       },
       {
         number: "6.3",
-        title: "Cumulative and Interval Summary Tabulations from Post-Marketing Data",
+        title:
+          "Cumulative and Interval Summary Tabulations from Post-Marketing Data",
       },
     ],
   },
@@ -631,7 +680,10 @@ export const SECTIONS: SectionDef[] = [
       { number: "7.2", title: "Ongoing Clinical Trials" },
       { number: "7.3", title: "Long-term Follow-up" },
       { number: "7.4", title: "Other Therapeutic Use of Medicinal Product" },
-      { number: "7.5", title: "New Safety Data Related to Fixed Combination Therapies" },
+      {
+        number: "7.5",
+        title: "New Safety Data Related to Fixed Combination Therapies",
+      },
     ],
   },
   {
@@ -670,7 +722,8 @@ export const SECTIONS: SectionDef[] = [
     title: "Non-Clinical Data",
     source: "AUTHOR",
     naAllowed: true,
-    naSuggestion: "No new non-clinical safety data were generated during the reporting interval.",
+    naSuggestion:
+      "No new non-clinical safety data were generated during the reporting interval.",
     guidance: "Major safety findings from non-clinical studies.",
     inputs: ["nonClinical"],
   },
@@ -739,17 +792,33 @@ export const SECTIONS: SectionDef[] = [
       { number: "16.1", title: "Summary of Safety Concerns" },
       { number: "16.2", title: "Signal Evaluation" },
       { number: "16.2.1", title: "Evaluation of Closed Signals", level: 4 },
-      { number: "16.2.2", title: "Signal Evaluation Plan for Ongoing Signals", level: 4 },
+      {
+        number: "16.2.2",
+        title: "Signal Evaluation Plan for Ongoing Signals",
+        level: 4,
+      },
       { number: "16.3", title: "Evaluation of Risks and New Information" },
-      { number: "16.3.1", title: "Evaluation of Important Identified Risks", level: 4 },
-      { number: "16.3.2", title: "Evaluation of Important Potential Risks", level: 4 },
+      {
+        number: "16.3.1",
+        title: "Evaluation of Important Identified Risks",
+        level: 4,
+      },
+      {
+        number: "16.3.2",
+        title: "Evaluation of Important Potential Risks",
+        level: 4,
+      },
       {
         number: "16.3.3",
         title: "Evaluation of Other Risks (not categorised as important)",
         level: 4,
       },
       { number: "16.3.4", title: "Evaluation of Special Situations", level: 4 },
-      { number: "16.3.5", title: "Update on Special Patient Populations", level: 4 },
+      {
+        number: "16.3.5",
+        title: "Update on Special Patient Populations",
+        level: 4,
+      },
       { number: "16.4", title: "Characterisation of Risks" },
       {
         number: "16.4.1",
@@ -766,7 +835,11 @@ export const SECTIONS: SectionDef[] = [
         title: "Cumulative Characterisation of Important Potential Risks",
         level: 4,
       },
-      { number: "16.4.2", title: "Description of Missing Information", level: 4 },
+      {
+        number: "16.4.2",
+        title: "Description of Missing Information",
+        level: 4,
+      },
       {
         number: "16.5",
         title: "Effectiveness of Risk Minimisation (if applicable)",
@@ -783,8 +856,14 @@ export const SECTIONS: SectionDef[] = [
       "Important baseline efficacy/effectiveness information, newly identified information and characterisation of benefits.",
     inputs: ["benefitEvaluation"],
     subsections: [
-      { number: "17.1", title: "Important Baseline Efficacy/Effectiveness Information" },
-      { number: "17.2", title: "Newly Identified Information on Efficacy/Effectiveness" },
+      {
+        number: "17.1",
+        title: "Important Baseline Efficacy/Effectiveness Information",
+      },
+      {
+        number: "17.2",
+        title: "Newly Identified Information on Efficacy/Effectiveness",
+      },
       { number: "17.3", title: "Characterisation of Benefits" },
     ],
   },
@@ -794,10 +873,14 @@ export const SECTIONS: SectionDef[] = [
     title: "Integrated Benefit-Risk Analysis for Approved Indications",
     source: "AUTHOR",
     naAllowed: false,
-    guidance: "Benefit-risk context and evaluation, drawing on the whole report.",
+    guidance:
+      "Benefit-risk context and evaluation, drawing on the whole report.",
     inputs: ["integratedBenefitRisk"],
     subsections: [
-      { number: "18.1", title: "Benefit-Risk Context — Medical Need and Important Alternatives" },
+      {
+        number: "18.1",
+        title: "Benefit-Risk Context — Medical Need and Important Alternatives",
+      },
       { number: "18.2", title: "Benefit-Risk Analysis Evaluation" },
       { number: "18.2.1", title: "Benefits", level: 4 },
       { number: "18.2.2", title: "Risks", level: 4 },
@@ -810,7 +893,8 @@ export const SECTIONS: SectionDef[] = [
     title: "Conclusion and Actions",
     source: "AUTHOR",
     naAllowed: false,
-    guidance: "Conclusions on the overall benefit-risk and any actions proposed.",
+    guidance:
+      "Conclusions on the overall benefit-risk and any actions proposed.",
     inputs: ["conclusionsActions"],
   },
   {
@@ -843,8 +927,11 @@ export const SECTIONS: SectionDef[] = [
   },
 ];
 
-export const SECTION_BY_ID: Record<DraftSectionId, SectionDef> = Object.fromEntries(
-  SECTIONS.map((s) => [s.id, s]),
-) as Record<DraftSectionId, SectionDef>;
+export const SECTION_BY_ID: Record<DraftSectionId, SectionDef> =
+  Object.fromEntries(SECTIONS.map((s) => [s.id, s])) as Record<
+    DraftSectionId,
+    SectionDef
+  >;
 
-export const sectionHeading = (s: SectionDef) => (s.number ? `${s.number}. ${s.title}` : s.title);
+export const sectionHeading = (s: SectionDef) =>
+  s.number ? `${s.number}. ${s.title}` : s.title;
