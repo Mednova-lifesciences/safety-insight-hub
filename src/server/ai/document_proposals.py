@@ -4,10 +4,11 @@ import json
 from pathlib import Path
 import re
 from .product_document_evidence import field_evidence
+from .strengths_and_forms import strength_form_proposal
 
 REGISTRY = json.loads((Path(__file__).resolve().parents[2] / "shared/document-field-registry.json").read_text())
 BY_KEY = {target["key"]: target for target in REGISTRY}
-SCHEMA_VERSION = "document-field-coverage-v1"
+SCHEMA_VERSION = "document-field-coverage-v2"
 
 
 def extraction_instructions(category: str) -> str:
@@ -29,6 +30,14 @@ def extraction_instructions(category: str) -> str:
         "For SmPC identify product/ingredient/strength/form/route/indications/holder/registration and applicable baseline RSI information, "
         "not changes, report-specific conclusions or case counts that it does not establish. Human signatures and approvals are not extractable decisions. "
         "For lists return string arrays. For dates return ISO YYYY-MM-DD. For long draft text preserve source meaning. "
+        "For draft.strengthsAndForms combine the composition and pharmaceutical form in THIS document: include every active "
+        "ingredient name and its numeric strength/unit, plus the explicit dose basis (e.g. per 5 mL) for liquids, and the dosage form. "
+        "A value such as SYRUP, TABLET or 100 mL is incomplete. Read ingredient/composition sections as well as a certificate's "
+        "Dosage Form / Strength cell. Never infer a per-volume basis from a pack size. Never change a salt name, infer a strength, "
+        "or combine formulations belonging to different products. If the dose basis is absent, leave the combined field missing. "
+        "Also return the separately sourced profile.strength and profile.dosageForm fields, preserving all ingredients and the dose basis. "
+        "Use source_text for an exact quote; where composition and form occur separately, include evidence:[{source_text: exact quote}] "
+        "for each contributing excerpt. Include every covered strength/form variant without inventing combinations. "
         "Schema: " + json.dumps(fields, ensure_ascii=False)
     )
 
@@ -86,6 +95,14 @@ def build_proposals(payload: dict, text: str) -> list[dict]:
     period = payload.get("document_period") or {}
     proposals = []
     for target in REGISTRY:
+        if target["key"] == "draft.strengthsAndForms":
+            combined = strength_form_proposal(fields, text)
+            if combined:
+                value, evidence = combined
+                proposals.append({"target_key": target["key"], "source_field": target["key"], "proposed_value": value,
+                    "source_quote": evidence["original_text"], "source_reference": evidence["section_reference"],
+                    "page_number": evidence["page_number"], "period_start": iso_date(period.get("start")), "period_end": iso_date(period.get("end"))})
+            continue
         raw = None; source_field = target["key"]
         for key in [target["key"], *target["aliases"]]:
             candidate = lookup(fields, key)

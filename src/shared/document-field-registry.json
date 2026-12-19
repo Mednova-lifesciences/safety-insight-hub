@@ -910,7 +910,7 @@
     "valueType": "string",
     "aliases": [],
     "scope": "PRODUCT",
-    "description": "Every registered strength and dosage form covered, exactly as on the NAFDAC certificate."
+    "description": "Include each active ingredient with its numeric strength and unit, the explicit dose basis for liquids (such as per 5 mL), and the dosage form. Use the certificate and matching SmPC as supporting sources. A dosage form or pack size alone is incomplete."
   },
   {
     "key": "draft.nafdacRegNo",

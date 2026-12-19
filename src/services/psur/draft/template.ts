@@ -228,7 +228,7 @@ export const INPUTS: Record<InputKey, InputDef> = {
   strengthsAndForms: {
     key: "strengthsAndForms",
     label: "Strengths and dosage forms",
-    hint: "Every registered strength and dosage form covered, exactly as on the NAFDAC certificate.",
+    hint: "Every covered ingredient strength and dosage form, supported by the certificate and matching SmPC. Include the dose basis for liquids (such as per 5 mL); a form or pack size alone is incomplete.",
     required: true,
   },
   nafdacRegNo: {
@@ -617,7 +617,8 @@ export const SECTIONS: SectionDef[] = [
   {
     id: "S7",
     number: "7",
-    title: "Summaries of Significant Safety Findings from Clinical Trials During the Reporting Interval",
+    title:
+      "Summaries of Significant Safety Findings from Clinical Trials During the Reporting Interval",
     source: "AUTHOR",
     naAllowed: true,
     naSuggestion:
@@ -742,7 +743,11 @@ export const SECTIONS: SectionDef[] = [
       { number: "16.3", title: "Evaluation of Risks and New Information" },
       { number: "16.3.1", title: "Evaluation of Important Identified Risks", level: 4 },
       { number: "16.3.2", title: "Evaluation of Important Potential Risks", level: 4 },
-      { number: "16.3.3", title: "Evaluation of Other Risks (not categorised as important)", level: 4 },
+      {
+        number: "16.3.3",
+        title: "Evaluation of Other Risks (not categorised as important)",
+        level: 4,
+      },
       { number: "16.3.4", title: "Evaluation of Special Situations", level: 4 },
       { number: "16.3.5", title: "Update on Special Patient Populations", level: 4 },
       { number: "16.4", title: "Characterisation of Risks" },

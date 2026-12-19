@@ -18,6 +18,7 @@ import { literatureRuns } from "@/services/api/literature-runs";
 import { productDocuments } from "@/services/api/product-documents";
 import { psurDrafts, type PsurDraft } from "@/services/psur/draft/drafts";
 import { refreshDraftFacts } from "@/services/psur/draft/refresh";
+import { hasCompleteStrengthsAndForms } from "@/services/psur/draft/strengths-and-forms";
 import { isProductCase } from "@/services/psur/draft/facts";
 import {
   INPUTS,
@@ -559,6 +560,15 @@ function SectionEditor({
                     />
                   )}
                   <p className="text-xs text-muted-foreground">{def.hint}</p>
+                  {k === "strengthsAndForms" &&
+                  values[k]?.trim() &&
+                  !hasCompleteStrengthsAndForms(values[k]) ? (
+                    <p className="text-sm text-amber-700">
+                      Incomplete: include the ingredient strengths and dosage form, with the
+                      explicit dose basis for liquids. Load a complete approved document proposal or
+                      correct this value using the source.
+                    </p>
+                  ) : null}
                 </div>
               );
             })}
