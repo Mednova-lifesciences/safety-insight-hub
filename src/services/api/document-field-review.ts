@@ -1,6 +1,7 @@
 import { supabase } from "@/integrations/supabase/client";
 import { apiRequest } from "./client";
 import registry from "@/shared/document-field-registry.json";
+export { displayFieldValue, parseEditedValue } from "./document-field-values";
 
 export interface FieldTarget {
   key: string;
@@ -42,21 +43,6 @@ export function atPath(value: unknown, path: string[]): unknown {
       value,
     ) ?? null
   );
-}
-export function displayFieldValue(value: unknown): string {
-  return value == null ? "" : typeof value === "string" ? value : JSON.stringify(value, null, 2);
-}
-export function parseEditedValue(text: string, target: FieldTarget): unknown {
-  if (["array", "boolean", "integer"].includes(target.valueType)) {
-    try {
-      return JSON.parse(text);
-    } catch {
-      throw new Error(
-        `Enter valid ${target.valueType === "array" ? "JSON text list" : target.valueType} data.`,
-      );
-    }
-  }
-  return text.trim();
 }
 export const documentFieldReview = {
   list: async (productId: string): Promise<FieldProposal[]> => {

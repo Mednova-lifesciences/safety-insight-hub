@@ -484,7 +484,8 @@ function CalendarTable({
                       {e.drug.psur?.intervalMonths ? `${e.drug.psur.intervalMonths} months` : "—"}
                     </td>
                     <td className="mono-num px-3 py-2 whitespace-nowrap">
-                      {e.periodStart && e.nextDlp ? `${e.periodStart} → ${e.nextDlp}` : "—"}
+                      {e.periodStart && e.nextDlp ? `${addDaysIso(e.periodStart, 1)} → ${e.nextDlp}` : "—"}
+                      {e.periodStart && e.nextDlp ? <span className="block text-xs text-muted-foreground">Both dates inclusive</span> : null}
                     </td>
                     <td className="mono-num px-3 py-2 whitespace-nowrap">
                       {e.nextDlp ?? "—"}

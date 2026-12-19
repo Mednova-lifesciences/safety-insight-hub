@@ -134,7 +134,7 @@ function ProposalCard({
   canApply: boolean;
   onApplied: () => Promise<void>;
 }) {
-  const [edit, setEdit] = useState(displayFieldValue(proposal.proposed_value));
+  const [edit, setEdit] = useState(() => displayFieldValue(proposal.proposed_value));
   const [reason, setReason] = useState("");
   const [periodStart, setPeriodStart] = useState(proposal.period_start ?? "");
   const [periodEnd, setPeriodEnd] = useState(proposal.period_end ?? "");
@@ -177,7 +177,7 @@ function ProposalCard({
         <div>
           <h4 className="font-medium">{proposal.target.label}</h4>
           <p className="text-xs text-muted-foreground">
-            {DOMAINS[proposal.target.domain]} ? {proposal.documentTitle}
+            {DOMAINS[proposal.target.domain]} | {proposal.documentTitle}
           </p>
         </div>
         <span className="text-xs">
@@ -203,26 +203,51 @@ function ProposalCard({
       </div>
       <details>
         <summary className="cursor-pointer text-xs">
-          Source evidence{proposal.page_number ? ` ? page ${proposal.page_number}` : ""}
+          Source evidence{proposal.page_number ? ` | page ${proposal.page_number}` : ""}
         </summary>
         <blockquote className="mt-2 whitespace-pre-wrap border-l-2 pl-3 text-sm">
           {proposal.source_quote}
         </blockquote>
         <p className="mt-1 text-xs text-muted-foreground">
-          {proposal.source_reference} ? Version {proposal.document_version_id}
+          {proposal.source_reference} | Version {proposal.document_version_id}
         </p>
       </details>
       {pending && canApply ? (
         <>
           <div className="space-y-1">
             <Label htmlFor={`proposal-${proposal.id}`}>
-              Value to save{proposal.target.valueType === "array" ? " (JSON list)" : ""}
+              Value to save{proposal.target.valueType === "array" ? " (one item per line)" : ""}
             </Label>
-            <Textarea
-              id={`proposal-${proposal.id}`}
-              value={edit}
-              onChange={(event) => setEdit(event.target.value)}
-            />
+            {proposal.target.valueType === "boolean" ? (
+              <select
+                id={`proposal-${proposal.id}`}
+                value={edit}
+                className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm"
+                onChange={(event) => setEdit(event.target.value)}
+              >
+                <option value="true">Yes</option>
+                <option value="false">No</option>
+              </select>
+            ) : proposal.target.valueType === "integer" || proposal.target.valueType === "date" ? (
+              <Input
+                id={`proposal-${proposal.id}`}
+                type={proposal.target.valueType === "date" ? "date" : "number"}
+                step={proposal.target.valueType === "integer" ? 1 : undefined}
+                value={edit}
+                onChange={(event) => setEdit(event.target.value)}
+              />
+            ) : (
+              <Textarea
+                id={`proposal-${proposal.id}`}
+                value={edit}
+                onChange={(event) => setEdit(event.target.value)}
+              />
+            )}
+            {proposal.target.valueType === "array" ? (
+              <p className="text-xs text-muted-foreground">
+                Enter each item on its own line. Brackets and surrounding quotes are unnecessary.
+              </p>
+            ) : null}
           </div>
           {periodSpecific ? (
             <div className="grid gap-2 sm:grid-cols-2">
@@ -247,14 +272,14 @@ function ProposalCard({
                 />
               </div>
               <p className="text-xs text-muted-foreground sm:col-span-2">
-                Used only in drafts for this reporting period. A previous report?s figures are not
+                Used only in drafts for this reporting period. A previous report's figures are not
                 carried into another period.
               </p>
             </div>
           ) : null}
           {conflict ? (
             <p className="text-sm text-amber-700">
-              This will replace an existing value. Check the source?s date and explain the change.
+              This will replace an existing value. Check the source's date and explain the change.
             </p>
           ) : null}
           <Input
@@ -273,7 +298,7 @@ function ProposalCard({
               }
               onClick={() => void apply(edited ? "EDITED" : "APPROVED")}
             >
-              {busy ? "Saving?" : edited ? "Approve edit & apply" : "Approve & apply"}
+              {busy ? "Saving..." : edited ? "Approve edit & apply" : "Approve & apply"}
             </Button>
             <Button
               size="sm"
