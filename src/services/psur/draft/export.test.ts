@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { Packer } from "docx";
 import JSZip from "jszip";
 import { buildDraftDocx } from "./draft-docx";
 import { presubmissionCheck, presubmissionSummary } from "./presubmission";
@@ -77,12 +76,52 @@ function complete(): PsurDraft {
 }
 
 async function docText(d: PsurDraft, v: "working" | "clean") {
-  const buf = await Packer.toBuffer(buildDraftDocx(d, v));
+  const buf = await (await buildDraftDocx(d, v)).arrayBuffer();
   const zip = await JSZip.loadAsync(buf);
-  return (await zip.file("word/document.xml")!.async("string")).replace(/<[^>]+>/g, "");
+  return (await zip.file("word/document.xml")!.async("string")).replace(
+    /<[^>]+>/g,
+    "",
+  );
 }
 
 describe("Word export", () => {
+  it("uses the master cover, exact nine table grids, section margins, live page fields and SmPC position", async () => {
+    const d = complete();
+    d.inputs.compositionRows = "Paracetamol | 500 mg | analgesic";
+    d.inputs.annualExposureRows = "2026 | 1000 units | 500–1000";
+    d.inputs.rsiSummaryRows = "Indication | approved indication (4.1)";
+    d.inputs.rsiReactionRows = "Skin disorders | Rash | uncommon";
+    d.inputs.rsiFullText = "1. Name of medicinal product\nParacetamol";
+    const blob = await buildDraftDocx(d, "working");
+    const zip = await JSZip.loadAsync(await blob.arrayBuffer());
+    const xml = await zip.file("word/document.xml")!.async("string");
+    const footer = await zip.file("word/footer1.xml")!.async("string");
+    const header = await zip.file("word/header1.xml")!.async("string");
+    expect(xml.match(/<w:tbl>/g)).toHaveLength(9);
+    expect(xml.match(/<w:sectPr(?:\s|>)/g)).toHaveLength(2);
+    expect(xml).toContain('w:top="1500" w:right="1160"');
+    expect(xml).toContain('w:top="1440" w:right="1440"');
+    expect(xml).toContain(
+      "Table 3. Annual sales and estimated patient exposure",
+    );
+    expect(xml).toContain("500–1000");
+    expect(xml).toContain("1. Name of medicinal product");
+    expect(
+      xml.lastIndexOf("SUMMARY OF PRODUCT CHARACTERISTICS (SmPC)"),
+    ).toBeLessThan(xml.lastIndexOf("20. REFERENCES"));
+    expect(footer).toContain(" NUMPAGES ");
+    expect(footer).toContain(" PAGE ");
+    expect(header).toContain(
+      "Reporting Period: 1 September 2025 to 31 August 2026",
+    );
+    expect(xml).not.toContain("Sygen");
+    expect(xml).not.toContain("NGC EXPECTORANT");
+    expect(xml).not.toContain("110,500");
+    expect(
+      Object.keys(zip.files).some((n) => n.startsWith("word/media/")),
+    ).toBe(false);
+  });
+
   it("exports recorded signal assessments with source and unconfirmed-candidate status", async () => {
     const d = complete();
     d.facts = {
@@ -102,7 +141,9 @@ describe("Word export", () => {
     expect(text).toContain("Recorded signal candidates and assessments");
     expect(text).toContain("SIG-EXPORT");
     expect(text).toContain("PV Manager");
-    expect(text).toContain("Further assessment requested after reviewing the source.");
+    expect(text).toContain(
+      "Further assessment requested after reviewing the source.",
+    );
     expect(text).toContain("Potential candidate (unconfirmed)");
     expect(text).toContain("https://example.org/signal-source");
   });
@@ -153,21 +194,27 @@ describe("Word export", () => {
     expect(t).toContain("20. REFERENCES");
     expect(t).toContain("APPENDICES");
     expect(t).not.toContain("21. APPENDICES");
-    expect(t).not.toContain("Response to Previous NAFDAC Queries and Commitments");
+    expect(t).not.toContain(
+      "Response to Previous NAFDAC Queries and Commitments",
+    );
     expect(t).toContain("LIST OF TABLES");
     expect(t).toContain("LIST OF FIGURES");
     expect(t).toContain("NAME AND CONTACT DETAILS OF THE QPPV");
     expect(t).toContain("Closed Signal");
-    expect(t).toContain("Safety Concerns at the Beginning of the Reporting Interval");
+    expect(t).toContain(
+      "Safety Concerns at the Beginning of the Reporting Interval",
+    );
     expect(t).toContain("Updated Safety Concerns");
-    expect(t.indexOf("EXECUTIVE SUMMARY")).toBeLessThan(t.indexOf("TABLE OF CONTENTS"));
+    expect(t.indexOf("TABLE OF CONTENTS")).toBeLessThan(
+      t.indexOf("EXECUTIVE SUMMARY"),
+    );
     for (const section of SECTIONS) {
       for (const subsection of section.subsections ?? []) {
         expect(t).toContain(`${subsection.number}. ${subsection.title}`);
       }
     }
     expect(t).toContain(
-      "Appendix VI — List of the Sources of Information Used to Prepare the PSUR",
+      "Appendix VI: List of the Sources of Information Used to Prepare the PSUR",
     );
   }, 20_000);
 
@@ -217,7 +264,10 @@ describe("Word export", () => {
     });
     const otherDraft: PsurDraft = {
       ...complete(),
-      inputs: { ...complete().inputs, strengthsAndForms: "Ibuprofen 200 mg tablets" },
+      inputs: {
+        ...complete().inputs,
+        strengthsAndForms: "Ibuprofen 200 mg tablets",
+      },
       productId: "d2",
       productName: "Ibuprofen",
       periodStart: "2026-01-31",
@@ -262,20 +312,31 @@ describe("pre-submission check", () => {
   it("leaves only pass or by-hand items for a complete, on-time draft", () => {
     const items = presubmissionCheck(complete(), "2026-09-10");
     expect(items.filter((i) => i.result === "ACTION")).toEqual([]);
-    expect(items.find((i) => i.key === "IBD_AND_FIRST_REGISTRATION_STATED")?.result).toBe("PASS");
-    expect(items.find((i) => i.key === "PDF_OPENS_AND_FOLLOWS_TEMPLATE")?.result).toBe("MANUAL");
+    expect(
+      items.find((i) => i.key === "IBD_AND_FIRST_REGISTRATION_STATED")?.result,
+    ).toBe("PASS");
+    expect(
+      items.find((i) => i.key === "PDF_OPENS_AND_FOLLOWS_TEMPLATE")?.result,
+    ).toBe("MANUAL");
   });
 
   it("flags a late submission and a DLP off the IBD anniversary", () => {
     const late = presubmissionCheck(complete(), "2026-11-20");
-    expect(late.find((i) => i.key === "RECEIVED_WITHIN_TIMEFRAME")).toMatchObject({
+    expect(
+      late.find((i) => i.key === "RECEIVED_WITHIN_TIMEFRAME"),
+    ).toMatchObject({
       result: "ACTION",
     });
-    expect(late.find((i) => i.key === "RECEIVED_WITHIN_TIMEFRAME")?.detail).toMatch(
-      /2026-11-09.*11 day\(s\) late/,
+    expect(
+      late.find((i) => i.key === "RECEIVED_WITHIN_TIMEFRAME")?.detail,
+    ).toMatch(/2026-11-09.*11 day\(s\) late/);
+    const off = presubmissionCheck(
+      { ...complete(), ibd: "2019-07-15" },
+      "2026-09-10",
     );
-    const off = presubmissionCheck({ ...complete(), ibd: "2019-07-15" }, "2026-09-10");
-    expect(off.find((i) => i.key === "IBD_AND_FIRST_REGISTRATION_STATED")?.result).toBe("ACTION");
+    expect(
+      off.find((i) => i.key === "IBD_AND_FIRST_REGISTRATION_STATED")?.result,
+    ).toBe("ACTION");
   });
 
   it("requires human confirmation of a manually anchored period when the IBD is NIL", () => {
@@ -394,18 +455,24 @@ describe("found in the live test", () => {
   });
 
   it("counts serious in the table exactly as the text does", () => {
-    const tableSerious = liveFacts.reactions.reduce((n, r) => n + r.intervalSerious, 0);
+    const tableSerious = liveFacts.reactions.reduce(
+      (n, r) => n + r.intervalSerious,
+      0,
+    );
     expect(tableSerious).toBe(liveFacts.interval.serious);
   });
 
   it("finds a signal naming the product as a whole word, shown as recorded", () => {
-    expect(liveFacts.signals.map((s) => [s.product, s.origin, s.status])).toEqual([
-      ["paracetamol syrup", "Literature", "UNDER_REVIEW"],
-    ]);
+    expect(
+      liveFacts.signals.map((s) => [s.product, s.origin, s.status]),
+    ).toEqual([["paracetamol syrup", "Literature", "UNDER_REVIEW"]]);
   });
 
   it("flags the record problems before export", () => {
-    const items = presubmissionCheck({ ...base, facts: liveFacts }, "2026-09-10");
+    const items = presubmissionCheck(
+      { ...base, facts: liveFacts },
+      "2026-09-10",
+    );
     const get = (k: string) => items.find((i) => i.key === k)!;
     expect(get("DATA_FATAL_NOT_SERIOUS")).toMatchObject({
       result: "ACTION",
@@ -422,11 +489,11 @@ describe("found in the live test", () => {
   });
 });
 
-
 describe("explicit data gaps", () => {
   it("blocks clean export while an author-action marker remains in the reviewed narrative", () => {
     const d = complete();
-    d.inputs.literatureSummary = "[AUTHOR ACTION: reconcile outstanding source coverage]";
+    d.inputs.literatureSummary =
+      "[AUTHOR ACTION: reconcile outstanding source coverage]";
     expect(draftReadiness(d).cleanAllowed).toBe(false);
     expect(() => buildDraftDocx(d, "clean")).toThrow();
   });
