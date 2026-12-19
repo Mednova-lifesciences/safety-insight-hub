@@ -73,7 +73,7 @@ describe("refreshing approved document fields in saved drafts", () => {
     expect(audit).toHaveBeenCalledOnce();
   });
   it("preserves authored text and reports the skipped field", async () => {
-    draft.inputs = { indications: "Author's deliberate revision" };
+    draft["inputs"] = { indications: "Author's deliberate revision" };
     const result = await psurDrafts.loadApprovedInputs("draft");
     expect(result.draft.inputs.indications).toBe("Author's deliberate revision");
     expect(result.skipped).toEqual(["indications"]);
@@ -99,7 +99,7 @@ describe("refreshing approved document fields in saved drafts", () => {
     expect(audit).not.toHaveBeenCalled();
   });
   it("does not modify a draft already sent for review", async () => {
-    draft.status = "SENT_TO_QC";
+    draft["status"] = "SENT_TO_QC";
     await expect(psurDrafts.loadApprovedInputs("draft")).rejects.toThrow("in progress");
     expect(saved).toBeUndefined();
   });
