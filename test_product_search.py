@@ -61,3 +61,19 @@ def test_exact_product_match_and_manufacturer_uncertainty():
 
     uncertain = classify_product_match(profile, {"title": "Safety notice from Test Manufacturer", "abstract": "Manufacturer-wide guidance", "publisher": "Manufacturer"})
     assert uncertain["matchClass"] == "UNCERTAIN"
+
+
+def test_ngc_short_acronym_and_industrial_chemical_are_not_product_evidence():
+    profile = {
+        "catalog": {"name": "NGC Expectorant 100ML", "activeIngredient": "Diphenhydramine hydrochloride; Ammonium chloride"},
+        "profile": {"brandNames": ["NGC"], "activeIngredients": ["Diphenhydramine hydrochloride", "Ammonium chloride"]},
+    }
+    unrelated = classify_product_match(profile, {"title": "NGC nanofibers", "source_type": "SCIENTIFIC_LITERATURE"})
+    assert unrelated["matchClass"] == "IRRELEVANT"
+    industrial = classify_product_match(profile, {"title": "Ammonium chloride surfactants for dust control", "source_type": "SCIENTIFIC_LITERATURE"})
+    assert industrial["matchClass"] == "IRRELEVANT"
+    clinical = classify_product_match(profile, {"title": "Diphenhydramine overdose in patients", "source_type": "SCIENTIFIC_LITERATURE"})
+    assert clinical["matchClass"] == "STRONG_POTENTIAL"
+    assert clinical["matchedIdentifier"] == "Diphenhydramine"
+    device = classify_product_match(profile, {"title": "NGC Expectorant 100ML", "source_name": "FDA MAUDE"})
+    assert device["matchClass"] == "IRRELEVANT"

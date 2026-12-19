@@ -223,10 +223,10 @@ export const NAV: NavGroup[] = [
       },
       {
         to: "/literature",
-        label: "Literature screening",
+        label: "Literature monitoring",
         icon: Newspaper,
         permission: "signal.view",
-        hiddenForRoles: [...ASSESSOR_ROLES, "PV_MANAGER"],
+        hiddenForRoles: ASSESSOR_ROLES,
       },
       {
         to: "/signals",

@@ -112,3 +112,13 @@ def test_international_adapters_parse_matching_public_records(adapter, url, body
     assert status.status == "OPERATIONAL"
     assert len(records) == 1
     assert "dolutegravir" in records[0].title.lower()
+
+
+def test_actionable_monitoring_filters_irrelevant_uncertain_and_out_of_interval():
+    from src.server.routes.monitoring import is_actionable_monitoring_record
+    record = evidence("ngc", pmid="123").model_copy(update={"match_class": "STRONG_POTENTIAL", "publication_date": "2020-Dec"})
+    assert is_actionable_monitoring_record(record, "2019-01-31", "2024-01-30")
+    assert not is_actionable_monitoring_record(record.model_copy(update={"match_class": "IRRELEVANT"}))
+    assert not is_actionable_monitoring_record(record.model_copy(update={"match_class": "UNCERTAIN"}))
+    assert not is_actionable_monitoring_record(record.model_copy(update={"publication_date": "2024-Feb"}), "2019-01-31", "2024-01-30")
+    assert not is_actionable_monitoring_record(record.model_copy(update={"publication_date": "2018"}), "2019-01-31", "2024-01-30")

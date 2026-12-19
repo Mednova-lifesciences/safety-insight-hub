@@ -38,6 +38,7 @@ export interface ApprovedExternalEvidence {
   inclusionStatus?:
     "PENDING_REVIEW" | "INCLUDE_IN_PSUR" | "EXCLUDE_FROM_PSUR" | "CONTEXTUAL_EVIDENCE" | undefined;
   reviewerComment?: string | undefined;
+  selectionOrigin?: "LITERATURE_MONITORING" | undefined;
   psurInterpretation?: string | undefined;
 }
 
@@ -76,6 +77,10 @@ export interface PsurDraft {
   /** External evidence explicitly selected by a human reviewer for PSUR use. */
   approvedExternalEvidence?: ApprovedExternalEvidence[] | undefined;
   documentEvidence?: ApprovedDocumentInput[] | undefined;
+  literatureSearchHistory?: {
+    runId: string; query: string; completedAt: string; fromDate?: string | null | undefined;
+    toDate?: string | null | undefined; sources: string[]; retrieved: number;
+  }[] | undefined;
   createdBy: string;
   createdAt: string;
   updatedAt: string;
@@ -119,30 +124,38 @@ function clearDataReviewMarks(sections: PsurDraft["sections"]) {
   return next;
 }
 
-function fromRow(row: { id: string; data: unknown }): PsurDraft {
+function fromRow(row: { id: string; data: unknown; updated_at?: string }): PsurDraft {
   const d = migrateDraftFormat(row.data as PsurDraft);
   return {
     ...d,
     id: row.id,
+    updatedAt: row.updated_at ?? d.updatedAt,
     inputs: d.inputs ?? {},
     sections: d.sections ?? {},
     manualCaseIds: d.manualCaseIds ?? [],
   };
 }
 
-async function save(draft: PsurDraft): Promise<void> {
+async function save(draft: PsurDraft, expectedUpdatedAt?: string): Promise<void> {
   const { id, ...data } = draft;
-  const { error } = await supabase
-    .from("pv_psur_drafts")
+  const query = supabase.from("pv_psur_drafts")
     .update({ data: toJson(data), updated_at: draft.updatedAt })
     .eq("id", id);
+  if (expectedUpdatedAt) {
+    const { data: updated, error } = await query.eq("updated_at", expectedUpdatedAt).select("id");
+    if (isMissingTable(error)) throw new DraftsNotSetUpError();
+    if (error) throw new Error(error.message);
+    if (!updated?.length) throw new Error("The draft was edited while synchronization was running. Reopen it to use the latest version.");
+    return;
+  }
+  const { error } = await query;
   if (isMissingTable(error)) throw new DraftsNotSetUpError();
   if (error) throw new Error(error.message);
 }
 
 export const psurDrafts = {
   list: async (): Promise<PsurDraft[]> => {
-    const { data, error } = await supabase.from("pv_psur_drafts").select("id,data");
+    const { data, error } = await supabase.from("pv_psur_drafts").select("id,data,updated_at");
     if (isMissingTable(error)) throw new DraftsNotSetUpError();
     if (error) throw new Error(error.message);
     return (data ?? []).map(fromRow).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
@@ -151,7 +164,7 @@ export const psurDrafts = {
   get: async (id: string): Promise<PsurDraft> => {
     const { data, error } = await supabase
       .from("pv_psur_drafts")
-      .select("id,data")
+      .select("id,data,updated_at")
       .eq("id", id)
       .maybeSingle();
     if (isMissingTable(error)) throw new DraftsNotSetUpError();
@@ -203,7 +216,7 @@ export const psurDrafts = {
       updatedAt: now,
     };
     const { id, ...data } = draft;
-    const { error } = await supabase.from("pv_psur_drafts").insert({ id, data: toJson(data) });
+    const { error } = await supabase.from("pv_psur_drafts").insert({ id, data: toJson(data), updated_at: now });
     if (isMissingTable(error)) throw new DraftsNotSetUpError();
     if (error) throw new Error(error.message);
     await recordAudit({
@@ -381,6 +394,7 @@ export const psurDrafts = {
       dlp: draft.dlp,
       facts,
       approvedExternalEvidence: draft.approvedExternalEvidence ?? [],
+      literatureSearchHistory: draft.literatureSearchHistory ?? [],
       documentEvidence: draft.documentEvidence ?? [],
       templateVersion: draft.formatVersion ?? CURRENT_DRAFT_FORMAT_VERSION,
     });
@@ -423,10 +437,14 @@ export const psurDrafts = {
       ...draft,
       facts,
       evidenceSnapshot,
-      sections: clearDataReviewMarks(draft.sections),
+      sections: {
+        ...clearDataReviewMarks(draft.sections),
+        ...(draft.sections.S20?.reviewed ? { S20: { ...draft.sections.S20, reviewed: undefined } } : {}),
+        ...(draft.sections.S21?.reviewed ? { S21: { ...draft.sections.S21, reviewed: undefined } } : {}),
+      },
       updatedAt: new Date().toISOString(),
     };
-    await save(next);
+    await save(next, draft.updatedAt);
     await recordAudit({
       action: "PSUR_DRAFT_DATA_REFRESHED",
       entity: "PsurDraft",

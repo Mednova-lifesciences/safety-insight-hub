@@ -45,6 +45,13 @@ export interface EvidenceRecord {
   ai_relevance?: string | null;
   ai_rationale?: string | null;
   is_demo: boolean;
+  match_class?: "EXACT_PRODUCT" | "STRONG_POTENTIAL" | "RELATED_PRODUCT" | "UNCERTAIN" | "IRRELEVANT" | undefined;
+  matched_identifier?: string | undefined;
+  match_reason?: string | undefined;
+  match_confidence?: number | undefined;
+  psur_inclusion_status?: "PENDING_REVIEW" | "INCLUDE_IN_PSUR" | "EXCLUDE_FROM_PSUR" | "CONTEXTUAL_EVIDENCE" | undefined;
+  reviewed_by?: string | undefined;
+  reviewed_at?: string | undefined;
 }
 
 export interface SourceSyncStatus {
@@ -66,6 +73,8 @@ export interface MonitoringSyncResponse {
   run_completed_at: string;
   product_id?: string | null;
   profile_version?: number | null;
+  from_date?: string | null;
+  to_date?: string | null;
   source_query_plans?: { source: string; productId: string; profileVersion?: number | null; tier1: string[]; tier2: string[]; tier3: string[]; searchTerms: string[] }[];
 }
 

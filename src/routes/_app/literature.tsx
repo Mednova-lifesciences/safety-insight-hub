@@ -26,6 +26,7 @@ import {
 } from "@/services/api/monitoring";
 import { products as productsApi } from "@/services/api/products";
 import { literatureRuns, literatureSignalPayload } from "@/services/api/literature-runs";
+import { isScreenableEvidence } from "@/services/psur/draft/literature-selection";
 import type { LiteratureRun } from "@/services/api/literature-runs";
 import { usePvQuery } from "@/lib/data-source";
 import {
@@ -128,6 +129,9 @@ function LiteratureScreeningPage() {
   const [pastedText, setPastedText] = useState("");
   const [sourceUrl, setSourceUrl] = useState("");
   const [screening, setScreening] = useState(false);
+  const [monitorFrom, setMonitorFrom] = useState("");
+  const [monitorTo, setMonitorTo] = useState("");
+  const [candidateConcerns, setCandidateConcerns] = useState<Record<string, string>>({});
   const [extractingDoc, setExtractingDoc] = useState(false);
   const [results, setResults] = useState<ScreeningResult[]>([]);
   const [savedEvidence, setSavedEvidence] = useState<EvidenceRecord[]>([]);
@@ -163,7 +167,7 @@ function LiteratureScreeningPage() {
   );
 
   const applyMonitoringRun = useCallback((run: LiteratureRun | null) => {
-    setSavedEvidence(run?.response.evidence ?? []);
+    setSavedEvidence((run?.response.evidence ?? []).filter(isScreenableEvidence));
     setSourceStatuses(run?.response.source_status ?? []);
     setSourceRunAt(run?.response.run_completed_at ?? null);
     setActiveRunId(run?.id ?? null);
@@ -275,7 +279,7 @@ function LiteratureScreeningPage() {
         action,
         newValue,
       );
-      setSavedEvidence(updated.response.evidence);
+      setSavedEvidence(updated.response.evidence.filter(isScreenableEvidence));
       setActiveRunId(updated.id);
       toast.success(successMessage);
     } catch (err) {
@@ -286,6 +290,9 @@ function LiteratureScreeningPage() {
   }
 
   async function createEvidenceCandidate(record: EvidenceRecord) {
+    if (!isScreenableEvidence(record)) { toast.error("Product relevance must be established before creating a safety candidate."); return; }
+    const concern = candidateConcerns[record.internal_id]?.trim();
+    if (!concern) { toast.error("Record the suspected safety concern supported by the source."); return; }
     const product = productQuery.data?.data.find((item) => item.id === selectedProductId);
     if (!product) {
       toast.error("Select the product associated with this evidence before creating a candidate.");
@@ -302,6 +309,7 @@ function LiteratureScreeningPage() {
     try {
       const created = await signalsApi.createLiteratureSignal({
         ...literatureSignalPayload(product.name, record),
+        reaction: concern,
         productId: product.id,
       });
       createdReference = created.reference;
@@ -316,7 +324,7 @@ function LiteratureScreeningPage() {
         "LITERATURE_EVIDENCE_SIGNAL_CREATED",
         `Potential safety candidate ${created.reference} created`,
       );
-      setSavedEvidence(updated.response.evidence);
+      setSavedEvidence(updated.response.evidence.filter(isScreenableEvidence));
       setActiveRunId(updated.id);
       toast.success(
         `Safety candidate ${created.reference} created — awaiting review on the Signal page.`,
@@ -341,10 +349,16 @@ function LiteratureScreeningPage() {
         toast.error("Select a registered product before running global monitoring.");
         return;
       }
+      if (monitorFrom && monitorTo && monitorFrom > monitorTo) {
+        toast.error("The monitoring start date must be before its end date.");
+        return;
+      }
       const synced = await monitoring.sync({
         product_id: selectedProduct.id,
         product: selectedProduct.name,
         synonyms: selectedProduct.activeIngredient ? [selectedProduct.activeIngredient] : [],
+        ...(monitorFrom ? { from_date: monitorFrom } : {}),
+        ...(monitorTo ? { to_date: monitorTo } : {}),
         sources: [
           "pubmed",
           "europepmc",
@@ -655,6 +669,12 @@ function LiteratureScreeningPage() {
                   </option>
                 ))}
               </select>
+              <div className="grid grid-cols-2 gap-2">
+                <div><Label htmlFor="monitor-from">Publication from (optional)</Label>
+                  <Input id="monitor-from" type="date" value={monitorFrom} disabled={screening} onChange={event => setMonitorFrom(event.target.value)} /></div>
+                <div><Label htmlFor="monitor-to">Publication through (optional)</Label>
+                  <Input id="monitor-to" type="date" value={monitorTo} disabled={screening} onChange={event => setMonitorTo(event.target.value)} /></div>
+              </div>
               {selectedProductId && selectedProfile ? (
                 <div className="space-y-1 rounded-md border border-border p-2">
                   <p className="text-xs text-muted-foreground">Verified profile identities</p>
@@ -1006,8 +1026,7 @@ function LiteratureScreeningPage() {
               })}
             </div>
             <p className="text-xs text-muted-foreground">
-              PSUR inclusion decisions are saved with the evidence. The draft author still selects
-              included records under the relevant PSUR section before export.
+              PSUR inclusion decisions are saved centrally. Eligible approved records synchronize into the product’s PSUR when opened or refreshed; signal candidates are assessed separately in Signal Review.
             </p>
             {savedEvidence.length > 0 ? (
               visibleEvidence.length > 0 ? (
@@ -1032,6 +1051,7 @@ function LiteratureScreeningPage() {
                               </p>
                             </div>
                             <StatusPill tone="assist">{record.evidence_category}</StatusPill>
+                            {record.match_reason ? <span className="text-xs text-muted-foreground">{record.match_reason}</span> : null}
                             <StatusPill tone="neutral">
                               {record.extraction_status.replaceAll("_", " ")}
                             </StatusPill>
@@ -1108,13 +1128,15 @@ function LiteratureScreeningPage() {
                                 <Link to="/signals">View safety candidate</Link>
                               </Button>
                             ) : (
-                              <Button
-                                size="sm"
-                                disabled={savingEvidenceId !== null || !activeRunId}
-                                onClick={() => void createEvidenceCandidate(record)}
-                              >
-                                {saving ? "Saving…" : "Create safety candidate"}
-                              </Button>
+                              <div className="flex w-full flex-wrap items-center gap-2">
+                                <Input aria-label={`Safety concern for ${record.title}`} placeholder="Suspected safety concern supported by this source"
+                                  value={candidateConcerns[record.internal_id] ?? ""}
+                                  onChange={event => setCandidateConcerns(previous => ({ ...previous, [record.internal_id]: event.target.value }))} />
+                                <Button size="sm" disabled={savingEvidenceId !== null || !activeRunId || !candidateConcerns[record.internal_id]?.trim()}
+                                  onClick={() => void createEvidenceCandidate(record)}>
+                                  {saving ? "Saving…" : "Create safety candidate"}
+                                </Button>
+                              </div>
                             )}
                           </div>
                         </article>

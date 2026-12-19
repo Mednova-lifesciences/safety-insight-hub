@@ -822,8 +822,21 @@ function sectionBlocksGenerated(draft: PsurDraft, id: DraftSectionId): Block[] {
     case "QUERY_RESPONSE":
       return input(draft, "previousQueries");
 
-    case "S20":
-      return input(draft, "references");
+    case "S20": {
+      const references = draft.approvedExternalEvidence ?? [];
+      return [
+        ...input(draft, "references"),
+        ...(references.length ? [{
+          kind: "table" as const,
+          caption: "References from approved external evidence (verify citation details)",
+          origin: "RECORDS" as const,
+          headers: ["Title", "Source", "Publication date", "DOI / PMID", "Original source"],
+          rows: references.map(item => [item.title, item.sourceName, item.publicationDate ?? "Not reported",
+            [item.doi ? `DOI: ${item.doi}` : "", item.pmid ? `PMID: ${item.pmid}` : ""].filter(Boolean).join("; ") || "Not reported",
+            item.originalUrl]),
+        }] : []),
+      ];
+    }
 
     case "S21": {
       const s7na = draft.sections.S7?.notApplicable?.reason;
@@ -959,6 +972,16 @@ function sectionBlocksGenerated(draft: PsurDraft, id: DraftSectionId): Block[] {
               },
             ]
           : noFacts()),
+        ...(draft.literatureSearchHistory?.length ? [{
+          kind: "table" as const,
+          caption: "Recorded monitoring searches for this product (review reporting-period coverage)",
+          origin: "RECORDS" as const,
+          headers: ["Search completed", "Requested date range", "Recorded search terms", "Source status", "Returned records"],
+          rows: draft.literatureSearchHistory.map(run => [
+            run.completedAt, `${run.fromDate ?? "Not specified"} – ${run.toDate ?? "Not specified"}`,
+            run.query, run.sources.join("; "), String(run.retrieved),
+          ]),
+        }] : []),
         ...input(draft, "literatureStrategy", "Literature search strategy and sources"),
         {
           kind: "para",
@@ -990,6 +1013,11 @@ function sectionBlocksGenerated(draft: PsurDraft, id: DraftSectionId): Block[] {
 export function sectionBlocks(draft: PsurDraft, id: DraftSectionId): Block[] {
   const override = draft.sectionNarratives?.[id]?.trim();
   if (!override) return sectionBlocksGenerated(draft, id);
+  // Narrative overrides stay authoritative for prose, but must not hide
+  // synchronized literature, signal, reference or search-history tables.
+  const synchronizedTables = (["S11", "S14", "S15", "S16", "S20", "S21"] as DraftSectionId[]).includes(id)
+    ? sectionBlocksGenerated(draft, id).filter(block => block.kind === "table" && block.origin === "RECORDS")
+    : [];
   return [
     {
       kind: "subheading",
@@ -1001,6 +1029,7 @@ export function sectionBlocks(draft: PsurDraft, id: DraftSectionId): Block[] {
       text: override,
       origin: "AUTHOR",
     },
+    ...synchronizedTables,
   ];
 }
 

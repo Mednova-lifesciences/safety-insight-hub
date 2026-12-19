@@ -8,6 +8,7 @@ import re
 import socket
 import uuid
 from datetime import datetime, timezone
+from calendar import monthrange
 from typing import Literal, Optional
 from urllib.parse import urljoin, urlparse
 
@@ -17,7 +18,7 @@ from pydantic import BaseModel, Field, HttpUrl
 
 from ..dependencies import AuthenticatedUser, get_current_user
 from ..db import get_supabase_client
-from ..product_search import build_product_search_query, classify_product_match, load_product_search_profile
+from ..product_search import (build_product_search_query, classify_product_match, load_product_search_profile, is_device_profile, qualified_search_terms)
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -93,6 +94,8 @@ class MonitoringSyncResponse(BaseModel):
     run_completed_at: str
     product_id: Optional[str] = None
     profile_version: Optional[int] = None
+    from_date: Optional[str] = None
+    to_date: Optional[str] = None
     source_query_plans: list[dict] = Field(default_factory=list)
 
 
@@ -160,13 +163,13 @@ def _unique_strings(values: list[str | None]) -> list[str]:
 
 def _query_term(product: str, synonyms: list[str]) -> str:
     terms = [product, *[s.strip() for s in synonyms if s.strip()]]
-    unique = list(dict.fromkeys(terms))
+    unique = qualified_search_terms(terms) or [product]
     return " OR ".join(f'"{term}"' if " " in term else term for term in unique)
 
 
 async def _pubmed_search(product: str, synonyms: list[str], from_date: Optional[str], to_date: Optional[str]) -> tuple[list[EvidenceRecord], SyncSourceStatus]:
     started = datetime.now(timezone.utc).isoformat()
-    term = _query_term(product, synonyms)
+    term = " OR ".join(f'"{term}"[Title/Abstract]' for term in qualified_search_terms([product, *synonyms])) or _query_term(product, synonyms)
     params: dict[str, str] = {
         "db": "pubmed",
         "term": term,
@@ -396,7 +399,7 @@ async def _openfda_search(product: str, synonyms: list[str], device: bool = Fals
 
 async def _clinicaltrials_search(product: str, synonyms: list[str]) -> tuple[list[EvidenceRecord], SyncSourceStatus]:
     term = _query_term(product, synonyms)
-    params = {"query.term": term, "pageSize": str(MAX_RESULTS), "format": "json"}
+    params = {"query.intr": term, "pageSize": str(MAX_RESULTS), "format": "json"}
     try:
         async with httpx.AsyncClient(timeout=SOURCE_HTTP_TIMEOUT, headers={"User-Agent": "SafetyCore/1.0 (global safety monitoring)"}) as client:
             response = await client.get("https://clinicaltrials.gov/api/v2/studies", params=params)
@@ -772,6 +775,29 @@ def _deduplicate(records: list[EvidenceRecord]) -> tuple[list[EvidenceRecord], i
     return unique, duplicates
 
 
+def is_actionable_monitoring_record(record: EvidenceRecord, from_date: Optional[str] = None, to_date: Optional[str] = None) -> bool:
+    if record.is_demo or record.match_class in {"IRRELEVANT", "UNCERTAIN"}:
+        return False
+    # Keep incomplete dates for human review; a known date outside the period
+    # must not enter a requested interval. Fully dated approvals are handled
+    # separately by the draft.
+    value = (record.publication_date or "").strip()
+    match = re.match(r"^(\d{4})(?:-([A-Za-z]{3}|\d{2})(?:-(\d{1,2}))?)?", value)
+    if match:
+        year, month, day = match.groups()
+        if month and month.isalpha():
+            month = str(["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"].index(month.lower()) + 1).zfill(2) if month.lower() in ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"] else None
+        if month and 1 <= int(month) <= 12:
+            earliest = f"{year}-{month}-{(day or '1').zfill(2)}"
+            latest = f"{year}-{month}-{(day or str(monthrange(int(year), int(month))[1])).zfill(2)}"
+        else:
+            earliest, latest = f"{year}-01-01", f"{year}-12-31"
+        end = to_date or datetime.now(timezone.utc).date().isoformat()
+        if (from_date and latest < from_date) or earliest > end:
+            return False
+    return True
+
+
 async def _persist_external_evidence(db, organization_id: str, product_id: Optional[str], records: list[EvidenceRecord]) -> dict[str, str]:
     if not records:
         return {}
@@ -890,6 +916,16 @@ async def sync_monitoring(request: MonitorRequest, user: AuthenticatedUser = Dep
     term = _query_term(effective_product, effective_synonyms)
 
     selected = {source.lower() for source in request.sources}
+    if profile_snapshot:
+        if not profile_snapshot.get("catalog"):
+            raise HTTPException(status_code=404, detail="Product not found in this organisation.")
+        if is_device_profile(profile_snapshot):
+            selected.discard("openfda_drug")
+            selected.discard("fda_recalls")
+        else:
+            selected.discard("openfda_device")
+    if request.from_date and request.to_date and request.from_date > request.to_date:
+        raise HTTPException(status_code=422, detail="Reporting start must not be after its end.")
     source_query_plans: list[dict] = []
     if request.product_id and profile_snapshot:
         for source in sorted(selected):
@@ -902,7 +938,7 @@ async def sync_monitoring(request: MonitorRequest, user: AuthenticatedUser = Dep
     def source_terms(source: str) -> list[str]:
         plan = plan_by_source.get(source)
         if plan:
-            return _unique_strings([*plan.get("primaryTerms", []), *plan.get("tier2", [])])
+            return qualified_search_terms([*plan.get("primaryTerms", []), *plan.get("tier2", [])])
         return effective_synonyms
 
     source_searches = [
@@ -968,7 +1004,7 @@ async def sync_monitoring(request: MonitorRequest, user: AuthenticatedUser = Dep
             match = classify_product_match(profile_snapshot, record.model_dump())
             matched_evidence.append(record.model_copy(update={
                 "match_class": match["matchClass"],
-                "matched_identifier": effective_product,
+                "matched_identifier": match.get("matchedIdentifier"),
                 "match_reason": match["reason"],
                 "match_confidence": match["confidence"],
             }))
@@ -1060,7 +1096,7 @@ async def sync_monitoring(request: MonitorRequest, user: AuthenticatedUser = Dep
                     "source_name": record.source_name,
                     "original_source_record_id": record.source_record_id,
                     "original_url": record.original_url,
-                    "matched_identifier": plan.get("primaryTerms", [effective_product])[0] if plan.get("primaryTerms") else effective_product,
+                    "matched_identifier": match.get("matchedIdentifier") or "",
                     "identifier_type": "PRODUCT_PROFILE",
                     "match_class": match["matchClass"],
                     "match_reason": match["reason"],
@@ -1077,13 +1113,15 @@ async def sync_monitoring(request: MonitorRequest, user: AuthenticatedUser = Dep
             )
 
     return MonitoringSyncResponse(
-        evidence=evidence,
+        evidence=[record for record in evidence if is_actionable_monitoring_record(record, request.from_date, request.to_date)],
         source_status=statuses,
         search_query=term,
         run_started_at=started,
         run_completed_at=datetime.now(timezone.utc).isoformat(),
         product_id=request.product_id,
         profile_version=profile_version,
+        from_date=request.from_date,
+        to_date=request.to_date,
         source_query_plans=source_query_plans,
     )
 

@@ -18,6 +18,7 @@ import { literatureRuns } from "@/services/api/literature-runs";
 import { productDocuments } from "@/services/api/product-documents";
 import { psurDrafts, type PsurDraft } from "@/services/psur/draft/drafts";
 import { refreshDraftFacts } from "@/services/psur/draft/refresh";
+import { evidenceForSection, isCentralApproval, isScreenableEvidence } from "@/services/psur/draft/literature-selection";
 import { hasCompleteStrengthsAndForms } from "@/services/psur/draft/strengths-and-forms";
 import { DraftDocumentReviewNotice } from "@/components/pv/draft-document-review-notice";
 import { isProductCase } from "@/services/psur/draft/facts";
@@ -78,13 +79,9 @@ function FirstPsurReadinessPanel({ draft }: { draft: PsurDraft }) {
             document.versions.some((version) => version.uploadStatus === "UPLOADED"),
           ).length,
         );
-        setLiteratureCount(literature.length);
+        setLiteratureCount(literature.filter(isScreenableEvidence).length);
         setApprovedLiteratureCount(
-          literature.filter(
-            (record) =>
-              record.psur_inclusion_status === "INCLUDE_IN_PSUR" ||
-              record.psur_inclusion_status === "CONTEXTUAL_EVIDENCE",
-          ).length,
+          literature.filter(record => isScreenableEvidence(record) && isCentralApproval(record)).length,
         );
         setError(null);
       })
@@ -249,9 +246,11 @@ function ApprovedEvidenceSelector({
   draft,
   sectionId,
   onChange,
+  canEdit,
 }: {
   draft: PsurDraft;
   sectionId: DraftSectionId;
+  canEdit: boolean;
   onChange: (draft: PsurDraft) => void;
 }) {
   const [evidence, setEvidence] = useState<EvidenceRecord[]>([]);
@@ -259,7 +258,23 @@ function ApprovedEvidenceSelector({
   const [loadingSaved, setLoadingSaved] = useState(false);
   const [searched, setSearched] = useState(false);
 
-  if (!(["S11", "S14", "S15"] as DraftSectionId[]).includes(sectionId)) return null;
+  const { productId, periodStart, dlp } = draft;
+  useEffect(() => {
+    if (sectionId !== "S11" && sectionId !== "S14") return;
+    let active = true;
+    setLoadingSaved(true);
+    literatureRuns.evidenceForProduct(productId)
+      .then(records => { if (active) { setEvidence(evidenceForSection(records, { periodStart, dlp }, sectionId)); setSearched(true); } })
+      .catch(error => { if (active) toast.error(error instanceof Error ? error.message : "Saved evidence could not be loaded."); })
+      .finally(() => { if (active) setLoadingSaved(false); });
+    return () => { active = false; };
+  }, [productId, periodStart, dlp, sectionId]);
+  if (sectionId === "S15" || sectionId === "S16") return (
+    <Section title="Signal records" description="Product-linked candidates and reviewer assessments are synchronized from Signal Review when this draft opens or records are refreshed.">
+      <Button asChild variant="outline" size="sm"><Link to="/signals">Open signal review</Link></Button>
+    </Section>
+  );
+  if (sectionId !== "S11" && sectionId !== "S14") return null;
 
   async function search() {
     setBusy(true);
@@ -267,6 +282,8 @@ function ApprovedEvidenceSelector({
       const result = await monitoring.sync({
         product_id: draft.productId,
         product: draft.productName,
+        from_date: sectionId === "S14" ? new Date(Date.parse(draft.dlp) + 86400000).toISOString().slice(0, 10) : draft.periodStart,
+        to_date: sectionId === "S14" ? new Date().toISOString().slice(0, 10) : draft.dlp,
         sources: [
           "pubmed",
           "europepmc",
@@ -281,11 +298,11 @@ function ApprovedEvidenceSelector({
           "health_canada",
         ],
       });
-      setEvidence(result.evidence);
+      setEvidence(evidenceForSection(result.evidence, draft, sectionId));
       setSearched(true);
       try {
         const saved = await literatureRuns.save(draft.productId, draft.productName, result);
-        setEvidence(saved.response.evidence);
+        setEvidence(evidenceForSection(saved.response.evidence, draft, sectionId));
         toast.success(`${result.evidence.length} external evidence record(s) retrieved and saved.`);
       } catch (err) {
         toast.error(
@@ -305,7 +322,7 @@ function ApprovedEvidenceSelector({
     setLoadingSaved(true);
     try {
       const saved = await literatureRuns.evidenceForProduct(draft.productId);
-      setEvidence(saved);
+      setEvidence(evidenceForSection(saved, draft, sectionId));
       setSearched(true);
       toast.success(`${saved.length} saved evidence record(s) loaded for ${draft.productName}.`);
     } catch (err) {
@@ -370,7 +387,12 @@ function ApprovedEvidenceSelector({
       onChange(
         await psurDrafts.update(
           draft,
-          { approvedExternalEvidence: next },
+          { approvedExternalEvidence: next, evidenceSnapshot: undefined, sections: {
+            ...draft.sections,
+            [sectionId]: { ...draft.sections[sectionId], reviewed: undefined },
+            S20: { ...draft.sections.S20, reviewed: undefined },
+            S21: { ...draft.sections.S21, reviewed: undefined },
+          } },
           `External evidence selection updated for ${sectionHeading(SECTION_BY_ID[sectionId])}`,
         ),
       );
@@ -389,7 +411,7 @@ function ApprovedEvidenceSelector({
   return (
     <Section
       title="Reviewer-approved external evidence"
-      description="Search live sources or load this product’s saved Literature results, then select evidence for this PSUR section. The draft saves each selection for export."
+      description="Approved literature from central monitoring loads automatically for this reporting period. Review additional evidence only if needed; separate searches are optional."
       actions={
         <div className="flex flex-wrap gap-2">
           <Button
@@ -408,11 +430,11 @@ function ApprovedEvidenceSelector({
     >
       {!searched ? (
         <p className="text-sm text-muted-foreground">
-          No saved evidence has been loaded or live search run for this section yet.
+          Loading saved monitoring evidence…
         </p>
       ) : evidence.length === 0 ? (
         <p className="text-sm text-muted-foreground">
-          No evidence was returned. The source-health results remain visible on the Literature &
+          No relevant saved evidence is available for this section. The source-health results remain visible on the Literature &
           Global Safety Monitoring page.
         </p>
       ) : (
@@ -422,6 +444,8 @@ function ApprovedEvidenceSelector({
               (item) =>
                 item.internalId === record.internal_id && item.psurSections.includes(sectionId),
             );
+            const centrallySelected = approved.some(item => item.internalId === record.internal_id &&
+              item.psurSections.includes(sectionId) && item.selectionOrigin === "LITERATURE_MONITORING");
             return (
               <label
                 key={record.internal_id}
@@ -429,15 +453,17 @@ function ApprovedEvidenceSelector({
               >
                 <Checkbox
                   checked={isApproved}
+                  disabled={!canEdit || centrallySelected}
                   onCheckedChange={(checked) => void toggle(record, checked === true)}
                   aria-label={`Approve ${record.title}`}
                 />
                 <span className="min-w-0 flex-1">
                   <span className="block text-sm font-medium">{record.title}</span>
                   <span className="mono-num block text-xs text-muted-foreground">
-                    {record.source_name} · {record.jurisdiction} ·{" "}
+                    {record.source_name} · {record.jurisdiction} ·{" "} 
                     {record.publication_date ?? "Date not reported"}
                   </span>
+                  {centrallySelected ? <span className="block text-xs text-primary">Approved via Literature Monitoring — change the decision there.</span> : null}
                   {record.evidence_class === "PASSIVE_SURVEILLANCE" ? (
                     <span className="mt-1 block text-xs text-warning">
                       Suspected association; not proof of causality or incidence.
@@ -513,7 +539,7 @@ function SectionEditor({
 
   return (
     <div className="space-y-4">
-      <ApprovedEvidenceSelector draft={draft} sectionId={id} onChange={onChange} />
+      <ApprovedEvidenceSelector draft={draft} sectionId={id} onChange={onChange} canEdit={canEdit} />
       <Section
         title={sectionHeading(s)}
         description={s.guidance}
@@ -935,7 +961,19 @@ function DraftWorkspace() {
   const queryClient = useQueryClient();
   const query = useQuery({
     queryKey: ["psur-draft", draftId],
-    queryFn: () => psurDrafts.get(draftId),
+    queryFn: async () => {
+      const saved = await psurDrafts.get(draftId);
+      if (!canEdit || saved.status !== "DRAFT") return saved;
+      try {
+        return await refreshDraftFacts(saved, user?.organisation ?? "The holder", true);
+      } catch (error) {
+        toast.error(error instanceof Error ? `Could not synchronize PSUR records: ${error.message}` : "Could not synchronize PSUR records.");
+        return saved;
+      }
+    },
+    refetchOnMount: "always",
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
   });
   const [selected, setSelected] = useState<DraftSectionId | "CHECK">("TITLE_PAGE");
   const contentRef = useRef<HTMLDivElement>(null);
@@ -956,7 +994,7 @@ function DraftWorkspace() {
     queryClient.invalidateQueries({ queryKey: ["psur-drafts"] });
   };
 
-  if (query.isPending) return <p className="p-6 text-sm text-muted-foreground">Loading draft…</p>;
+  if (query.isPending || query.isFetching) return <p className="p-6 text-sm text-muted-foreground">Loading and synchronizing draft…</p>;
   if (query.error || !query.data)
     return <p className="p-6 text-sm text-destructive">{query.error?.message ?? "Not found."}</p>;
 
@@ -969,7 +1007,14 @@ function DraftWorkspace() {
       version === "clean" ? "Preparing clean PSUR draft…" : "Preparing working PSUR draft…",
     );
     try {
-      await downloadDraftDocx(draft, version);
+      if (sectionDirty) throw new Error("Save your section edits before exporting.");
+      const current = canEdit && draft.status === "DRAFT"
+        ? await refreshDraftFacts(draft, user?.organisation ?? "The holder", true)
+        : draft;
+      if (current !== draft) setDraft(current);
+      if (version === "clean" && !draftReadiness(current).cleanAllowed)
+        throw new Error("Records changed. Review the affected sections before exporting a clean draft.");
+      await downloadDraftDocx(current, version);
       await recordAudit({
         action: version === "clean" ? "PSUR_DRAFT_EXPORTED_CLEAN" : "PSUR_DRAFT_EXPORTED_WORKING",
         entity: "PsurDraft",

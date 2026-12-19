@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from typing import Iterable
+import re
 
 from .db import get_supabase_client
 
@@ -53,39 +54,75 @@ def _unique(values: Iterable[str | None]) -> list[str]:
     return output
 
 
+def is_device_profile(search_profile: dict) -> bool:
+    profile = search_profile.get("profile") or {}
+    catalog = search_profile.get("catalog") or {}
+    product_type = str(profile.get("productType") or catalog.get("productType") or catalog.get("category") or "").lower()
+    return "device" in product_type or bool(
+        profile.get("deviceName") or profile.get("deviceFamily") or profile.get("deviceCategory")
+        or profile.get("modelNumbers") or profile.get("udidi") or profile.get("udiDi")
+    )
+
+
+def qualified_search_terms(values: Iterable[str | None]) -> list[str]:
+    # Bare short brand acronyms match unrelated scientific/device vocabulary.
+    return [term for term in _unique(values) if len(re.sub(r"[^a-zA-Z0-9]", "", term)) >= 4]
+
+
+def _identity_hit(term: str, text: str) -> bool:
+    return bool(re.search(r"(?<!\w)" + re.escape(term.lower()) + r"(?!\w)", text))
+
+
 def classify_product_match(search_profile: dict, evidence: dict) -> dict:
     profile = search_profile.get("profile") or {}
     catalog = search_profile.get("catalog") or {}
-    text = " ".join([
-        str(evidence.get("title") or ""),
-        str(evidence.get("abstract") or evidence.get("content") or ""),
-        str(evidence.get("publisher") or ""),
-    ]).lower()
-
-    exact_terms = _unique([
-        catalog.get("name"),
-        profile.get("registeredName"),
-        *(profile.get("brandNames") or []),
+    text = " ".join(str(evidence.get(field) or "") for field in ("title", "abstract", "content")).lower()
+    device = is_device_profile(search_profile)
+    brands = qualified_search_terms([catalog.get("name"), profile.get("registeredName"), * (profile.get("brandNames") or [])])
+    ingredients = qualified_search_terms([
+        profile.get("inn"), profile.get("genericName"),
         *(profile.get("activeIngredients") or []),
         *(profile.get("combinationIngredients") or []),
+        *(profile.get("saltForms") or []),
+        *(profile.get("synonyms") or []),
+        *re.split(r"[;,]+", str(catalog.get("activeIngredient") or "")),
     ])
-    exact_hits = [term for term in exact_terms if term.lower() in text]
-    model_terms = _unique([*(profile.get("modelNumbers") or []), *(profile.get("catalogueNumbers") or [])])
-    model_hits = [term for term in model_terms if term.lower() in text]
+    models = qualified_search_terms([*(profile.get("modelNumbers") or []), *(profile.get("catalogueNumbers") or [])])
+    verified = qualified_search_terms([
+        row.get("value") for row in search_profile.get("identifiers") or []
+        if row.get("verification_status") == "VERIFIED"
+        and row.get("identifier_type") not in {"MANUFACTURER", "MAH"}
+    ])
+    def result(kind: str, confidence: float, reason: str, identifier: str | None = None) -> dict:
+        return {"matchClass": kind, "confidence": confidence, "reason": reason, "matchedIdentifier": identifier}
+    if not device and "maude" in str(evidence.get("source_name") or "").lower():
+        return result("IRRELEVANT", 0.0, "Device reports are not applicable to this medicinal product.")
+    for term in [*brands, *models, *verified]:
+        if _identity_hit(term, text):
+            return result("EXACT_PRODUCT", 0.95, f"Verified product identity matched: {term}.", term)
+    ingredients = qualified_search_terms([*ingredients, *[
+        re.sub(r"\s+(?:hydrochloride|hydrobromide)$", "", term, flags=re.I)
+        for term in ingredients if re.search(r"\s+(?:hydrochloride|hydrobromide)$", term, re.I)
+    ]])
+    hits = [term for term in ingredients if _identity_hit(term, text)]
+    if hits:
+        # A chemical name alone is not evidence about human medicines. Preserve
+        # potentially relevant pharmacological/toxicological literature for review.
+        scientific = evidence.get("source_type") == "SCIENTIFIC_LITERATURE"
+        clinical = re.search(r"\b(patient|patients|clinical|trial|human|humans|drug|medication|medicine|pharmacolog\w*|toxicit\w*|toxicolog\w*|overdose|poison\w*|adverse|treatment|therap\w*|dose|dosing|safety|efficacy|oral|antihistamine|cough|exposure)\b", text)
+        industrial = re.search(r"\b(surfactant|surfactants|cataly\w*|polymer\w*|soil|wastewater|demulsif\w*|nanofiber\w*|hydrogel\w*|fabrication|electrolyte|concrete|fertiliz\w*|industrial|quantum|corrosion|mineral|dust|hydrogen evolution)\b", text)
+        if scientific and industrial and not re.search(r"\b(patient|patients|clinical trial|human subjects|drug safety|adverse reaction|poisoning|occupational exposure|toxicity in humans)\b", text):
+            return result("IRRELEVANT", 0.15, "Chemical name only in a non-medicinal technical context.", hits[0])
+        if scientific and not clinical:
+            return result("UNCERTAIN", 0.5, "Ingredient found without a clear clinical or toxicological context.", hits[0])
+        return result("STRONG_POTENTIAL", 0.82, f"Active substance matched: {', '.join(hits)}. Requires clinical review.", hits[0])
     manufacturer = str(profile.get("manufacturer") or catalog.get("holder") or "").strip()
-
-    if model_hits:
-        return {"matchClass": "EXACT_PRODUCT", "confidence": 0.98, "reason": f"Exact device identifier matched: {', '.join(model_hits)}."}
-    if exact_hits:
-        exact_brand = catalog.get("name") or profile.get("registeredName")
-        if exact_brand and str(exact_brand).lower() in text:
-            return {"matchClass": "EXACT_PRODUCT", "confidence": 0.95, "reason": f"Exact registered or brand identity matched: {exact_brand}."}
-        return {"matchClass": "STRONG_POTENTIAL", "confidence": 0.82, "reason": f"Active substance or related identity matched: {', '.join(exact_hits)}."}
-    if manufacturer and manufacturer.lower() in text:
-        return {"matchClass": "UNCERTAIN", "confidence": 0.55, "reason": f"Manufacturer matched, but no exact product or ingredient identity was identified: {manufacturer}."}
-    if profile.get("deviceFamily") and str(profile.get("deviceFamily")).lower() in text:
-        return {"matchClass": "RELATED_PRODUCT", "confidence": 0.65, "reason": f"Device-family context matched: {profile.get('deviceFamily')}."}
-    return {"matchClass": "IRRELEVANT", "confidence": 0.20, "reason": "No registered product, active-substance, model or catalogue identity was identified in the record."}
+    if manufacturer and _identity_hit(manufacturer, text):
+        return result("UNCERTAIN", 0.55, "Manufacturer only; product identity not established.", manufacturer)
+    family = str(profile.get("deviceFamily") or "").strip()
+    if device and family and _identity_hit(family, text):
+        return result("RELATED_PRODUCT", 0.65, "Device-family context matched.", family)
+    return result("IRRELEVANT", 0.2, "No product or active-substance identity established.")
 
 
 def build_product_search_query(product_id: str, search_profile: dict, source: str) -> dict:
@@ -106,7 +143,11 @@ def build_product_search_query(product_id: str, search_profile: dict, source: st
     brand_names = profile.get("brandNames") or []
     inn = profile.get("inn") or ""
     generic_name = profile.get("genericName") or ""
-    active = profile.get("activeIngredients") or ([catalog.get("activeIngredient")] if catalog.get("activeIngredient") else [])
+    active = profile.get("activeIngredients") or re.split(r"[;,]+", str(catalog.get("activeIngredient") or ""))
+    active = _unique([*active, *[
+        re.sub(r"\s+(?:hydrochloride|hydrobromide)$", "", term, flags=re.I)
+        for term in active if re.search(r"\s+(?:hydrochloride|hydrobromide)$", term, re.I)
+    ]])
     salts = profile.get("saltForms") or []
     combinations = profile.get("combinationIngredients") or []
     synonyms = profile.get("synonyms") or []

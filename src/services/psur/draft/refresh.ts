@@ -15,13 +15,16 @@ import {
   type MeddraLookup,
 } from "./facts";
 import { psurDrafts, type PsurDraft } from "./drafts";
+import { literatureRuns } from "@/services/api/literature-runs";
+import { centralEvidenceForDraft } from "./literature-selection";
 
 /** Re-reads the records and stores a fresh facts snapshot on the draft. */
 export async function refreshDraftFacts(
   draft: PsurDraft,
   organisation: string,
+  onlyIfChanged = false,
 ): Promise<PsurDraft> {
-  const [catalog, allCases, signalList, regs] = await Promise.all([
+  const [catalog, allCases, signalList, regs, evidence, history] = await Promise.all([
     productsApi.list(),
     casesApi.list(),
     signalsApi.list(),
@@ -29,6 +32,8 @@ export async function refreshDraftFacts(
       if (err instanceof RegistrationsNotSetUpError) return [];
       throw err;
     }),
+    literatureRuns.evidenceForProduct(draft.productId),
+    literatureRuns.history(draft.productId),
   ]);
   const drug = catalog.find((d) => d.id === draft.productId);
   if (!drug) throw new Error(`${draft.productName} is no longer in the Drug Catalog.`);
@@ -49,7 +54,24 @@ export async function refreshDraftFacts(
     organisation,
     meddra,
   });
-  return psurDrafts.saveFacts(draft, facts);
+  const approvedExternalEvidence = centralEvidenceForDraft(draft, evidence);
+  const literatureSearchHistory = history.map(run => ({
+    runId: run.id,
+    query: run.response.search_query,
+    completedAt: run.response.run_completed_at,
+    fromDate: run.response.from_date,
+    toDate: run.response.to_date,
+    sources: run.response.source_status.map(source => `${source.source}: ${source.status} (${source.records_retrieved} retrieved)`),
+    retrieved: run.response.evidence.length,
+  }));
+  const comparable = (value: typeof facts | undefined) => value && { ...value, takenAt: "" };
+  if (onlyIfChanged && draft.evidenceSnapshot &&
+      JSON.stringify(comparable(draft.facts)) === JSON.stringify(comparable(facts)) &&
+      JSON.stringify(draft.approvedExternalEvidence ?? []) === JSON.stringify(approvedExternalEvidence) &&
+      JSON.stringify(draft.literatureSearchHistory ?? []) === JSON.stringify(literatureSearchHistory)) {
+    return draft;
+  }
+  return psurDrafts.saveFacts({ ...draft, approvedExternalEvidence, literatureSearchHistory }, facts);
 }
 
 /** PT and primary SOC for each LLT code. A code the dictionary service cannot

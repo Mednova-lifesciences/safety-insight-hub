@@ -1,11 +1,11 @@
 import { supabase } from "@/integrations/supabase/client";
 import { normalizeLiteratureSourceUrl } from "@/services/literature/screener";
 import type { Json } from "@/integrations/supabase/types";
-import { newId, recordAudit, toJson } from "./db";
+import { currentActor, newId, recordAudit, toJson } from "./db";
 import type { EvidenceRecord, MonitoringSyncResponse } from "./monitoring";
 
 export type EvidenceReviewUpdate = Partial<
-  Pick<EvidenceRecord, "screening_status" | "signal_status" | "signal_id" | "signal_reference">
+  Pick<EvidenceRecord, "screening_status" | "signal_status" | "signal_id" | "signal_reference" | "reviewed_by" | "reviewed_at">
 >;
 
 export interface LiteratureRun {
@@ -116,6 +116,7 @@ async function evidenceForProduct(productId: string): Promise<EvidenceRecord[]> 
               ? "EXCLUDED_FROM_PSUR"
               : "NEEDS_HUMAN_REVIEW",
         signal_status: row.signal_status ?? "NOT_ASSESSED",
+        psur_inclusion_status: row.psur_inclusion_status as EvidenceRecord["psur_inclusion_status"],
         ai_relevance: row.ai_relevance,
         ai_rationale: row.ai_rationale,
         is_demo: !!row.is_demo,
@@ -182,6 +183,14 @@ export const literatureRuns = {
     return data ? fromRow(data) : null;
   },
 
+  history: async (productId: string): Promise<LiteratureRun[]> => {
+    const { data, error } = await supabase.from("pv_literature_runs")
+      .select("id, product_id, data, created_at, updated_at")
+      .eq("product_id", productId).order("created_at", { ascending: false });
+    if (error) throw new Error(error.message);
+    return (data ?? []).map(fromRow);
+  },
+
   evidenceForProduct: async (productId: string): Promise<EvidenceRecord[]> => {
     return evidenceForProduct(productId);
   },
@@ -201,6 +210,8 @@ export const literatureRuns = {
           ? {
               ...record,
               screening_status: saved.screening_status,
+              reviewed_by: saved.reviewed_by,
+              reviewed_at: saved.reviewed_at,
               signal_status: saved.signal_status,
               ...(saved.signal_id !== undefined ? { signal_id: saved.signal_id } : {}),
               ...(saved.signal_reference !== undefined
@@ -238,8 +249,11 @@ export const literatureRuns = {
       (item) => item.internal_id === evidence.internal_id,
     );
     if (!previous) throw new Error("The evidence record is no longer in this monitoring run.");
-    const response = updateEvidenceInRun(run.response, evidence.internal_id, update);
     const updatedAt = new Date().toISOString();
+    const response = updateEvidenceInRun(run.response, evidence.internal_id, {
+      ...update,
+      ...(update.screening_status ? { reviewed_by: currentActor().name, reviewed_at: updatedAt } : {}),
+    });
     const { data, error } = await supabase
       .from("pv_literature_runs")
       .update({ data: toJson({ productName: run.productName, response }), updated_at: updatedAt })
@@ -293,7 +307,7 @@ export function literatureSignalPayload(
       publication: evidence.publisher || evidence.source_name,
       headline: evidence.title,
       ...(sourceUrl ? { sourceUrl } : {}),
-      publicationDate: evidence.publication_date || evidence.retrieved_at.slice(0, 10),
+      publicationDate: evidence.publication_date || "Not reported",
       author: evidence.authors.join(", ") || "Not reported",
       keywords: [evidence.source_type, evidence.search_query].filter(Boolean),
       contextSnippet: (evidence.abstract || evidence.content || evidence.title).slice(0, 500),
