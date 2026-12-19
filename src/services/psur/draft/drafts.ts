@@ -2,7 +2,11 @@ import { supabase } from "@/integrations/supabase/client";
 import { currentActor, newId, recordAudit, toJson } from "@/services/api/db";
 import { isMissingTable } from "@/services/api/branches";
 import { SECTIONS, SECTION_BY_ID, INPUTS, type DraftSectionId, type InputKey } from "./template";
-import { selectApprovedDocumentInputs, type ApprovedDocumentInput } from "./document-inputs";
+import {
+  selectApprovedDocumentInputs,
+  mergeApprovedDocumentInputs,
+  type ApprovedDocumentInput,
+} from "./document-inputs";
 import type { DraftFacts } from "./facts";
 
 /** A PSUR being written by the organisation for one of its own products. */
@@ -167,22 +171,28 @@ export const psurDrafts = {
     inputs?: Partial<Record<InputKey, string>>;
   }): Promise<PsurDraft> => {
     const actor = currentActor();
-    const { data: product, error: productError } = await supabase.from("pv_products")
-      .select("id,data").eq("id", input.productId).maybeSingle();
+    const { data: product, error: productError } = await supabase
+      .from("pv_products")
+      .select("id,data")
+      .eq("id", input.productId)
+      .maybeSingle();
     if (productError) throw new Error(productError.message);
     if (!product) throw new Error("The selected product is no longer available.");
     const productData = product.data as Record<string, unknown>;
     const approved = selectApprovedDocumentInputs(productData, input.periodStart, input.dlp);
     const baseInputs: Partial<Record<InputKey, string>> = {};
     if (typeof productData["holder"] === "string") baseInputs.mahName = productData["holder"];
-    if (typeof productData["activeIngredient"] === "string") baseInputs.activeSubstance = productData["activeIngredient"];
-    if (typeof productData["nafdacRegistrationNumber"] === "string") baseInputs.nafdacRegNo = productData["nafdacRegistrationNumber"];
+    if (typeof productData["activeIngredient"] === "string")
+      baseInputs.activeSubstance = productData["activeIngredient"];
+    if (typeof productData["nafdacRegistrationNumber"] === "string")
+      baseInputs.nafdacRegNo = productData["nafdacRegistrationNumber"];
     const now = new Date().toISOString();
     const draft: PsurDraft = {
       id: newId("psurdraft"),
       formatVersion: CURRENT_DRAFT_FORMAT_VERSION,
       ...input,
-      productName: typeof productData["name"] === "string" ? productData["name"] : input.productName,
+      productName:
+        typeof productData["name"] === "string" ? productData["name"] : input.productName,
       status: "DRAFT",
       inputs: { ...baseInputs, ...approved.inputs, ...input.inputs },
       documentEvidence: approved.evidence,
@@ -204,6 +214,75 @@ export const psurDrafts = {
       reason: "PSUR draft started",
     });
     return draft;
+  },
+
+  loadApprovedInputs: async (draftId: string) => {
+    const { data: row, error } = await supabase
+      .from("pv_psur_drafts")
+      .select("id,data,updated_at")
+      .eq("id", draftId)
+      .single();
+    if (error) throw new Error(error.message);
+    const draft = fromRow(row);
+    if (draft.status !== "DRAFT")
+      throw new Error("Only a draft in progress can load approved fields.");
+    const { data: product, error: productError } = await supabase
+      .from("pv_products")
+      .select("data")
+      .eq("id", draft.productId)
+      .single();
+    if (productError) throw new Error(productError.message);
+    const approved = selectApprovedDocumentInputs(
+      product.data as Record<string, unknown>,
+      draft.periodStart,
+      draft.dlp,
+    );
+    const merged = mergeApprovedDocumentInputs(
+      draft.inputs,
+      draft.documentEvidence ?? [],
+      approved,
+    );
+    const sections = { ...draft.sections };
+    for (const section of SECTIONS) {
+      if (
+        section.inputs.some((key) => merged.changed.includes(key)) &&
+        sections[section.id]?.reviewed
+      )
+        sections[section.id] = { ...sections[section.id], reviewed: undefined };
+    }
+    const evidenceChanged =
+      JSON.stringify(draft.documentEvidence ?? []) !== JSON.stringify(merged.evidence);
+    if (!merged.changed.length && !evidenceChanged)
+      return { draft, changed: merged.changed, skipped: merged.skipped };
+    const next: PsurDraft = {
+      ...draft,
+      inputs: merged.inputs,
+      documentEvidence: merged.evidence,
+      sections,
+      evidenceSnapshot: undefined,
+      updatedAt: new Date().toISOString(),
+    };
+    const { id, ...data } = next;
+    const result = await supabase
+      .from("pv_psur_drafts")
+      .update({ data: toJson(data), updated_at: next.updatedAt })
+      .eq("id", id)
+      .eq("updated_at", row.updated_at)
+      .select("id");
+    if (result.error) throw new Error(result.error.message);
+    if (!result.data?.length)
+      throw new Error("This draft changed during loading. Reload and try again.");
+    await recordAudit({
+      action: "PSUR_DRAFT_EDITED",
+      entity: "PsurDraft",
+      entityId: id,
+      newValue:
+        merged.changed.map((key) => INPUTS[key].label).join(", ") ||
+        "Document source references refreshed",
+      reason:
+        "Loaded manager-approved document fields; preserved authored values and reporting-period boundaries",
+    });
+    return { draft: next, changed: merged.changed, skipped: merged.skipped };
   },
 
   /** Saves author inputs. Editing a section clears its "reviewed" mark, since

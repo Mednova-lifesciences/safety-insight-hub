@@ -3,6 +3,7 @@ import { INPUTS } from "./template";
 import { addDaysIso } from "@/services/api/regulatory-clock";
 
 export interface ApprovedDocumentInput {
+  inputKey?: InputKey;
   value: string;
   scope: "PRODUCT" | "PERIOD";
   periodStart?: string | null;
@@ -42,7 +43,38 @@ export function selectApprovedDocumentInputs(
       continue;
     if (record.scope !== "PRODUCT" && record.scope !== "PERIOD") continue;
     inputs[key as InputKey] = record.value;
-    evidence.push(record);
+    evidence.push({ ...record, inputKey: key as InputKey });
   }
   return { inputs, evidence };
+}
+
+/** Refresh imports that the author has left intact; authored values remain authoritative. */
+export function mergeApprovedDocumentInputs(
+  current: Partial<Record<InputKey, string>>,
+  previousEvidence: ApprovedDocumentInput[],
+  approved: ReturnType<typeof selectApprovedDocumentInputs>,
+) {
+  const inputs = { ...current };
+  const evidence = new Map(
+    previousEvidence.map((item) => [
+      item.inputKey ?? item.sourceField.replace(/^draft\./, ""),
+      item,
+    ]),
+  );
+  const skipped: InputKey[] = [];
+  const changed: InputKey[] = [];
+  for (const [name, value] of Object.entries(approved.inputs)) {
+    const key = name as InputKey;
+    const old = evidence.get(key);
+    if (current[key]?.trim() && current[key] !== value && current[key] !== old?.value) {
+      skipped.push(key);
+      evidence.delete(key);
+      continue;
+    }
+    if (current[key] !== value) changed.push(key);
+    inputs[key] = value;
+    const source = approved.evidence.find((item) => item.inputKey === key);
+    if (source) evidence.set(key, source);
+  }
+  return { inputs, evidence: [...evidence.values()], changed, skipped };
 }

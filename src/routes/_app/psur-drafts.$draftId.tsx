@@ -465,12 +465,14 @@ function SectionEditor({
   canEdit,
   status,
   onChange,
+  onDirtyChange,
 }: {
   draft: PsurDraft;
   id: DraftSectionId;
   canEdit: boolean;
   status: SectionStatus;
   onChange: (d: PsurDraft) => void;
+  onDirtyChange: (dirty: boolean) => void;
 }) {
   const s = SECTION_BY_ID[id];
   const [values, setValues] = useState<Partial<Record<InputKey, string>>>({});
@@ -489,6 +491,10 @@ function SectionEditor({
   }, [id]);
 
   const dirty = s.inputs.some((k) => (values[k] ?? "") !== (draft.inputs[k] ?? ""));
+  useEffect(() => {
+    onDirtyChange(dirty || narrativeDirty);
+    return () => onDirtyChange(false);
+  }, [dirty, narrativeDirty, onDirtyChange]);
   const isNa = status === "NOT_APPLICABLE";
 
   async function run(fn: () => Promise<PsurDraft>, ok: string) {
@@ -523,7 +529,7 @@ function SectionEditor({
       {s.inputs.length > 0 && !isNa ? (
         <Section
           title="Author input"
-          description="Only what you write here is printed as your text. Empty required fields print as a highlighted placeholder."
+          description="Manager-approved document values are prefilled here. Review or edit them before submission. Empty required fields print as a highlighted placeholder."
         >
           <div className="space-y-3">
             {s.inputs.map((k) => {
@@ -930,6 +936,9 @@ function DraftWorkspace() {
   }, [selected]);
   const [exporting, setExporting] = useState<DraftVersion | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const [loadingDocumentFields, setLoadingDocumentFields] = useState(false);
+  const [sectionDirty, setSectionDirty] = useState(false);
+  const [documentLoadRevision, setDocumentLoadRevision] = useState(0);
 
   const setDraft = (d: PsurDraft) => {
     queryClient.setQueryData(["psur-draft", draftId], d);
@@ -978,6 +987,33 @@ function DraftWorkspace() {
     }
   }
 
+  async function loadDocumentFields() {
+    setLoadingDocumentFields(true);
+    try {
+      const result = await psurDrafts.loadApprovedInputs(draft.id);
+      setDraft(result.draft);
+      setDocumentLoadRevision((revision) => revision + 1);
+      toast.success(`Loaded ${result.changed.length} approved document field(s).`);
+      if (result.skipped.length)
+        toast.message(
+          `Kept authored values for: ${result.skipped.map((key) => INPUTS[key].label).join(", ")}. Review these against the document decisions.`,
+        );
+      try {
+        setDraft(await refreshDraftFacts(result.draft, user?.organisation ?? "The holder"));
+      } catch {
+        toast.message(
+          "Document fields were saved. Refresh data from records to update the evidence snapshot.",
+        );
+      }
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : "Could not load approved document fields.",
+      );
+    } finally {
+      setLoadingDocumentFields(false);
+    }
+  }
+
   return (
     <>
       <PageHeader
@@ -993,10 +1029,30 @@ function DraftWorkspace() {
                 ? `Records read ${draft.facts.takenAt.slice(0, 16).replace("T", " ")}`
                 : "Records not read yet"}
             </StatusPill>
+            <StatusPill tone="neutral">
+              {draft.documentEvidence?.length ?? 0} approved document fields loaded
+            </StatusPill>
           </div>
         }
         actions={
           <div className="flex flex-wrap gap-2">
+            {canEdit && draft.status === "DRAFT" ? (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={loadingDocumentFields || refreshing || !!exporting || sectionDirty}
+                title={
+                  sectionDirty
+                    ? "Save your section edits before loading document fields."
+                    : undefined
+                }
+                onClick={() => void loadDocumentFields()}
+              >
+                {loadingDocumentFields
+                  ? "Loading document fields..."
+                  : "Load approved document fields"}
+              </Button>
+            ) : null}
             <Button asChild size="sm" variant="ghost">
               <Link to="/psur-drafts">
                 <ArrowLeft className="size-4" /> All drafts
@@ -1090,12 +1146,13 @@ function DraftWorkspace() {
             </div>
           ) : (
             <SectionEditor
-              key={selected}
+              key={`${selected}-${documentLoadRevision}`}
               draft={draft}
               id={selected}
-              canEdit={canEdit}
+              canEdit={canEdit && !loadingDocumentFields}
               status={readiness.statuses[selected]}
               onChange={setDraft}
+              onDirtyChange={setSectionDirty}
             />
           )}
         </div>
