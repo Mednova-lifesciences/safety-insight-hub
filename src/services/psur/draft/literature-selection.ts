@@ -14,6 +14,15 @@ export function isScreenableEvidence(record: EvidenceRecord): boolean {
   const text = [record.title, record.abstract, record.content].filter(Boolean).join(" ");
   if (record.source_type === "SCIENTIFIC_LITERATURE" && /\b(?:quaternary|didecyl|dimethyl|trimethyl|triethanol|quaterniz\w*|benzalkonium)[^.;]{0,90}\bammonium chloride\b|\bammonium chloride\b[^.;]{0,60}\b(?:anionite|ion exchange resin)\b/i.test(record.title)) return false;
   if (record.source_type === "SCIENTIFIC_LITERATURE" && TECHNICAL.test(text) && !CLINICAL.test(text)) return false;
+  // Legacy records may have been accepted because the abstract merely mentioned an ingredient.
+  // Keep human decisions and associated signals; apply the stricter screen to unreviewed records.
+  if (record.source_type === "SCIENTIFIC_LITERATURE" && record.match_class === "STRONG_POTENTIAL" &&
+      !isCentralApproval(record) && !record.signal_id && !record.signal_reference) {
+    const reason = record.match_reason?.match(/(?:active substance|ingredient)s? matched:\s*([^.]*)/i)?.[1];
+    const identifiers = (reason || record.matched_identifier || "").split(/[,;]+/).map(term => term.trim().toLowerCase().replace(/\s+(hydrochloride|hydrobromide)$/, "")).filter(term => term.length >= 4);
+    if (identifiers.length && !identifiers.some(term => record.title.toLowerCase().includes(term)) &&
+        !/\b(overdose|toxic\w*|poison\w*|antihistamin\w*|adverse|misuse|drug safety|drug utilization|drug utilisation|pharmacovigilance)\b/i.test(record.title)) return false;
+  }
   return true;
 }
 
