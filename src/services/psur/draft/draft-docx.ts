@@ -114,6 +114,13 @@ function table(index: number, rows: string[][], headers?: string[]) {
 const missing = (key: InputKey) => placeholderText(key);
 const appendix = MASTER.appendixHeadings;
 const TOC_APPENDIX = appendix.map((s) => s.replace(": ", " – "));
+const SMPC_MAJOR = ["Name of the Medicinal Product", "Qualitative and Quantitative Composition", "Pharmaceutical Form", "Clinical Particulars", "Pharmacological Properties", "Pharmaceutical Particulars", "Marketing Authorisation Holder", "Marketing Authorisation Number(s)", "Date of First Authorisation/Renewal of the Authorisation", "Date of Revision of the Text"];
+function smpcParagraph(line: string) {
+  const normalized = line.trim().replace(/^\d+\.?\s+/, "").replace(/:$/, "");
+  const major = SMPC_MAJOR.findIndex(title=>title.toLowerCase()===normalized.toLowerCase());
+  if (major >= 0) return sub((major+1)+". "+SMPC_MAJOR[major]);
+  return /^\d+\.\d+(?:\.\d+)*\.?\s+[A-Za-z]/.test(line) ? sub(line) : para(line);
+}
 const RSI_TOC =
   "SUMMARY OF PRODUCT CHARACTERISTICS (REFERENCE SAFETY INFORMATION)";
 const RSI_TITLE =
@@ -368,9 +375,7 @@ async function generate(
           ...full
             .split(/\r?\n/)
             .filter(Boolean)
-            .map((line) =>
-              /^\d+(?:\.\d+)*\.?\s+\S/.test(line) ? sub(line) : para(line),
-            ),
+            .map(smpcParagraph),
         );
       else add(para(missing("rsiFullText"), 114, working));
       add(h("20. REFERENCES"));
@@ -496,7 +501,7 @@ async function generate(
         draft.inputs.strengthsAndForms +
         " " +
         draft.inputs.annualExposureRows
-      ).match(/\b(\d+)\s*m[lL]\s*(?:PET\s*)?bottle/i);
+      ).match(/\b(\d+)\s*m[lL]\s*(?:PET\s*)?bottle/i) ?? draft.inputs.annualExposureRows?.match(/bottles? sold,\s*(\d+)\s*m[lL]\s*pack/i);
       add(
         caption(2),
         table(4, textRows("annualExposureRows", 3), [
@@ -534,7 +539,7 @@ async function generate(
             ],
             [
               "Reports received",
-              "Interval (" + interval + ")",
+              "Interval (" + longDate(intervalFrom(draft)) + " – " + longDate(draft.dlp) + ")",
               "Cumulative (since first authorisation)",
             ],
           ),
@@ -678,6 +683,12 @@ async function generate(
     if (working) {
       const task = evidenceTasks(draft, new Date().toISOString().slice(0,10)).find(t => t.section === s.id);
       if (task) add(para("Evidence review — " + task.detail));
+      const assessment = draft.assessmentProposals;
+      if (assessment && assessment.snapshotHash === draft.evidenceSnapshot?.immutableHash) {
+        for (const proposal of assessment.proposals.filter(p=>s.inputs.includes(p.key))) {
+          add(para("Unreviewed AI assessment proposal — "+INPUTS[proposal.key].label+": "+proposal.narrative+" Sources: "+proposal.sources.map(src=>src.id+" "+src.reference).join("; "),114,true));
+        }
+      }
     }
   }
   const zip = await JSZip.loadAsync(MASTER.assets, { base64: true });

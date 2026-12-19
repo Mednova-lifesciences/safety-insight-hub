@@ -5,12 +5,13 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
-import { psurDrafts, type PsurDraft } from "@/services/psur/draft/drafts";
+import { apiRequest } from "@/services/api/client";
+import { psurDrafts, type PsurDraft, type AssessmentProposal } from "@/services/psur/draft/drafts";
 import { calculateExposure, coverage, evidenceTasks, monitoringWindows, MONITOR_SOURCES } from "@/services/psur/draft/automation";
 import { refreshDraftFacts } from "@/services/psur/draft/refresh";
 import { literatureRuns } from "@/services/api/literature-runs";
 import { monitoring } from "@/services/api/monitoring";
-import { SECTION_BY_ID } from "@/services/psur/draft/template";
+import { INPUTS, SECTIONS, SECTION_BY_ID } from "@/services/psur/draft/template";
 
 export function PsurEvidencePreparation({draft, organisation, disabled, onSaved, onBusy}: {
   draft: PsurDraft; organisation: string; disabled: boolean; onSaved: (draft:PsurDraft)=>void; onBusy:(busy:boolean)=>void;
@@ -24,6 +25,8 @@ export function PsurEvidencePreparation({draft, organisation, disabled, onSaved,
   const [first,setFirst] = useState("");
   const [confirmed,setConfirmed] = useState(false);
   const [replace,setReplace] = useState(false);
+  const assessment = draft.assessmentProposals;
+  const assessmentCurrent = !!assessment && assessment.snapshotHash === draft.evidenceSnapshot?.immutableHash;
   const today = new Date().toISOString().slice(0,10);
   const windows = monitoringWindows(draft,today);
   const tasks = evidenceTasks(draft,today);
@@ -64,6 +67,24 @@ export function PsurEvidencePreparation({draft, organisation, disabled, onSaved,
         </div>;
       })}
       <Button asChild size="sm" variant="link"><Link to="/literature">Open Literature Monitoring to screen results</Link></Button>
+    </div>
+    <div className="rounded-md border p-3 space-y-2">
+      <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-medium text-sm">Draft scientific assessments</h3><Button size="sm" variant="outline" disabled={blocked || !draft.evidenceSnapshot} onClick={()=>void run(async()=>{
+        const snapshot_hash=draft.evidenceSnapshot!.immutableHash;
+        const response=await apiRequest<{snapshot_hash:string; updated_at:string; proposals:AssessmentProposal[]}>("/api/ai/psur/draft-assessments",{method:"POST",body:{draft_id:draft.id,snapshot_hash}});
+        const latest=await psurDrafts.get(draft.id);
+        if (latest.updatedAt!==response.updated_at || latest.evidenceSnapshot?.immutableHash!==response.snapshot_hash) throw new Error("Draft changed while AI was preparing assessments. Refresh and regenerate.");
+        const saved=await psurDrafts.update(latest,{assessmentProposals:{snapshotHash:response.snapshot_hash,generatedAt:new Date().toISOString(),proposals:response.proposals}},"Evidence-linked scientific assessment proposals generated; not approved");
+        onSaved(saved); toast.success(response.proposals.length+" assessment proposals saved for review.");
+      })}>Generate assessment proposals</Button></div>
+      <p className="text-xs text-muted-foreground">AI drafts from approved document fields, safety aggregates, signal records and reviewed literature. Proposals never approve themselves; review citations and limitations. Current proposals print in the working draft only.</p>
+      {assessment ? <details><summary className="cursor-pointer text-sm">{assessment.proposals.length} proposals · {assessmentCurrent?"current evidence snapshot":"outdated — regenerate"}</summary>
+        <div className="mt-2 space-y-3">{assessment.proposals.map(p=>{
+          const section=SECTIONS.find(s=>s.inputs.includes(p.key));
+          const canApply=assessmentCurrent && !draft.inputs[p.key]?.trim() && !(section && draft.sectionNarratives?.[section.id]?.trim());
+          return <div key={p.key} className="rounded border p-3 text-sm"><strong>{INPUTS[p.key].label}</strong><p className="mt-1 whitespace-pre-wrap">{p.narrative}</p><p className="text-xs text-muted-foreground">Sources: {p.sources.map(s=>s.id+" "+(s.title||s.field||s.type)+" ("+s.reference+")").join("; ")}</p>
+          <Button size="sm" className="mt-2" variant="outline" disabled={blocked||!canApply} onClick={()=>void run(async()=>{const latest=await psurDrafts.get(draft.id);if(latest.updatedAt!==draft.updatedAt) throw new Error("Draft changed; reload first.");const saved=await psurDrafts.saveInputs(latest,{[p.key]:p.narrative+"\nSources: "+p.sources.map(s=>s.reference).join("; ")});onSaved(saved);toast.success("Proposal copied to author input; section still requires review.");})}>{canApply?"Use in empty author field":"Existing text preserved / proposal stale"}</Button></div>;
+        })}</div></details> : null}
     </div>
     <details className="rounded-md border p-3">
       <summary className="cursor-pointer font-medium text-sm">Calculate Nigerian exposure from validated sales</summary>

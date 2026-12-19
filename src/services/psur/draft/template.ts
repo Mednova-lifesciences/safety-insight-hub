@@ -879,7 +879,7 @@ export const SECTIONS: SectionDef[] = [
     subsections: [
       {
         number: "18.1",
-        title: "Benefit-Risk Context — Medical Need and Important Alternatives",
+        title: "Benefit-Risk Context – Medical Need and Important Alternatives",
       },
       { number: "18.2", title: "Benefit-Risk Analysis Evaluation" },
       { number: "18.2.1", title: "Benefits", level: 4 },

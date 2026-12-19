@@ -42,6 +42,10 @@ export interface ApprovedExternalEvidence {
   psurInterpretation?: string | undefined;
 }
 
+export interface AssessmentProposal {
+  key: InputKey; narrative: string; source_ids: string[];
+  sources: { id: string; type: string; reference: string; field?: string; title?: string }[];
+}
 export interface PsurDraft {
   /** Template version used for the section review marks and export structure. */
   formatVersion?: number | undefined;
@@ -81,6 +85,7 @@ export interface PsurDraft {
     runId: string; query: string; completedAt: string; fromDate?: string | null | undefined;
     toDate?: string | null | undefined; sources: string[]; retrieved: number;
   }[] | undefined;
+  assessmentProposals?: { snapshotHash: string; generatedAt: string; proposals: AssessmentProposal[] } | undefined;
   createdBy: string;
   createdAt: string;
   updatedAt: string;

@@ -124,7 +124,7 @@ function safetyDataSentence(d: PsurDraft, f: DraftFacts): string {
   return (
     `During the reporting interval (${longDate(intervalFrom(d))} to ${longDate(d.dlp)}), ` +
     `${n(i.total, "individual case safety report (ICSR)", "individual case safety reports (ICSRs)")} ` +
-    `concerning ${d.productName} ${i.total === 1 ? "was" : "were"} recorded, ` +
+    `concerning ${d.productName} ${i.total === 1 ? "was" : "were"} recorded in the included MedNova PV Assist safety database snapshot, ` +
     `of which ${i.serious} ${i.serious === 1 ? "was" : "were"} serious${fatal}, ` +
     `${i.nonSerious} non-serious and ${i.unassessed} not yet assessed for seriousness; ` +
     `${i.nigerian} ${i.nigerian === 1 ? "was" : "were"} reported from Nigeria. ` +
@@ -798,7 +798,7 @@ function sectionBlocksGenerated(draft: PsurDraft, id: DraftSectionId): Block[] {
         late.length === 0
           ? {
               kind: "para",
-              text: `No ICSRs concerning ${draft.productName} were recorded between the data lock point (${dlp}) and ${longDate(f.takenAt)}.`,
+              text: `No included ICSRs concerning ${draft.productName} were recorded in the saved safety database snapshot between the data lock point (${dlp}) and ${longDate(f.takenAt)}.`,
               origin: "RECORDS",
             }
           : {
@@ -1233,7 +1233,7 @@ function sectionBlocksWithNarrative(
   // Narrative overrides stay authoritative for prose, but must not hide
   // synchronized literature, signal, reference or search-history tables.
   const synchronizedTables = (
-    ["S11", "S14", "S15", "S16", "S20", "S21"] as DraftSectionId[]
+    ["S6", "S11", "S14", "S15", "S16", "S20", "S21"] as DraftSectionId[]
   ).includes(id)
     ? sectionBlocksGenerated(draft, id).filter(
         (block) => block.kind === "table" && block.origin === "RECORDS",
