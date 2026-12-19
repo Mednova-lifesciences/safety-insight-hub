@@ -55,3 +55,25 @@ def test_application_processing_never_claims_another_tenant(monkeypatch):
  with pytest.raises(HTTPException) as error:
   asyncio.run(route.process_document_version(route.ProcessDocumentRequest(document_version_id="v"),BackgroundTasks(),user))
  assert error.value.status_code == 404
+
+
+def test_master_tables_are_evidence_backed_and_period_scoped():
+ text="Each tablet contains 500 mg paracetamol.\nAnalgesic.\n2020 | 1000 packs | 500–1000 patients"
+ fields={
+  "draft.compositionRows":{"value":[{"cells":["Paracetamol","500 mg per tablet","Analgesic"],"source_text":"Each tablet contains 500 mg paracetamol.","evidence":[{"source_text":"Analgesic."}]}]},
+  "draft.annualExposureRows":{"value":[{"cells":["2020","1000 packs","500–1000 patients"],"source_text":"2020 | 1000 packs | 500–1000 patients"}]}}
+ rows=build_proposals({"extracted_fields":fields,"document_period":{"start":"2020-01-01","end":"2020-12-31"}},text)
+ assert {r["target_key"] for r in rows}==set(fields)
+ assert next(r for r in rows if r["target_key"]=="draft.annualExposureRows")["period_end"]=="2020-12-31"
+ assert len(build_proposals({"extracted_fields":fields},text))==1
+ fields["draft.compositionRows"]["value"].append({"cells":["Invented","50 mg","Other"],"source_text":"Not in source"})
+ assert build_proposals({"extracted_fields":fields},text)==[]
+
+
+def test_full_smpc_uses_complete_saved_source_not_ai_summary():
+ text="1. Name\nExample tablet\n4.8 Undesirable effects\nHeadache"
+ payload={"extracted_fields":{"draft.rsiFullText":{"value":"AI summary","source_text":"Headache"}}}
+ assert build_proposals(payload,text,category="PREVIOUS_PSUR",extraction_complete=True)==[]
+ assert build_proposals(payload,text,category="SMPC",extraction_complete=False)==[]
+ rows=build_proposals(payload,text,category="SMPC",extraction_complete=True)
+ assert rows[0]["proposed_value"]==text

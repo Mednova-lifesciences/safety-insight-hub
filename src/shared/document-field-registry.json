@@ -782,7 +782,7 @@
   },
   {
     "key": "draft.identifiedRisksAllStart",
-    "label": "Important identified risks \u2014 all indications, interval start",
+    "label": "Important identified risks — all indications, interval start",
     "domain": "draft",
     "path": [
       "identifiedRisksAllStart"
@@ -794,7 +794,7 @@
   },
   {
     "key": "draft.identifiedRisksSpecificStart",
-    "label": "Important identified risks \u2014 specific indications/populations, interval start",
+    "label": "Important identified risks — specific indications/populations, interval start",
     "domain": "draft",
     "path": [
       "identifiedRisksSpecificStart"
@@ -806,7 +806,7 @@
   },
   {
     "key": "draft.potentialRisksAllStart",
-    "label": "Important potential risks \u2014 all indications, interval start",
+    "label": "Important potential risks — all indications, interval start",
     "domain": "draft",
     "path": [
       "potentialRisksAllStart"
@@ -818,7 +818,7 @@
   },
   {
     "key": "draft.potentialRisksSpecificStart",
-    "label": "Important potential risks \u2014 specific populations, interval start",
+    "label": "Important potential risks — specific populations, interval start",
     "domain": "draft",
     "path": [
       "potentialRisksSpecificStart"
@@ -830,7 +830,7 @@
   },
   {
     "key": "draft.missingInformationAllStart",
-    "label": "Missing information \u2014 all indications, interval start",
+    "label": "Missing information — all indications, interval start",
     "domain": "draft",
     "path": [
       "missingInformationAllStart"
@@ -842,7 +842,7 @@
   },
   {
     "key": "draft.identifiedRisksAllEnd",
-    "label": "Important identified risks \u2014 all indications, interval end",
+    "label": "Important identified risks — all indications, interval end",
     "domain": "draft",
     "path": [
       "identifiedRisksAllEnd"
@@ -854,7 +854,7 @@
   },
   {
     "key": "draft.identifiedRisksSpecificEnd",
-    "label": "Important identified risks \u2014 specific indications/populations, interval end",
+    "label": "Important identified risks — specific indications/populations, interval end",
     "domain": "draft",
     "path": [
       "identifiedRisksSpecificEnd"
@@ -866,7 +866,7 @@
   },
   {
     "key": "draft.potentialRisksAllEnd",
-    "label": "Important potential risks \u2014 all indications, interval end",
+    "label": "Important potential risks — all indications, interval end",
     "domain": "draft",
     "path": [
       "potentialRisksAllEnd"
@@ -878,7 +878,7 @@
   },
   {
     "key": "draft.potentialRisksSpecificEnd",
-    "label": "Important potential risks \u2014 specific populations, interval end",
+    "label": "Important potential risks — specific populations, interval end",
     "domain": "draft",
     "path": [
       "potentialRisksSpecificEnd"
@@ -890,7 +890,7 @@
   },
   {
     "key": "draft.missingInformationAllEnd",
-    "label": "Missing information \u2014 all indications, interval end",
+    "label": "Missing information — all indications, interval end",
     "domain": "draft",
     "path": [
       "missingInformationAllEnd"
@@ -1074,7 +1074,7 @@
     "valueType": "string",
     "aliases": [],
     "scope": "PRODUCT",
-    "description": "e.g. SmPC version 3.0, 14 January 2026 \u2014 the version in force at the start of the interval."
+    "description": "e.g. SmPC version 3.0, 14 January 2026 — the version in force at the start of the interval."
   },
   {
     "key": "draft.rsiChanges",
@@ -1122,7 +1122,7 @@
     "valueType": "string",
     "aliases": [],
     "scope": "PERIOD",
-    "description": "e.g. units sold \u00f7 units per course; DDD assumption; data source (sales system)."
+    "description": "e.g. units sold ÷ units per course; DDD assumption; data source (sales system)."
   },
   {
     "key": "draft.exposureGlobal",
@@ -1210,7 +1210,7 @@
   },
   {
     "key": "draft.literatureSummary",
-    "label": "Literature \u2014 summary and product-specific assessment",
+    "label": "Literature — summary and product-specific assessment",
     "domain": "draft",
     "path": [
       "literatureSummary"
@@ -1363,5 +1363,65 @@
     "aliases": [],
     "scope": "PRODUCT",
     "description": "If the product has a risk management plan, its version and date."
+  },
+  {
+    "key": "draft.compositionRows",
+    "label": "Product composition and pharmacological class",
+    "domain": "draft",
+    "path": [
+      "compositionRows"
+    ],
+    "valueType": "string",
+    "aliases": [],
+    "scope": "PRODUCT",
+    "description": "One row per active ingredient: ingredient | exact strength with dose basis | pharmacological class explicitly stated in source (otherwise Not stated in source). Include all ingredients; do not infer class or dose basis. Use composition/qualitative and quantitative composition and pharmacology or a prior report composition table."
+  },
+  {
+    "key": "draft.rsiSummaryRows",
+    "label": "Summary of Reference Safety Information",
+    "domain": "draft",
+    "path": [
+      "rsiSummaryRows"
+    ],
+    "valueType": "string",
+    "aliases": [],
+    "scope": "PRODUCT",
+    "description": "One row per safety category: category | concise faithful guidance and explicit SmPC section reference. Cover applicable indications, dosing, contraindications, warnings, interactions, pregnancy/lactation, driving, undesirable effects and overdose. Only approved label/RSI or an explicitly identified RSI summary; never report-specific conclusions."
+  },
+  {
+    "key": "draft.annualExposureRows",
+    "label": "Annual sales and estimated patient exposure",
+    "domain": "draft",
+    "path": [
+      "annualExposureRows"
+    ],
+    "valueType": "string",
+    "aliases": [],
+    "scope": "PERIOD",
+    "description": "One row per documented year or partial year and explicitly documented total: year | units sold and pack size if stated | estimated patients or range, or Not stated in source. Extract from the report or sales table only with explicitly stated inclusive reporting start and DLP. Preserve exclusions, partial-year coverage and source caveats in cells. Never include a full calendar year extending beyond DLP as interval exposure, apportion sales, calculate invented estimates or imply zero missing sales."
+  },
+  {
+    "key": "draft.rsiReactionRows",
+    "label": "Adverse drug reactions listed in the RSI",
+    "domain": "draft",
+    "path": [
+      "rsiReactionRows"
+    ],
+    "valueType": "string",
+    "aliases": [],
+    "scope": "PRODUCT",
+    "description": "One row per listed reaction or source grouping: System Organ Class | reaction term(s) as printed | frequency as printed. Use the approved RSI undesirable effects section or explicitly labeled RSI table. Preserve all source groupings and frequency distinctions, never substitute case counts or signals; do not invent MedDRA coding."
+  },
+  {
+    "key": "draft.rsiFullText",
+    "label": "Full approved SmPC / reference safety information",
+    "domain": "draft",
+    "path": [
+      "rsiFullText"
+    ],
+    "valueType": "string",
+    "aliases": [],
+    "scope": "PRODUCT",
+    "description": "Imported deterministically from the complete standalone SmPC text, not generated by AI. Never extract a summary or another product’s document."
   }
 ]

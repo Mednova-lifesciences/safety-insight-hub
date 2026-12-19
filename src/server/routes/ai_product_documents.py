@@ -20,7 +20,7 @@ from pydantic import BaseModel, Field
 from ..dependencies import AuthenticatedUser, get_current_user
 from ..ai.pdf_text import extract_pdf_text, split_into_chunks, chunk_page_range
 from ..ai.embedding_chunks import embedding_chunks
-from ..ai.document_proposals import build_proposals, extraction_instructions, SCHEMA_VERSION, approved_draft_inputs
+from ..ai.document_proposals import build_proposals, extraction_instructions, SCHEMA_VERSION, approved_draft_inputs, MASTER_TARGETS
 from ..ai.product_document_evidence import unpack_fields, field_evidence
 from ..ai.client import is_ai_configured, structured_completion
 
@@ -382,8 +382,14 @@ async def _index_saved_text(job: dict, text: str) -> int:
     return len(chunks)
 
 
-async def _publish_field_proposals(context: dict, extraction_id: str, payload: dict, text: str) -> int:
-    proposals = build_proposals(payload, text)
+async def _publish_field_proposals(context: dict, extraction_id: str, payload: dict, text: str,
+                                   category: str = "", extraction_complete: bool = False) -> int:
+    proposals = build_proposals(payload, text, category=category, extraction_complete=extraction_complete)
+    # Keep service-side registry in sync even on deployments where SQL migrations are applied separately.
+    if any(p["target_key"] in {t["key"] for t in MASTER_TARGETS} for p in proposals):
+        await _rest("POST", "/rest/v1/pv_document_field_targets",
+            params={"on_conflict": "key"}, prefer="resolution=ignore-duplicates",
+            json_body=[{"key": target["key"], "definition": target} for target in MASTER_TARGETS])
     for proposal in proposals:
         await _rest("POST", "/rest/v1/pv_product_document_field_proposals",
             params={"on_conflict": "organization_id,document_version_id,target_key"}, prefer="resolution=ignore-duplicates",
@@ -846,7 +852,7 @@ async def _process_document_job(job: dict) -> dict:
             )
 
         await _persist_field_evidence(job, extracted_fields, text, ai_model or None, prompt_version or None)
-        await _publish_field_proposals(job, extraction_id, extraction_payload, text)
+        await _publish_field_proposals(job, extraction_id, extraction_payload, text, category, extraction_status == "COMPLETED")
 
         if text and extraction_status == "COMPLETED":
             await _index_saved_text(job, text)
@@ -958,7 +964,8 @@ async def _process_enrichment_job(job: dict) -> dict:
             raise ValueError("Saved document text is not available")
         extraction = rows[0]
         payload, model, prompt = await _structured_extract(extraction["category"], extraction["extracted_text"])
-        count = await _publish_field_proposals(job, extraction["id"], payload, extraction["extracted_text"])
+        count = await _publish_field_proposals(job, extraction["id"], payload, extraction["extracted_text"],
+            extraction["category"], extraction.get("extraction_status") == "COMPLETED")
         await _set_job(job["id"], {"status": "COMPLETED", "completed_at": datetime.now(timezone.utc).isoformat(),
             "error_code": None, "error_message": None, "data": {"schema_version": SCHEMA_VERSION, "proposal_count": count}})
         return {"job_id": job["id"], "status": "COMPLETED", "proposal_count": count}

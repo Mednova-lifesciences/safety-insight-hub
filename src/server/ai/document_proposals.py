@@ -8,7 +8,11 @@ from .strengths_and_forms import strength_form_proposal
 
 REGISTRY = json.loads((Path(__file__).resolve().parents[2] / "shared/document-field-registry.json").read_text())
 BY_KEY = {target["key"]: target for target in REGISTRY}
-SCHEMA_VERSION = "document-field-coverage-v2"
+SCHEMA_VERSION = "document-field-coverage-v3"
+ROW_WIDTHS = {"draft.compositionRows": 3, "draft.rsiSummaryRows": 2,
+              "draft.annualExposureRows": 3, "draft.rsiReactionRows": 3}
+MASTER_TARGETS = [target for target in REGISTRY
+                  if target["key"] in ROW_WIDTHS or target["key"] == "draft.rsiFullText"]
 
 
 def extraction_instructions(category: str) -> str:
@@ -38,6 +42,12 @@ def extraction_instructions(category: str) -> str:
         "Also return the separately sourced profile.strength and profile.dosageForm fields, preserving all ingredients and the dose basis. "
         "Use source_text for an exact quote; where composition and form occur separately, include evidence:[{source_text: exact quote}] "
         "for each contributing excerpt. Include every covered strength/form variant without inventing combinations. "
+        "For the four master table fields, return value as an array of row objects, each with cells (array of "
+        "exactly the specified number of nonempty strings) and source_text (literal excerpt supporting that row). "
+        "When needed add evidence containing additional exact source_text excerpts in that row. "
+        "Use no pipe delimiters or line breaks inside cells. Do not return table headings or Markdown separators. "
+        "Every row needs its own evidence; if the source lacks a field, omit it. "
+        "Do not emit draft.rsiFullText; the server copies the complete standalone SmPC directly, without AI rewriting. "
         "Schema: " + json.dumps(fields, ensure_ascii=False)
     )
 
@@ -89,12 +99,44 @@ def normalized_value(raw, target):
     return value
 
 
-def build_proposals(payload: dict, text: str) -> list[dict]:
+def _table_value(raw, text: str, width: int):
+    rows = raw.get("value") if isinstance(raw, dict) else None
+    if not isinstance(rows, list) or not rows:
+        return None
+    values, quotes = [], []
+    for row in rows:
+        if not isinstance(row, dict):
+            return None
+        cells = row.get("cells")
+        if not isinstance(cells, list) or len(cells) != width or not all(
+            isinstance(cell, str) and cell.strip() and "|" not in cell and "\n" not in cell and "\r" not in cell
+            for cell in cells
+        ):
+            return None
+        evidence = field_evidence(row, text)
+        if not evidence["original_text"]:
+            return None
+        values.append(" | ".join(cell.strip() for cell in cells))
+        quotes.append(evidence["original_text"])
+    return "\n".join(values), "\n".join(dict.fromkeys(quotes))
+
+
+def build_proposals(payload: dict, text: str, *, category: str = "",
+                    extraction_complete: bool = False) -> list[dict]:
     fields = payload.get("extracted_fields", payload)
     if not isinstance(fields, dict): return []
     period = payload.get("document_period") or {}
     proposals = []
     for target in REGISTRY:
+        key = target["key"]
+        if key == "draft.rsiFullText":
+            # Never trust AI to reproduce the full label. A partial/capped extraction is not a full SmPC.
+            if category == "SMPC" and extraction_complete and text.strip() and len(text) < 800_000:
+                proposals.append({"target_key": key, "source_field": key,
+                    "proposed_value": text.strip(), "source_quote": text.strip()[:1000],
+                    "source_reference": "Complete saved text of standalone SmPC; review against original file",
+                    "page_number": None, "period_start": None, "period_end": None})
+            continue
         if target["key"] == "draft.strengthsAndForms":
             combined = strength_form_proposal(fields, text)
             if combined:
@@ -109,6 +151,18 @@ def build_proposals(payload: dict, text: str) -> list[dict]:
             if candidate is not None:
                 raw = candidate; source_field = key; break
         if raw is None: continue
+        if key in ROW_WIDTHS:
+            table = _table_value(raw, text, ROW_WIDTHS[key])
+            if table is None:
+                continue
+            start, end = iso_date(period.get("start")), iso_date(period.get("end"))
+            if key == "draft.annualExposureRows" and (not start or not end or start > end):
+                continue
+            value, quote = table
+            proposals.append({"target_key": key, "source_field": source_field, "proposed_value": value,
+                "source_quote": quote, "source_reference": str(raw.get("source") or "Source table/sections"),
+                "page_number": None, "period_start": start, "period_end": end})
+            continue
         value = normalized_value(raw, target)
         if value is None: continue
         if target["key"] in ("psur.ibd", "psur.lastDlp", "psur.lastSubmittedOn") and value > date.today().isoformat(): continue

@@ -17,26 +17,9 @@ const record = {
   sourceField: "field",
 };
 describe("approved document draft inputs", () => {
-  it("covers every extractable author input; master tables and full SmPC are entered from verified documents", () => {
-    expect(
-      registry
-        .filter((target) => target.domain === "draft")
-        .map((target) => target.path[0])
-        .sort(),
-    ).toEqual(
-      Object.keys(INPUTS)
-        .filter(
-          (key) =>
-            ![
-              "compositionRows",
-              "rsiSummaryRows",
-              "annualExposureRows",
-              "rsiReactionRows",
-              "rsiFullText",
-            ].includes(key),
-        )
-        .sort(),
-    );
+  it("covers every extractable author input including master tables and full SmPC", () => {
+    expect(registry.filter((target) => target.domain === "draft").map((target) => target.path[0]).sort())
+      .toEqual(Object.keys(INPUTS).sort());
   });
   it("prefills approved product evidence and preserves its source selection", () => {
     const result = selectApprovedDocumentInputs(
