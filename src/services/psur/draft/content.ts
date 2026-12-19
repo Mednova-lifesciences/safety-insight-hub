@@ -792,6 +792,15 @@ function sectionBlocksGenerated(draft: PsurDraft, id: DraftSectionId): Block[] {
           origin: "FIXED",
         },
         ...recordedSignalAssessments(f?.signals ?? [], draft.dlp),
+        ...(f && !f.signals.length
+          ? [
+              {
+                kind: "para" as const,
+                origin: "AID" as const,
+                text: "No signal records for this product are present in the saved snapshot. Create or review the candidate on the Signal review page, then choose Refresh data from records.",
+              },
+            ]
+          : []),
         ...input(draft, "signalEvaluation"),
         { kind: "subheading", text: "Effectiveness of risk minimisation", origin: "FIXED" },
         ...(has(draft.inputs.riskMinimisation)

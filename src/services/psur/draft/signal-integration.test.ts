@@ -62,6 +62,11 @@ function draft(signals: Signal[]): PsurDraft {
   };
 }
 describe("literature signals in PSUR snapshots", () => {
+  it("explains how to bring a product candidate into an empty snapshot", () => {
+    expect(JSON.stringify(sectionBlocks(draft([]), "S16"))).toContain(
+      "then choose Refresh data from records",
+    );
+  });
   it("keeps product-ID linkage after a catalogue rename and preserves source identity", () => {
     const d = draft([signal()]);
     expect(d.facts?.signals[0]).toMatchObject({
