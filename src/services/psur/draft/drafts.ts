@@ -320,7 +320,7 @@ export const psurDrafts = {
       sections,
       updatedAt: new Date().toISOString(),
     };
-    await save(next);
+    await save(next, draft.updatedAt);
     await recordAudit({
       action: "PSUR_DRAFT_EDITED",
       entity: "PsurDraft",
@@ -353,7 +353,7 @@ export const psurDrafts = {
       },
       updatedAt: new Date().toISOString(),
     };
-    await save(next);
+    await save(next, draft.updatedAt);
     await recordAudit({
       action: "PSUR_DRAFT_SECTION_EDITED",
       entity: "PsurDraft",
@@ -376,7 +376,7 @@ export const psurDrafts = {
       sections: { ...draft.sections, [id]: state },
       updatedAt: new Date().toISOString(),
     };
-    await save(next);
+    await save(next, draft.updatedAt);
     await recordAudit({
       action: "PSUR_DRAFT_SECTION_UPDATED",
       entity: "PsurDraft",
@@ -478,7 +478,7 @@ export const psurDrafts = {
       sections: clearDataReviewMarks(draft.sections),
       updatedAt: new Date().toISOString(),
     };
-    await save(next);
+    await save(next, draft.updatedAt);
     await recordAudit({
       action: "PSUR_DRAFT_CASE_SCOPE_UPDATED",
       entity: "PsurDraft",
@@ -496,7 +496,7 @@ export const psurDrafts = {
     audit: string,
   ): Promise<PsurDraft> => {
     const next: PsurDraft = { ...draft, ...changes, updatedAt: new Date().toISOString() };
-    await save(next);
+    await save(next, draft.updatedAt);
     await recordAudit({
       action: "PSUR_DRAFT_UPDATED",
       entity: "PsurDraft",

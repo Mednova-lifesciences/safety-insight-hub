@@ -180,43 +180,30 @@ function tally(cases: CaseRecord[]): Tally {
   };
 }
 
-function reactionOf(c: CaseRecord): { term: string; coded: boolean } {
-  const coded = c.reactions?.[0]?.codedTerm?.term;
-  return coded ? { term: coded, coded: true } : { term: c.reaction, coded: false };
+function reactionsOf(c: CaseRecord, meddra?: MeddraLookup): { term: string; coded: boolean; soc?: string }[] {
+  if (!c.reactions?.length) return [{ term: c.reaction, coded: false }];
+  return c.reactions.map(r => {
+    const coded = r.codedTerm?.dictionary === "MedDRA" ? r.codedTerm : undefined;
+    const hit = coded?.code ? meddra?.get(coded.code) : undefined;
+    return hit ? { term: hit.preferredTerm, coded: true, soc: hit.soc }
+      : { term: coded?.term || r.reportedTerm, coded: !!coded };
+  });
 }
-
-/** The preferred term and primary SOC of a MedDRA lowest level term. */
 export type MeddraLookup = Map<string, { preferredTerm: string; soc: string }>;
-
-/** MedDRA LLT codes of the coded reactions in these cases (for the lookup). */
 export function codedReactionCodes(cases: CaseRecord[]): string[] {
-  const codes = new Set<string>();
-  for (const c of cases) {
-    const t = c.reactions?.[0]?.codedTerm;
-    if (t?.dictionary === "MedDRA" && t.code) codes.add(t.code);
-  }
-  return [...codes];
-}
-
-function tabulatedReaction(
-  c: CaseRecord,
-  meddra: MeddraLookup | undefined,
-): { term: string; coded: boolean; soc?: string } {
-  const r = reactionOf(c);
-  const code = c.reactions?.[0]?.codedTerm?.code;
-  const hit = r.coded && code ? meddra?.get(code) : undefined;
-  return hit ? { term: hit.preferredTerm, coded: true, soc: hit.soc } : r;
+  return [...new Set(cases.flatMap(c => (c.reactions ?? []).flatMap(r =>
+    r.codedTerm?.dictionary === "MedDRA" && r.codedTerm.code ? [r.codedTerm.code] : [])))];
 }
 
 function lineRow(c: CaseRecord): LineListingRow {
-  const r = reactionOf(c);
+  const rs = reactionsOf(c);
   return {
     caseId: c.id,
     receivedDate: c.receivedDate,
     sex: c.patient?.sex && c.patient.sex !== "UNKNOWN" ? c.patient.sex : undefined,
     age: c.patient?.age || undefined,
-    reaction: r.term,
-    coded: r.coded,
+    reaction: rs.map(r=>r.term).join("; "),
+    coded: rs.every(r=>r.coded),
     onsetDate: c.reactions?.[0]?.onsetDate || undefined,
     seriousness: c.seriousness,
     criteria: c.reportedSeriousnessCriteria ?? [],
@@ -258,10 +245,13 @@ export function buildDraftFacts(input: {
 
   const rows = new Map<string, ReactionRow>();
   for (const c of cumulativeCases) {
-    const r = tabulatedReaction(c, input.meddra);
+    const seen = new Set<string>();
+    for (const r of reactionsOf(c, input.meddra)) {
     // Coded and uncoded rows stay apart: a MedDRA term and raw reported text
     // are not the same thing, even when they read alike.
     const key = `${r.coded ? "C" : "U"}:${norm(r.term)}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
     const row = rows.get(key) ?? {
       term: r.term,
       coded: r.coded,
@@ -281,11 +271,12 @@ export function buildDraftFacts(input: {
       if (serious) row.intervalSerious++;
     }
     rows.set(key, row);
+    }
   }
 
   const reg = input.registrations.find(
     (r) =>
-      r.status === "ACTIVE" && (r.productId === drug.id || norm(r.productName) === norm(drug.name)),
+      r.status === "ACTIVE" && (r.productId ? r.productId === drug.id : norm(r.productName) === norm(drug.name)),
   );
 
   const productSignals = input.signals.filter(
@@ -326,7 +317,7 @@ export function buildDraftFacts(input: {
       (a, b) =>
         b.interval - a.interval || b.cumulative - a.cumulative || a.term.localeCompare(b.term),
     ),
-    uncodedInInterval: intervalCases.filter((c) => !reactionOf(c).coded).length,
+    uncodedInInterval: intervalCases.filter((c) => reactionsOf(c).some(r => !r.coded)).length,
     lineListing: intervalCases.map(lineRow),
     lateBreaking: late.map(lineRow),
     signals: productSignals.map((s) => ({

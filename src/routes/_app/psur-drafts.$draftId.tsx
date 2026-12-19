@@ -17,6 +17,7 @@ import { cases as casesApi } from "@/services/api/cases";
 import { literatureRuns } from "@/services/api/literature-runs";
 import { productDocuments } from "@/services/api/product-documents";
 import { psurDrafts, type PsurDraft } from "@/services/psur/draft/drafts";
+import { PsurEvidencePreparation } from "@/components/pv/psur-evidence-preparation";
 import { refreshDraftFacts } from "@/services/psur/draft/refresh";
 import { evidenceForSection, isCentralApproval, isScreenableEvidence } from "@/services/psur/draft/literature-selection";
 import { hasCompleteStrengthsAndForms } from "@/services/psur/draft/strengths-and-forms";
@@ -989,6 +990,7 @@ function DraftWorkspace() {
   const [refreshing, setRefreshing] = useState(false);
   const [loadingDocumentFields, setLoadingDocumentFields] = useState(false);
   const [sectionDirty, setSectionDirty] = useState(false);
+  const [preparingEvidence, setPreparingEvidence] = useState(false);
   const [documentLoadRevision, setDocumentLoadRevision] = useState(0);
 
   const chooseSection = (id: DraftSectionId | "CHECK") => {
@@ -1108,7 +1110,7 @@ function DraftWorkspace() {
               <Button
                 size="sm"
                 variant="outline"
-                disabled={loadingDocumentFields || refreshing || !!exporting || sectionDirty}
+                disabled={preparingEvidence || loadingDocumentFields || refreshing || !!exporting || sectionDirty}
                 title={
                   sectionDirty
                     ? "Save your section edits before loading document fields."
@@ -1129,7 +1131,7 @@ function DraftWorkspace() {
             <Button
               size="sm"
               variant="outline"
-              disabled={!!exporting || sectionDirty || refreshing || loadingDocumentFields}
+              disabled={preparingEvidence || !!exporting || sectionDirty || refreshing || loadingDocumentFields}
               onClick={() => exportDocx("working")}
             >
               <Download className="size-4" />
@@ -1137,7 +1139,7 @@ function DraftWorkspace() {
             </Button>
             <Button
               size="sm"
-              disabled={!!exporting || !readiness.cleanAllowed || !!syncError || sectionDirty || refreshing}
+              disabled={preparingEvidence || !!exporting || !readiness.cleanAllowed || !!syncError || sectionDirty || refreshing}
               title={
                 readiness.cleanAllowed
                   ? undefined
@@ -1152,7 +1154,7 @@ function DraftWorkspace() {
               <Button
                 size="sm"
                 variant="outline"
-                disabled={refreshing || loadingDocumentFields || sectionDirty || !!exporting}
+                disabled={preparingEvidence || refreshing || loadingDocumentFields || sectionDirty || !!exporting}
                 title={
                   sectionDirty ? "Save your section edits before refreshing the draft." : undefined
                 }
@@ -1170,6 +1172,7 @@ function DraftWorkspace() {
       <div className="px-6 pt-4">
         <DraftDocumentReviewNotice productId={draft.productId} productName={draft.productName} />
       </div>
+      {canEdit && draft.status === "DRAFT" ? <div className="px-6 pt-4"><PsurEvidencePreparation draft={draft} organisation={user?.organisation ?? "The holder"} disabled={sectionDirty || refreshing || loadingDocumentFields || !!exporting} onSaved={(updated)=>{setDraft(updated);setDocumentLoadRevision(r=>r+1);}} onBusy={setPreparingEvidence}/></div> : null}
       <div className="px-6 pt-4">
         <CaseInclusionPanel draft={draft} onSaved={setDraft} />
       </div>

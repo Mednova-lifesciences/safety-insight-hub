@@ -1,3 +1,4 @@
+import { evidenceTasks } from "./automation";
 import JSZip from "jszip";
 import type { PsurDraft } from "./drafts";
 import {
@@ -673,6 +674,10 @@ async function generate(
       if (authoredBySub.size) add(render(blocks));
     } else {
       add(render(blocks));
+    }
+    if (working) {
+      const task = evidenceTasks(draft, new Date().toISOString().slice(0,10)).find(t => t.section === s.id);
+      if (task) add(para("Evidence review — " + task.detail));
     }
   }
   const zip = await JSZip.loadAsync(MASTER.assets, { base64: true });
