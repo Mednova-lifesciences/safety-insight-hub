@@ -1,5 +1,5 @@
 import type { PsurDraft } from "./drafts";
-import type { DraftFacts, LineListingRow } from "./facts";
+import type { DraftFacts, LineListingRow, SignalFact } from "./facts";
 import { INPUTS, SECTIONS, type DraftSectionId, type InputKey, type SectionDef } from "./template";
 import { addDaysIso } from "@/services/api/regulatory-clock";
 
@@ -117,12 +117,61 @@ function safetyDataSentence(d: PsurDraft, f: DraftFacts): string {
 }
 
 const SIGNAL_STATE: Record<string, string> = {
-  POTENTIAL: "New",
+  POTENTIAL: "Potential candidate (unconfirmed)",
   UNDER_REVIEW: "Ongoing",
   MONITOR: "Ongoing (monitoring)",
   CONFIRMED: "Closed — confirmed",
   REFUTED: "Closed — refuted",
 };
+
+function signalApplicability(signal: SignalFact, dlp: string): string {
+  const text =
+    signal.timing === "AFTER_DLP"
+      ? `Detected after DLP (${signal.detectedAt}); see Section 14`
+      : signal.timing === "IN_INTERVAL"
+        ? `Detected in interval (${signal.detectedAt})`
+        : signal.timing === "PRE_EXISTING"
+          ? `Detected before interval (${signal.detectedAt}); review ongoing status`
+          : "Detection date unavailable; review period applicability";
+  return signal.decidedAt && signal.decidedAt.slice(0, 10) > dlp
+    ? `${text}; current decision recorded after DLP`
+    : text;
+}
+
+function recordedSignalAssessments(signals: SignalFact[], dlp: string): Block[] {
+  if (!signals.length) return [];
+  return [
+    {
+      kind: "table",
+      origin: "RECORDS",
+      caption: "Recorded signal candidates and assessments",
+      headers: [
+        "Reference",
+        "Concern",
+        "Current stored status",
+        "Report applicability",
+        "Reviewer / decision date",
+        "Recorded assessment",
+        "Literature source",
+      ],
+      rows: signals.map((signal) => [
+        signal.reference || signal.id || "Not recorded",
+        signal.reaction,
+        SIGNAL_STATE[signal.status] ?? signal.status,
+        signalApplicability(signal, dlp),
+        [
+          signal.reviewer || "Reviewer not recorded",
+          signal.decidedAt?.slice(0, 10) || "Decision date not recorded",
+        ].join(" / "),
+        signal.rationale?.trim() || "Awaiting documented assessment",
+        [signal.sourceTitle, signal.publicationDate, signal.sourceUrl]
+          .filter(Boolean)
+          .join(" | ") || signal.origin,
+      ]),
+      note: "These are current recorded candidates and reviewer decisions, not automatically confirmed risks or a conclusion for this reporting period. Post-DLP information and undated records require explicit applicability review.",
+    },
+  ];
+}
 
 function signalsSentence(d: PsurDraft, f: DraftFacts): string {
   if (f.signals.length === 0 && f.clusters.length === 0)
@@ -414,7 +463,11 @@ function sectionBlocksGenerated(draft: PsurDraft, id: DraftSectionId): Block[] {
     case "EXEC_SUMMARY": {
       const closedSignals =
         f?.signals.filter(
-          (signal) => signal.status === "CONFIRMED" || signal.status === "REFUTED",
+          (signal) =>
+            (signal.status === "CONFIRMED" || signal.status === "REFUTED") &&
+            !!signal.decidedAt &&
+            signal.decidedAt.slice(0, 10) > draft.periodStart &&
+            signal.decidedAt.slice(0, 10) <= draft.dlp,
         ) ?? [];
       return [
         { kind: "subheading", text: "Marketing authorisation", origin: "FIXED" },
@@ -442,7 +495,9 @@ function sectionBlocksGenerated(draft: PsurDraft, id: DraftSectionId): Block[] {
           : noFacts()),
         {
           kind: "para",
-          text: "The MAH completed evaluation of the following signals during the reporting interval:",
+          text: closedSignals.length
+            ? "Recorded signal evaluations completed during the reporting interval:"
+            : "No dated completed signal evaluation was found within this reporting interval in the saved records.",
           origin: "FIXED",
         },
         {
@@ -455,7 +510,12 @@ function sectionBlocksGenerated(draft: PsurDraft, id: DraftSectionId): Block[] {
                 signal.status === "CONFIRMED" ? "Confirmed" : "Refuted",
               ])
             : f
-              ? [["No closed signal recorded in this database snapshot", "Data snapshot"]]
+              ? [
+                  [
+                    "No dated closed-signal evaluation recorded within this interval",
+                    "Data snapshot",
+                  ],
+                ]
               : [],
           origin: f ? "RECORDS" : "PLACEHOLDER",
         },
@@ -637,6 +697,14 @@ function sectionBlocksGenerated(draft: PsurDraft, id: DraftSectionId): Block[] {
         head,
         ...(late.length ? [lineTable(late, "Cases received after the data lock point")] : []),
         ...externalLate,
+        ...recordedSignalAssessments(
+          f.signals.filter(
+            (signal) =>
+              signal.timing === "AFTER_DLP" ||
+              (!!signal.decidedAt && signal.decidedAt.slice(0, 10) > draft.dlp),
+          ),
+          draft.dlp,
+        ),
         ...input(draft, "lateBreakingComment", "Assessment"),
       ];
     }
@@ -685,6 +753,8 @@ function sectionBlocksGenerated(draft: PsurDraft, id: DraftSectionId): Block[] {
             "Period",
             "Cases",
             "Decision rationale",
+            "Reference / period applicability",
+            "Literature source",
           ],
           rows: f.signals.map((x) => [
             x.product,
@@ -695,6 +765,8 @@ function sectionBlocksGenerated(draft: PsurDraft, id: DraftSectionId): Block[] {
             x.detectionPeriod || "Not recorded",
             String(x.caseCount),
             x.rationale ?? "—",
+            `${x.reference || x.id || "Not recorded"} | ${signalApplicability(x, draft.dlp)}`,
+            [x.sourceTitle, x.sourceUrl].filter(Boolean).join(" | ") || "Not recorded",
           ]),
           note: sourceNote(f),
         });
@@ -723,6 +795,7 @@ function sectionBlocksGenerated(draft: PsurDraft, id: DraftSectionId): Block[] {
           text: "Signal evaluation and characterisation of risks",
           origin: "FIXED",
         },
+        ...recordedSignalAssessments(f?.signals ?? [], draft.dlp),
         ...input(draft, "signalEvaluation"),
         { kind: "subheading", text: "Effectiveness of risk minimisation", origin: "FIXED" },
         ...(has(draft.inputs.riskMinimisation)
@@ -888,14 +961,21 @@ function sectionBlocksGenerated(draft: PsurDraft, id: DraftSectionId): Block[] {
           origin: "AID",
         },
       );
-      if (draft.documentEvidence?.length) blocks.push({
-        kind: "table", caption: "Manager-approved document evidence used in this draft",
-        headers: ["Field", "Source document version", "Location", "Source excerpt"],
-        rows: draft.documentEvidence.map((source) => [source.sourceField, source.documentVersionId,
-          source.pageNumber ? `Page ${source.pageNumber}` : source.sourceReference || "Source text",
-          source.sourceQuote?.slice(0, 500) || "See saved document evidence"]),
-        note: "These values were approved for this product. Period-specific evidence is included only when its reporting period matches this draft.",
-      });
+      if (draft.documentEvidence?.length)
+        blocks.push({
+          kind: "table",
+          caption: "Manager-approved document evidence used in this draft",
+          headers: ["Field", "Source document version", "Location", "Source excerpt"],
+          rows: draft.documentEvidence.map((source) => [
+            source.sourceField,
+            source.documentVersionId,
+            source.pageNumber
+              ? `Page ${source.pageNumber}`
+              : source.sourceReference || "Source text",
+            source.sourceQuote?.slice(0, 500) || "See saved document evidence",
+          ]),
+          note: "These values were approved for this product. Period-specific evidence is included only when its reporting period matches this draft.",
+        });
       return blocks;
     }
   }

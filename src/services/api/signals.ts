@@ -163,6 +163,9 @@ export const signals = {
     const next: Signal = {
       ...signal,
       ...(changes.product?.trim() ? { product: changes.product.trim() } : {}),
+      ...(changes.product?.trim() && changes.product.trim() !== signal.product.trim()
+        ? { productId: undefined }
+        : {}),
       ...(changes.reaction?.trim() ? { reaction: changes.reaction.trim() } : {}),
       ...(changes.detectionMethod?.trim()
         ? { detectionMethod: changes.detectionMethod.trim() }
@@ -420,6 +423,7 @@ export const signals = {
    */
   createLiteratureSignal: async (payload: {
     product: string;
+    productId?: string;
     reaction: string;
     literature: NonNullable<Signal["literature"]>;
   }): Promise<Signal> => {
@@ -428,6 +432,9 @@ export const signals = {
       id: newId("sig"),
       reference: `SIG-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`,
       product: payload.product,
+      ...(payload.productId ? { productId: payload.productId } : {}),
+      detectedAt: today,
+      createdAt: today,
       reaction: payload.reaction,
       detectionMethod: "Local literature screening (keyword match)",
       detectionPeriod: `Screened ${today.slice(0, 10)}`,

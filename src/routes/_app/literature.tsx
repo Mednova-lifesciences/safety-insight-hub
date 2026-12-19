@@ -300,9 +300,10 @@ function LiteratureScreeningPage() {
     setSavingEvidenceId(record.internal_id);
     let createdReference: string | null = null;
     try {
-      const created = await signalsApi.createLiteratureSignal(
-        literatureSignalPayload(product.name, record),
-      );
+      const created = await signalsApi.createLiteratureSignal({
+        ...literatureSignalPayload(product.name, record),
+        productId: product.id,
+      });
       createdReference = created.reference;
       const updated = await literatureRuns.updateEvidence(
         activeRunId,

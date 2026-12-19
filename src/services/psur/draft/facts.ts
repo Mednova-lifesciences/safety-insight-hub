@@ -59,6 +59,14 @@ export interface LineListingRow {
 }
 
 export interface SignalFact {
+  id?: string | undefined;
+  reference?: string | undefined;
+  reviewer?: string | undefined;
+  detectedAt?: string | undefined;
+  timing?: "IN_INTERVAL" | "PRE_EXISTING" | "AFTER_DLP" | "UNKNOWN" | undefined;
+  sourceUrl?: string | undefined;
+  sourceTitle?: string | undefined;
+  publicationDate?: string | undefined;
   /** The product as the signal record names it. */
   product: string;
   /** Where the signal was detected. */
@@ -130,6 +138,26 @@ export function namesProduct(signalProduct: string | undefined, drugName: string
   if (!name) return false;
   const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   return new RegExp(`(^|[^a-z0-9])${escaped}($|[^a-z0-9])`, "i").test(norm(signalProduct));
+}
+
+function signalDetectionDate(signal: Signal): string | undefined {
+  const detected =
+    signal.detectedAt?.slice(0, 10) || signal.detectionPeriod?.match(/\b\d{4}-\d{2}-\d{2}\b/)?.[0];
+  if (!detected || !/^\d{4}-\d{2}-\d{2}$/.test(detected)) return undefined;
+  const parsed = new Date(`${detected}T00:00:00Z`);
+  return !Number.isNaN(parsed.valueOf()) && parsed.toISOString().slice(0, 10) === detected
+    ? detected
+    : undefined;
+}
+
+function signalTiming(
+  signal: Signal,
+  start: string,
+  dlp: string,
+): NonNullable<SignalFact["timing"]> {
+  const detected = signalDetectionDate(signal);
+  if (!detected) return "UNKNOWN";
+  return detected > dlp ? "AFTER_DLP" : detected <= start ? "PRE_EXISTING" : "IN_INTERVAL";
 }
 
 export function isProductCase(c: CaseRecord, drug: Pick<CatalogDrug, "id" | "name">): boolean {
@@ -257,7 +285,9 @@ export function buildDraftFacts(input: {
   );
 
   const productSignals = input.signals.filter(
-    (s) => s.source !== "LINE_LIST" && namesProduct(s.product, drug.name),
+    (s) =>
+      s.source !== "LINE_LIST" &&
+      (s.productId ? s.productId === drug.id : namesProduct(s.product, drug.name)),
   );
 
   const channels = new Map<string, number>();
@@ -297,6 +327,14 @@ export function buildDraftFacts(input: {
     lineListing: intervalCases.map(lineRow),
     lateBreaking: late.map(lineRow),
     signals: productSignals.map((s) => ({
+      id: s.id,
+      reference: s.reference,
+      reviewer: s.reviewer ?? undefined,
+      detectedAt: signalDetectionDate(s),
+      timing: signalTiming(s, periodStart, dlp),
+      sourceUrl: s.literature?.sourceUrl,
+      sourceTitle: s.literature?.headline,
+      publicationDate: s.literature?.publicationDate,
       product: s.product,
       origin: s.literature ? ("Literature" as const) : ("Case data" as const),
       reaction: s.reaction,

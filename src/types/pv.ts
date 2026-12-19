@@ -1939,6 +1939,9 @@ export interface PsurFinding {
 
 export interface Signal {
   id: string;
+  productId?: string | undefined;
+  detectedAt?: string | undefined;
+  createdAt?: string | undefined;
   reference: string;
   product: string;
   reaction: string;
