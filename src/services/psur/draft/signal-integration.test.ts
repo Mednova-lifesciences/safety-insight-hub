@@ -142,3 +142,31 @@ describe("literature signals in PSUR snapshots", () => {
     expect(JSON.stringify(sectionBlocks(d, "S16"))).toContain("Detection date unavailable");
   });
 });
+
+describe("signal lifecycle completeness", () => {
+  it("includes recorded line-list decisions and distinguishes their origin", () => {
+    const d = draft([signal({source:"LINE_LIST", literature: undefined, status:"MONITOR", decidedAt:"2023-07-01"})]);
+    expect(d.facts?.signals[0]).toMatchObject({origin:"Validated line list", status:"MONITOR"});
+    expect(JSON.stringify(sectionBlocks(d, "S15"))).toContain("Ongoing (monitoring)");
+  });
+  it("does not treat confirmation as closure", () => {
+    const d = draft([signal({status:"CONFIRMED", decidedAt:"2023-07-01"})]);
+    expect(JSON.stringify(sectionBlocks(d,"S16"))).toContain("follow-up ongoing");
+    const table = sectionBlocks(d,"EXEC_SUMMARY").find(b=>b.kind==="table" && b.caption==="Closed Signal");
+    expect(JSON.stringify(table)).not.toContain("A reported concern");
+  });
+  it("includes an explicit closure only in the period the closure occurred", () => {
+    const d = draft([signal({status:"CONFIRMED", decidedAt:"2023-07-01", closedAt:"2023-12-01", closedBy:"PV Manager", closureRationale:"Evaluation and follow-up completed."})]);
+    const table = sectionBlocks(d,"EXEC_SUMMARY").find(b=>b.kind==="table" && b.caption==="Closed Signal");
+    expect(JSON.stringify(table)).toContain("A reported concern");
+    expect(JSON.stringify(sectionBlocks(d,"S16"))).toContain("Evaluation and follow-up completed.");
+    const late = draft([signal({status:"CONFIRMED", decidedAt:"2023-07-01", closedAt:"2026-12-19", closureRationale:"Evaluation completed after DLP."})]);
+    expect(JSON.stringify(sectionBlocks(late,"S14"))).toContain("closure recorded 2026-12-19 (after DLP)");
+  });
+});
+
+it("transfers a reviewer-promoted document signal with provenance without calling it confirmed", () => {
+  const d = draft([signal({source:"DOCUMENT", literature:undefined, documentEvidence:{candidateId:"d",documentId:"doc-1",documentVersionId:"v1",pageNumber:2,reviewerNote:"Concern requires assessment."}})]);
+  expect(d.facts?.signals[0]).toMatchObject({origin:"Product document",status:"POTENTIAL"});
+  expect(JSON.stringify(sectionBlocks(d,"S16"))).toContain("Document doc-1");
+});

@@ -576,10 +576,18 @@ function LiteratureScreeningPage() {
 
   async function createSignal(result: ScreeningResult) {
     const id = result.flag.article.id;
+    const product = productQuery.data?.data.find(item => item.id === selectedProductId);
+    const concern = candidateConcerns[id]?.trim();
+    if (!product || !concern || result.flag.article.origin === "demo") {
+      toast.error("Select the registered product and document a human-reviewed safety concern from a real source.");
+      return;
+    }
+    setSavingEvidenceId(id);
     try {
       const created = await signalsApi.createLiteratureSignal({
-        product: result.ai?.products[0] ?? "Unspecified product",
-        reaction: result.ai?.reaction_terms[0] ?? "Unspecified reaction",
+        product: product.name,
+        productId: product.id,
+        reaction: concern,
         literature: {
           articleId: result.flag.article.id,
           publication: result.flag.article.publication,
@@ -598,9 +606,9 @@ function LiteratureScreeningPage() {
       toast.error(
         isNotConfigured(err)
           ? "Service temporarily unavailable — the signal was not created."
-          : "Could not create the signal.",
+          : err instanceof Error ? err.message : "Could not create the signal.",
       );
-    }
+    } finally { setSavingEvidenceId(null); }
   }
 
   function dismiss(result: ScreeningResult) {
@@ -923,6 +931,12 @@ function LiteratureScreeningPage() {
                         </p>
                       ) : null}
 
+                      {!r.signalReference && r.flag.article.origin !== "demo" ? (
+                        <div className="space-y-1">
+                          <p className="text-xs text-muted-foreground">Selected monitoring product: {productQuery.data?.data.find(p => p.id === selectedProductId)?.name ?? "Select a product above"}. Verify this source is relevant to that product.</p>
+                          <Input aria-label={`Safety concern for ${r.flag.article.title}`} placeholder="Document the suspected safety concern (human reviewed)" value={candidateConcerns[r.flag.article.id] ?? ""} onChange={e => setCandidateConcerns(prev => ({...prev, [r.flag.article.id]: e.target.value}))} />
+                        </div>
+                      ) : null}
                       <div className="flex flex-wrap items-center gap-2">
                         <Button
                           size="sm"
@@ -935,7 +949,7 @@ function LiteratureScreeningPage() {
                         </Button>
                         <Button
                           size="sm"
-                          disabled={!!r.signalReference}
+                          disabled={!!r.signalReference || savingEvidenceId !== null || !selectedProductId || !candidateConcerns[r.flag.article.id]?.trim() || r.flag.article.origin === "demo"}
                           onClick={() => createSignal(r)}
                         >
                           Create safety candidate
@@ -945,7 +959,7 @@ function LiteratureScreeningPage() {
                         </Button>
                         {r.signalReference ? (
                           <Button asChild size="sm" variant="ghost">
-                            <Link to="/signals">View on Signal review</Link>
+                            <Link to="/signals" search={{ reference: r.signalReference }}>View on Signal review</Link>
                           </Button>
                         ) : null}
                       </div>
@@ -967,6 +981,7 @@ function LiteratureScreeningPage() {
                     Reachability checked during the latest run
                   </span>
                 </div>
+                <p className="text-xs text-muted-foreground">Each run retrieves a bounded set of records. Source failures, undated records and retrieval limits must be reconciled before claiming comprehensive reporting-period coverage.</p>
                 <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">
                   {sourceStatuses.map((source) => {
                     const sourceInfo = MONITORING_SOURCES[source.source];
@@ -996,6 +1011,7 @@ function LiteratureScreeningPage() {
                           {source.duplicates} duplicate
                           {source.duplicates === 1 ? "" : "s"}
                         </p>
+                        {source.message ? <p className="mt-1 text-xs text-muted-foreground">{source.message}</p> : null}
                         {sourceInfo ? (
                           <a
                             className="mt-2 inline-block text-xs text-primary underline-offset-4 hover:underline"
@@ -1085,6 +1101,7 @@ function LiteratureScreeningPage() {
                                 {record.signal_reference
                                   ? `Safety candidate ${record.signal_reference}`
                                   : "Safety candidate created"}
+                                {" · "}{record.signal_status === "ACCEPTED" ? "Confirmed" : record.signal_status === "NOT_VALIDATED" ? "Refuted" : record.signal_status === "UNDER_ASSESSMENT" ? "Under review" : record.signal_status === "MONITOR" ? "Monitoring" : "Potential"}
                               </StatusPill>
                             ) : null}
                           </div>
@@ -1141,7 +1158,7 @@ function LiteratureScreeningPage() {
                             </Button>
                             {hasCandidate ? (
                               <Button asChild size="sm" variant="ghost">
-                                <Link to="/signals">View safety candidate</Link>
+                                <Link to="/signals" search={record.signal_reference ? { reference: record.signal_reference } : { product: selectedProductId }}>View safety candidate</Link>
                               </Button>
                             ) : (
                               <div className="flex w-full flex-wrap items-center gap-2">
@@ -1162,13 +1179,12 @@ function LiteratureScreeningPage() {
                 </Paged>
               ) : (
                 <div className="panel px-4 py-6 text-sm text-muted-foreground">
-                  No saved evidence in this category for the latest monitoring run.
+                  No saved evidence in this category for the selected publication window.
                 </div>
               )
             ) : (
               <div className="panel px-4 py-6 text-sm text-muted-foreground">
-                Monitoring finished, but no matching records were returned for this product. Try
-                again later or check another product.
+                No screened records are available in this publication window. Check the source status, date range and product profile; this is not evidence that no safety information exists.
               </div>
             )}
           </section>

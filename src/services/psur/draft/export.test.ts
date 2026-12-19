@@ -421,3 +421,13 @@ describe("found in the live test", () => {
     });
   });
 });
+
+
+describe("explicit data gaps", () => {
+  it("blocks clean export while an author-action marker remains in the reviewed narrative", () => {
+    const d = complete();
+    d.inputs.literatureSummary = "[AUTHOR ACTION: reconcile outstanding source coverage]";
+    expect(draftReadiness(d).cleanAllowed).toBe(false);
+    expect(() => buildDraftDocx(d, "clean")).toThrow();
+  });
+});

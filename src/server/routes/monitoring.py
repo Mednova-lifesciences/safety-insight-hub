@@ -324,8 +324,43 @@ async def _europepmc_search(product: str, synonyms: list[str], from_date: Option
         return [], SyncSourceStatus(source="Europe PMC", status="ERROR", records_retrieved=0, message="Europe PMC returned an unexpected or invalid response.")
 
 
-async def _openfda_search(product: str, synonyms: list[str], device: bool = False) -> tuple[list[EvidenceRecord], SyncSourceStatus]:
-    term = _query_term(product, synonyms)
+def _fda_query(product: str, synonyms: list[str], fields: list[str], date_field: str, from_date: Optional[str], to_date: Optional[str]) -> str:
+    terms = qualified_search_terms([product, *synonyms])
+    query = " OR ".join(f'{field}:"{term.replace(chr(34), "")}"' for term in terms for field in fields)
+    if not query:
+        query = f'{fields[0]}:"{product.replace(chr(34), "")}"'
+    if from_date or to_date:
+        start = (from_date or "1900-01-01").replace("-", "")
+        end = (to_date or datetime.now(timezone.utc).date().isoformat()).replace("-", "")
+        query = f"({query}) AND {date_field}:[{start} TO {end}]"
+    return query
+
+
+def _fda_date(value: Optional[str]) -> Optional[str]:
+    if value and re.fullmatch(r"\d{8}", value):
+        try:
+            return datetime.strptime(value, "%Y%m%d").date().isoformat()
+        except ValueError:
+            return None
+    return value
+
+
+def _fda_failure(name: str, exc: httpx.HTTPStatusError) -> SyncSourceStatus:
+    # FDA returns a specific NOT_FOUND error for a valid query with no matches.
+    # A generic 404 is still a source failure.
+    if exc.response.status_code == 404:
+        try:
+            error = exc.response.json().get("error", {})
+            if error.get("code") == "NOT_FOUND" and "no matches" in str(error.get("message", "")).lower():
+                return SyncSourceStatus(source=name, status="OPERATIONAL", records_retrieved=0, last_successful_retrieval=datetime.now(timezone.utc).isoformat(), message="The API returned no matches for this specific query.")
+        except (ValueError, AttributeError):
+            pass
+    return SyncSourceStatus(source=name, status="TEMPORARILY_UNAVAILABLE", records_retrieved=0, message=f"{name} returned HTTP {exc.response.status_code}; no records were retrieved.")
+
+
+async def _openfda_search(product: str, synonyms: list[str], device: bool = False, from_date: Optional[str] = None, to_date: Optional[str] = None) -> tuple[list[EvidenceRecord], SyncSourceStatus]:
+    fields = ["device.brand_name", "device.generic_name"] if device else ["patient.drug.medicinalproduct", "patient.drug.openfda.brand_name", "patient.drug.openfda.generic_name"]
+    term = _fda_query(product, synonyms, fields, "date_received" if device else "receiptdate", from_date, to_date)
     endpoint = "https://api.fda.gov/device/event.json" if device else "https://api.fda.gov/drug/event.json"
     params = {"search": term, "limit": str(MAX_RESULTS)}
     api_key = __import__("os").getenv("OPENFDA_API_KEY")
@@ -357,9 +392,12 @@ async def _openfda_search(product: str, synonyms: list[str], device: bool = Fals
                 safety_report = item.get("safetyreportid")
                 patient = item.get("patient") or {}
                 reactions = [r.get("reactionmeddrapt") for r in (patient.get("reaction") or []) if r.get("reactionmeddrapt")]
-                products = [p.get("medicinalproduct") for p in (patient.get("drug") or []) if p.get("medicinalproduct")]
+                # Concomitant medicines are not evidence of a suspected association.
+                products = _unique_strings([name for p in (patient.get("drug") or [])
+                    if str(p.get("drugcharacterization")) in {"1", "3"}
+                    for name in [p.get("medicinalproduct"), *((p.get("openfda") or {}).get("brand_name") or []), *((p.get("openfda") or {}).get("generic_name") or [])]])
                 title = f"FDA FAERS suspected adverse-event report: {', '.join(reactions[:3]) or 'event details' }"
-                abstract = f"Suspected products: {', '.join(products[:5])}. Reactions: {', '.join(reactions[:5])}. Suspected association only; not proof of causality."
+                abstract = f"Suspected products: {', '.join(products)}. Reactions: {', '.join(reactions[:5])}. Suspected association only; not proof of causality."
                 url = "https://open.fda.gov/apis/drug/event/" if not safety_report else f"https://open.fda.gov/apis/drug/event/{safety_report}"
                 source_type = "PUBLIC_ADVERSE_EVENT"
                 evidence_class = "PASSIVE_SURVEILLANCE"
@@ -378,7 +416,7 @@ async def _openfda_search(product: str, synonyms: list[str], device: bool = Fals
                 abstract=abstract,
                 content=abstract,
                 jurisdiction="United States",
-                publication_date=item.get("receiptdate"),
+                publication_date=_fda_date(item.get("date_received") if device else item.get("receiptdate")),
                 retrieved_at=retrieved,
                 search_query=term,
                 retrieval_method="OpenFDA official API",
@@ -390,7 +428,7 @@ async def _openfda_search(product: str, synonyms: list[str], device: bool = Fals
         return records, SyncSourceStatus(source=name, status="OPERATIONAL", last_successful_retrieval=retrieved, records_retrieved=len(records), new_records=len(records))
     except httpx.HTTPStatusError as exc:
         name = "FDA MAUDE" if device else "FDA FAERS"
-        return [], SyncSourceStatus(source=name, status="TEMPORARILY_UNAVAILABLE", records_retrieved=0, message=f"{name} returned HTTP {exc.response.status_code}; no records were retrieved.")
+        return [], _fda_failure(name, exc)
     except httpx.HTTPError:
         name = "FDA MAUDE" if device else "FDA FAERS"
         return [], SyncSourceStatus(source=name, status="TEMPORARILY_UNAVAILABLE", records_retrieved=0, message=f"{name} could not be reached.")
@@ -445,8 +483,8 @@ async def _clinicaltrials_search(product: str, synonyms: list[str]) -> tuple[lis
         return [], SyncSourceStatus(source="ClinicalTrials.gov", status="TEMPORARILY_UNAVAILABLE", records_retrieved=0, message="ClinicalTrials.gov could not be reached.")
 
 
-async def _openfda_recall_search(product: str, synonyms: list[str]) -> tuple[list[EvidenceRecord], SyncSourceStatus]:
-    term = _query_term(product, synonyms)
+async def _openfda_recall_search(product: str, synonyms: list[str], from_date: Optional[str] = None, to_date: Optional[str] = None) -> tuple[list[EvidenceRecord], SyncSourceStatus]:
+    term = _fda_query(product, synonyms, ["product_description", "openfda.brand_name", "openfda.generic_name"], "report_date", from_date, to_date)
     params = {"search": term, "limit": str(MAX_RESULTS)}
     api_key = __import__("os").getenv("OPENFDA_API_KEY")
     if api_key:
@@ -478,7 +516,7 @@ async def _openfda_recall_search(product: str, synonyms: list[str]) -> tuple[lis
                 abstract=abstract,
                 content=abstract,
                 jurisdiction="United States",
-                publication_date=item.get("report_date"),
+                publication_date=_fda_date(item.get("report_date")),
                 retrieved_at=retrieved,
                 search_query=term,
                 retrieval_method="OpenFDA Enforcement API",
@@ -488,7 +526,7 @@ async def _openfda_recall_search(product: str, synonyms: list[str]) -> tuple[lis
             ))
         return records, SyncSourceStatus(source="FDA Drug Recalls", status="OPERATIONAL", last_successful_retrieval=retrieved, records_retrieved=len(records), new_records=len(records))
     except httpx.HTTPStatusError as exc:
-        return [], SyncSourceStatus(source="FDA Drug Recalls", status="TEMPORARILY_UNAVAILABLE", records_retrieved=0, message=f"FDA recalls returned HTTP {exc.response.status_code}; no records were retrieved.")
+        return [], _fda_failure("FDA Drug Recalls", exc)
     except httpx.HTTPError:
         return [], SyncSourceStatus(source="FDA Drug Recalls", status="TEMPORARILY_UNAVAILABLE", records_retrieved=0, message="FDA recalls could not be reached.")
 
@@ -780,7 +818,7 @@ def is_actionable_monitoring_record(record: EvidenceRecord, from_date: Optional[
     # Keep incomplete dates for human review; a known date outside the period
     # must not enter a requested interval. Fully dated approvals are handled
     # separately by the draft.
-    value = (record.publication_date or "").strip()
+    value = (_fda_date(record.publication_date) or "").strip()
     match = re.match(r"^(\d{4})(?:-([A-Za-z]{3}|\d{2})(?:-(\d{1,2}))?)?", value)
     if match:
         year, month, day = match.groups()
@@ -943,10 +981,10 @@ async def sync_monitoring(request: MonitorRequest, user: AuthenticatedUser = Dep
     source_searches = [
         ("pubmed", "PubMed", lambda: _pubmed_search(effective_product, source_terms("pubmed"), request.from_date, request.to_date)),
         ("europepmc", "Europe PMC", lambda: _europepmc_search(effective_product, source_terms("europepmc"), request.from_date, request.to_date)),
-        ("openfda_drug", "FDA FAERS", lambda: _openfda_search(effective_product, source_terms("openfda_drug"), device=False)),
-        ("openfda_device", "FDA MAUDE", lambda: _openfda_search(effective_product, source_terms("openfda_device"), device=True)),
+        ("openfda_drug", "FDA FAERS", lambda: _openfda_search(effective_product, source_terms("openfda_drug"), device=False, from_date=request.from_date, to_date=request.to_date)),
+        ("openfda_device", "FDA MAUDE", lambda: _openfda_search(effective_product, source_terms("openfda_device"), device=True, from_date=request.from_date, to_date=request.to_date)),
         ("clinicaltrials", "ClinicalTrials.gov", lambda: _clinicaltrials_search(effective_product, source_terms("clinicaltrials"))),
-        ("fda_recalls", "FDA Drug Recalls", lambda: _openfda_recall_search(effective_product, source_terms("fda_recalls"))),
+        ("fda_recalls", "FDA Drug Recalls", lambda: _openfda_recall_search(effective_product, source_terms("fda_recalls"), request.from_date, request.to_date)),
         ("nafdac", "NAFDAC", lambda: _nafdac_page_search(effective_product, source_terms("nafdac"))),
         ("ema", "EMA", lambda: _ema_search(effective_product, source_terms("ema"))),
         ("mhra", "MHRA", lambda: _mhra_search(effective_product, source_terms("mhra"))),

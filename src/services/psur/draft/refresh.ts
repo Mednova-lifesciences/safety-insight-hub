@@ -27,7 +27,7 @@ export async function refreshDraftFacts(
   const [catalog, allCases, signalList, regs, evidence, history] = await Promise.all([
     productsApi.list(),
     casesApi.list(),
-    signalsApi.list(),
+    signalsApi.listForPsur(),
     registrationsApi.list().catch((err: unknown): Registration[] => {
       if (err instanceof RegistrationsNotSetUpError) return [];
       throw err;
@@ -62,7 +62,7 @@ export async function refreshDraftFacts(
     completedAt: run.response.run_completed_at,
     fromDate: run.response.from_date,
     toDate: run.response.to_date,
-    sources: run.response.source_status.map(source => `${source.source}: ${source.status} (${source.records_retrieved} retrieved)`),
+    sources: run.response.source_status.map(source => `${source.source}: ${source.status} (${source.records_retrieved} retrieved)${source.message ? ` — ${source.message}` : ""}`),
     retrieved: run.response.evidence.length,
   }));
   const comparable = (value: typeof facts | undefined) => value && { ...value, takenAt: "" };

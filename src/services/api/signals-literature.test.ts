@@ -3,7 +3,7 @@ const { insert, audit } = vi.hoisted(() => ({
   insert: vi.fn().mockResolvedValue({ error: null }),
   audit: vi.fn(),
 }));
-vi.mock("@/integrations/supabase/client", () => ({ supabase: { from: () => ({ insert }) } }));
+vi.mock("@/integrations/supabase/client", () => ({ supabase: { from: () => ({ insert, select: () => Promise.resolve({ data: [], error: null }) }) } }));
 vi.mock("./db", () => ({
   newId: () => "sig-test",
   toJson: (value: unknown) => value,

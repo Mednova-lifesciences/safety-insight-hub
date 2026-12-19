@@ -130,7 +130,12 @@ describe("the Processing pages", () => {
 });
 
 describe("the PV Manager sidebar", () => {
-  it.each(["/icsr/new", "/intake", "/whatsapp-intake", "/literature"])(
+  it("provides the Manager and Coordinator access to central literature monitoring", () => {
+    const item = navItems.find(i => i.to === "/literature")!;
+    expect(canSee("PV_MANAGER", item)).toBe(true);
+    expect(canSee("PV_COORDINATOR", item)).toBe(true);
+  });
+  it.each(["/icsr/new", "/intake", "/whatsapp-intake"])(
     "hides %s from the Manager without hiding it from Coordinators",
     (path) => {
       const item = navItems.find((i) => i.to === path);

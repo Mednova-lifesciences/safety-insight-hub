@@ -8,6 +8,41 @@ export type Database = {
   };
   public: {
     Tables: {
+      // Tables from 20261215090000_global_safety_monitoring.sql.
+      pv_external_evidence: {
+        Row: {
+          id: string; organization_id: string; product_id: string | null; source_id: string | null;
+          source_name: string; source_type: string; evidence_class: string; evidence_category: string;
+          source_record_id: string | null; original_url: string | null; canonical_url: string | null;
+          title: string; authors: Json; publisher: string | null; abstract: string | null; content: string | null;
+          doi: string | null; pmid: string | null; pmcid: string | null; jurisdiction: string;
+          publication_date: string | null; regulatory_issue_date: string | null; reported_event_date: string | null;
+          last_source_update: string | null; retrieved_at: string; search_query: string | null; retrieval_method: string | null;
+          full_text_available: boolean; extraction_status: string; duplicate_fingerprint: string;
+          product_match_evidence: Json; ai_relevance: string | null; ai_rationale: string | null;
+          ai_extraction: Json | null; supporting_excerpts: Json; screening_status: string;
+          psur_inclusion_status: string; signal_status: string; reviewer: string | null; reviewed_at: string | null;
+          exclusion_reason: string | null; is_demo: boolean; data: Json; created_at: string; updated_at: string;
+        };
+        Insert: never; Update: never; Relationships: [];
+      };
+      pv_psur_evidence_snapshots: {
+        Row: {
+          id: string; organization_id: string; psur_draft_id: string; product_id: string | null;
+          report_type: string; reporting_period: Json; data_lock_point: string | null; jurisdiction: string | null;
+          template_version: string; evidence_selection: Json; search_runs: Json; exclusions: Json; approvals: Json;
+          generated_by: string | null; generated_at: string; document_version: string; immutable_hash: string;
+          data: Json; created_at: string;
+        };
+        Insert: {
+          id: string; organization_id: string; psur_draft_id: string; product_id?: string | null;
+          report_type: string; reporting_period?: Json; data_lock_point?: string | null; jurisdiction?: string | null;
+          template_version: string; evidence_selection?: Json; search_runs?: Json; exclusions?: Json; approvals?: Json;
+          generated_by?: string | null; generated_at?: string; document_version: string; immutable_hash: string;
+          data?: Json; created_at?: string;
+        };
+        Update: never; Relationships: [];
+      };
       pv_product_document_field_proposals: {
         Row: {
           id: string

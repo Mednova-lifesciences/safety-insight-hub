@@ -35,6 +35,11 @@ import type { Signal } from "@/types/pv";
 import { normalizeLiteratureSourceUrl } from "@/services/literature/screener";
 
 export const Route = createFileRoute("/_app/signals")({
+  validateSearch: (search: Record<string, unknown>): { reference?: string; product?: string; productName?: string } => ({
+    ...(typeof search["reference"] === "string" ? { reference: search["reference"] } : {}),
+    ...(typeof search["product"] === "string" ? { product: search["product"] } : {}),
+    ...(typeof search["productName"] === "string" ? { productName: search["productName"] } : {}),
+  }),
   head: () => ({
     meta: [
       { title: "Signal review — MedNova PV Assist" },
@@ -70,8 +75,10 @@ function SignalCard({
   canDecide,
   canTriage,
   onChanged,
+  initiallyExpanded = false,
 }: {
   s: Signal;
+  initiallyExpanded?: boolean;
   canDecide: boolean;
   canTriage: boolean;
   onChanged: () => void;
@@ -79,7 +86,7 @@ function SignalCard({
   const [mode, setMode] = useState<"CONFIRMED" | "REFUTED" | null>(null);
   const [rationale, setRationale] = useState("");
   const [busy, setBusy] = useState(false);
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(initiallyExpanded);
   const [literatureSourceUrl, setLiteratureSourceUrl] = useState("");
   const [editing, setEditing] = useState(false);
   const [editProduct, setEditProduct] = useState(s.product);
@@ -87,6 +94,7 @@ function SignalCard({
   const [editDetectionMethod, setEditDetectionMethod] = useState(s.detectionMethod);
   const [editDetectionPeriod, setEditDetectionPeriod] = useState(s.detectionPeriod ?? "");
   const [dismissRationale, setDismissRationale] = useState("");
+  const [closureRationale, setClosureRationale] = useState("");
 
   async function decide() {
     if (rationale.trim().length < 10) {
@@ -96,7 +104,7 @@ function SignalCard({
     setBusy(true);
     try {
       await signalsApi.decide(s.id, mode!, rationale.trim());
-      toast.success(`Signal ${mode!.toLowerCase()} and removed from the active review queue.`);
+      toast.success(`Signal ${mode!.toLowerCase()} — decision recorded.`);
       setMode(null);
       setRationale("");
       onChanged();
@@ -133,8 +141,9 @@ function SignalCard({
         </button>
         <span className="mono-num text-sm font-semibold">{s.reference}</span>
         <StatusPill tone={statusTone[s.status]}>
-          {s.status.replaceAll("_", " ").toLowerCase()}
+          {s.closedAt && s.status === "CONFIRMED" ? "closed · confirmed" : s.status === "MONITOR" ? "monitoring" : s.status.replaceAll("_", " ").toLowerCase()}
         </StatusPill>
+        {s.source === "LINE_LIST" ? <StatusPill tone="neutral">Validated line list</StatusPill> : null}
         <span className="text-sm">
           {s.product} <span className="text-muted-foreground">/</span> {s.reaction}
         </span>
@@ -250,6 +259,7 @@ function SignalCard({
             </div>
           ) : null}
 
+          {s.documentEvidence ? <div className="mt-3 rounded-md border p-3 text-sm"><p className="label-caps">Supporting product document</p><p>Document {s.documentEvidence.documentId} · Version {s.documentEvidence.documentVersionId}{s.documentEvidence.pageNumber ? ` · Page ${s.documentEvidence.pageNumber}` : ""}</p><p>{s.documentEvidence.reviewerNote}</p></div> : null}
           {s.rationale ? (
             <div className="mt-3 rounded-md border border-border bg-muted/50 px-3 py-2">
               <p className="label-caps">Recorded rationale</p>
@@ -260,7 +270,14 @@ function SignalCard({
             </div>
           ) : null}
 
-          {canDecide ? (
+          {s.closedAt && s.closureRationale ? <div className="mt-3 rounded-md border p-3"><p className="label-caps">Recorded closure</p><p className="text-sm">{s.closureRationale}</p><p className="text-xs text-muted-foreground">{s.closedBy} · {s.closedAt.slice(0,10)}</p></div> : null}
+          {canDecide && s.status === "CONFIRMED" && !s.closedAt ? <div className="mt-3 space-y-2 rounded-md border p-3">
+            <p className="text-sm font-medium">Close confirmed signal</p><p className="text-xs text-muted-foreground">Only close when evaluation and necessary actions are completed, or the closure is justified. Confirmation alone does not close a signal.</p>
+            <Textarea aria-label="Closure rationale" value={closureRationale} onChange={e => setClosureRationale(e.target.value)} placeholder="Document completed assessment, action and justification for closure." />
+            <Button size="sm" variant="outline" disabled={busy || closureRationale.trim().length < 10} onClick={async () => { setBusy(true); try { await signalsApi.close(s.id, closureRationale); toast.success("Signal closure recorded."); onChanged(); } catch (error) { toast.error(error instanceof Error ? error.message : "Could not close signal."); } finally { setBusy(false); } }}>Record closure</Button>
+          </div> : null}
+          {s.source === "LINE_LIST" ? <p className="mt-3 text-xs text-muted-foreground">Original decision recorded in the validated line-list Signal Screen.</p> : null}
+          {canDecide && s.source !== "LINE_LIST" && !s.closedAt ? (
             <div className="mt-3 space-y-2 rounded-md border border-border p-3">
               <div className="flex items-center justify-between gap-2">
                 <p className="label-caps">Authorized signal edit</p>
@@ -320,14 +337,14 @@ function SignalCard({
                   </div>
                 </div>
               ) : null}
-              {s.status !== "MONITOR" ? (
+              {(s.status === "POTENTIAL" || s.status === "UNDER_REVIEW") ? (
                 <div className="space-y-2">
                   <Textarea
                     rows={2}
                     value={dismissRationale}
                     onChange={(e) => setDismissRationale(e.target.value)}
-                    aria-label="Signal dismissal rationale"
-                    placeholder="Document why this signal is being removed from active review."
+                    aria-label="Signal monitoring rationale"
+                    placeholder="Document why continued monitoring is appropriate."
                   />
                   <Button
                     size="sm"
@@ -337,7 +354,7 @@ function SignalCard({
                       setBusy(true);
                       try {
                         await signalsApi.dismiss(s.id, dismissRationale);
-                        toast.success("Signal dismissed and moved to monitored review status.");
+                        toast.success("Signal moved to monitoring; the rationale is recorded.");
                         setDismissRationale("");
                         onChanged();
                       } catch (err) {
@@ -349,20 +366,21 @@ function SignalCard({
                       }
                     }}
                   >
-                    Dismiss / remove from active queue
+                    Move to monitoring
                   </Button>
                 </div>
               ) : null}
             </div>
           ) : null}
 
-          {canTriage && s.status === "POTENTIAL" ? (
+          {canTriage && (s.status === "POTENTIAL" || s.status === "MONITOR") ? (
             <div className="mt-3">
               <Button
                 size="sm"
                 variant="outline"
                 disabled={busy}
                 onClick={async () => {
+                  setBusy(true);
                   try {
                     await signalsApi.startReview(s.id);
                     toast.success("Review started.");
@@ -373,10 +391,10 @@ function SignalCard({
                         ? "Service temporarily unavailable — review not started."
                         : "Could not start review.",
                     );
-                  }
+                  } finally { setBusy(false); }
                 }}
               >
-                Start review
+                {s.status === "MONITOR" ? "Resume review" : "Start review"}
               </Button>
             </div>
           ) : null}
@@ -412,7 +430,7 @@ function SignalCard({
                     placeholder="Document the evidence and reasoning supporting this decision."
                   />
                   <div className="flex gap-2">
-                    <Button size="sm" onClick={decide} disabled={busy}>
+                    <Button size="sm" onClick={decide} disabled={busy || rationale.trim().length < 10}>
                       Record {mode.toLowerCase()} decision
                     </Button>
                     <Button size="sm" variant="ghost" onClick={() => setMode(null)}>
@@ -444,11 +462,13 @@ const SIGNALS_PER_PAGE = 7;
 /** A tab's signals, one line each (open one for its detail), 7 to a page. */
 function PagedSignals({
   list,
+  targetReference,
   canDecide,
   canTriage,
   onChanged,
 }: {
   list: Signal[];
+  targetReference?: string | undefined;
   canDecide: boolean;
   canTriage: boolean;
   onChanged: () => void;
@@ -462,6 +482,7 @@ function PagedSignals({
           <SignalCard
             key={s.id}
             s={s}
+            initiallyExpanded={s.reference === targetReference}
             canDecide={canDecide}
             canTriage={canTriage}
             onChanged={onChanged}
@@ -478,10 +499,13 @@ function SignalsPage() {
   const canTriage = usePermission("signal.view");
   const query = usePvQuery(
     ["signals"],
-    () => signalsApi.list(),
+    () => signalsApi.listForPsur(),
     () => demoSignals,
   );
   const [detecting, setDetecting] = useState(false);
+  const routeSearch = Route.useSearch();
+  const [filter, setFilter] = useState(routeSearch.reference ?? routeSearch.productName ?? routeSearch.product ?? "");
+  const [tab, setTab] = useState<string | undefined>(undefined);
 
   async function runDetection() {
     setDetecting(true);
@@ -525,20 +549,33 @@ function SignalsPage() {
       />
       <div className="p-6">
         <QueryBoundary query={query} loadingLabel="Loading signals">
-          {(items) => {
+          {(allItems) => {
+            const search = filter.trim().toLowerCase();
+            const items = allItems.filter(s => {
+              if (routeSearch.product && filter === (routeSearch.productName ?? routeSearch.product)) {
+                return s.productId ? s.productId === routeSearch.product : s.product.toLowerCase() === (routeSearch.productName ?? "").toLowerCase();
+              }
+              return !search || [s.reference, s.productId, s.product, s.reaction, s.literature?.headline].some(value => value?.toLowerCase().includes(search));
+            });
+            const target = items.find(s => s.reference === routeSearch.reference);
+            const active = tab ?? (target ? (target.closedAt && target.status === "CONFIRMED" ? "Closed" : ({POTENTIAL:"Potential", UNDER_REVIEW:"Under review", CONFIRMED:"Confirmed", REFUTED:"Refuted", MONITOR:"Monitoring"} as const)[target.status]) : "All");
             const buckets: [string, Signal[]][] = [
+              ["All", items],
               ["Potential", items.filter((s) => s.status === "POTENTIAL")],
               ["Under review", items.filter((s) => s.status === "UNDER_REVIEW")],
-              ["Confirmed", items.filter((s) => s.status === "CONFIRMED")],
+              ["Confirmed", items.filter((s) => s.status === "CONFIRMED" && !s.closedAt)],
               ["Refuted", items.filter((s) => s.status === "REFUTED")],
-              [
-                "Historical",
-                items.filter((s) => s.status === "CONFIRMED" || s.status === "REFUTED"),
-              ],
+              ["Monitoring", items.filter((s) => s.status === "MONITOR")],
+              ["Closed", items.filter(s => s.status === "REFUTED" || (s.status === "CONFIRMED" && !!s.closedAt))],
             ];
             return (
-              <Tabs defaultValue="Potential">
-                <TabsList>
+              <Tabs value={active} onValueChange={setTab}>
+                <div className="mb-3 flex flex-wrap items-center gap-2">
+                  <Input className="max-w-md" aria-label="Search signals" placeholder="Search product, concern or signal reference" value={filter} onChange={e => setFilter(e.target.value)} />
+                  {filter ? <Button size="sm" variant="ghost" onClick={() => { setFilter(""); setTab("All"); }}>Clear filter</Button> : null}
+                  <Button asChild size="sm" variant="outline"><Link to="/literature">Literature monitoring</Link></Button>
+                </div>
+                <TabsList className="h-auto flex-wrap justify-start">
                   {buckets.map(([label, list]) => (
                     <TabsTrigger key={label} value={label}>
                       {label} <span className="mono-num ml-1 text-xs">{list.length}</span>
@@ -553,6 +590,7 @@ function SignalsPage() {
                       ) : (
                         <PagedSignals
                           list={list}
+                          targetReference={routeSearch.reference}
                           canDecide={canDecide}
                           canTriage={canTriage}
                           onChanged={() => query.refetch()}
@@ -565,14 +603,14 @@ function SignalsPage() {
             );
           }}
         </QueryBoundary>
-        <DocumentCandidateReview />
+        <DocumentCandidateReview onSignalCreated={() => query.refetch()} />
         <BatchBranchClusters />
       </div>
     </>
   );
 }
 
-function DocumentCandidateReview() {
+function DocumentCandidateReview({onSignalCreated}: {onSignalCreated: () => void}) {
   const canDecide = usePermission("signal.decide");
   const candidatesQuery = usePvQuery(
     ["document-safety-candidates"],
@@ -581,6 +619,18 @@ function DocumentCandidateReview() {
   );
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [priorities, setPriorities] = useState<Record<string, string>>({});
+  const [promoting, setPromoting] = useState<string | null>(null);
+
+  async function promote(candidate: DocumentSafetyCandidate) {
+    setPromoting(candidate.id);
+    try {
+      const record = await signalsApi.promoteDocumentCandidate(candidate.id, notes[candidate.id] ?? candidate.reviewerNote ?? "");
+      toast.success(`Potential signal ${record.reference} created. Review it in the signal queue.`);
+      candidatesQuery.refetch();
+      onSignalCreated();
+    } catch (error) { toast.error(error instanceof Error ? error.message : "Could not promote document finding."); }
+    finally { setPromoting(null); }
+  }
 
   async function review(
     candidate: DocumentSafetyCandidate,
@@ -590,8 +640,8 @@ function DocumentCandidateReview() {
       await signalsApi.reviewDocumentCandidate({
         candidateId: candidate.id,
         status,
-        note: notes[candidate.id] ?? "",
-        priority: priorities[candidate.id] || undefined,
+        note: notes[candidate.id] ?? candidate.reviewerNote ?? "",
+        ...(priorities[candidate.id] ? { priority: priorities[candidate.id]! } : {}),
       });
       toast.success("Document safety candidate review recorded.");
       candidatesQuery.refetch();
@@ -635,6 +685,8 @@ function DocumentCandidateReview() {
                       {candidate.candidateStatus.replaceAll("_", " ").toLowerCase()}
                     </StatusPill>
                   </div>
+                  {candidate.existingSignalId ? <p className="mt-2 text-xs text-muted-foreground">Linked to a potential or assessed signal. Review its lifecycle in the signal queue above.</p> : null}
+                  {candidate.candidateStatus !== "DISMISSED" && canDecide && candidate.productId && candidate.documentId && candidate.documentVersionId && !candidate.existingSignalId ? <div className="mt-2 flex flex-wrap items-center gap-2"><Button size="sm" variant="outline" disabled={!!promoting || (notes[candidate.id] ?? candidate.reviewerNote ?? "").trim().length < 10} onClick={() => void promote(candidate)}>{promoting === candidate.id ? "Creating…" : "Promote to potential signal"}</Button><span className="text-xs text-muted-foreground">Requires a documented human review note. Not a confirmed signal.</span></div> : null}
                   {candidate.candidateStatus !== "DISMISSED" ? (
                     <div className="mt-3 grid gap-2 sm:grid-cols-[10rem_1fr_auto]">
                       <Input
@@ -649,7 +701,7 @@ function DocumentCandidateReview() {
                         disabled={!canDecide}
                       />
                       <Textarea
-                        value={notes[candidate.id] ?? ""}
+                        value={notes[candidate.id] ?? candidate.reviewerNote ?? ""}
                         onChange={(event) =>
                           setNotes((values) => ({
                             ...values,

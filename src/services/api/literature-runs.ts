@@ -3,9 +3,25 @@ import { normalizeLiteratureSourceUrl } from "@/services/literature/screener";
 import type { Json } from "@/integrations/supabase/types";
 import { currentActor, newId, recordAudit, toJson } from "./db";
 import type { EvidenceRecord, MonitoringSyncResponse } from "./monitoring";
+import { signals } from "./signals";
+import type { Signal } from "@/types/pv";
+
+const SIGNAL_REVIEW_STATUS: Record<Signal["status"], EvidenceRecord["signal_status"]> = {
+  POTENTIAL: "POTENTIAL", UNDER_REVIEW: "UNDER_ASSESSMENT", CONFIRMED: "ACCEPTED",
+  REFUTED: "NOT_VALIDATED", MONITOR: "MONITOR",
+};
+/** Signal Review is authoritative; a literature approval is a separate decision.
+ * Recover a candidate link even if recording the evidence link previously failed. */
+export function withCurrentSignalReview(record: EvidenceRecord, productId: string, records: Signal[]): EvidenceRecord {
+  const signal = records.find(s => s.id === record.signal_id && (!s.productId || s.productId === productId))
+    ?? records.find(s => s.productId === productId && s.literature?.articleId === record.internal_id);
+  if (!signal) return record;
+  return { ...record, signal_id: signal.id, signal_reference: signal.reference, signal_status: SIGNAL_REVIEW_STATUS[signal.status] };
+}
+
 
 export type EvidenceReviewUpdate = Partial<
-  Pick<EvidenceRecord, "screening_status" | "signal_status" | "signal_id" | "signal_reference" | "reviewed_by" | "reviewed_at">
+  Pick<EvidenceRecord, "screening_status" | "psur_inclusion_status" | "signal_status" | "signal_id" | "signal_reference" | "reviewed_by" | "reviewed_at">
 >;
 
 export interface LiteratureRun {
@@ -87,8 +103,8 @@ async function evidenceForProduct(productId: string): Promise<EvidenceRecord[]> 
       const record: EvidenceRecord = {
         internal_id: row.id,
         source_name: row.source_name,
-        source_type: row.source_type,
-        evidence_class: row.evidence_class,
+        source_type: row.source_type as EvidenceRecord["source_type"],
+        evidence_class: row.evidence_class as EvidenceRecord["evidence_class"],
         evidence_category: row.evidence_category,
         source_record_id: row.source_record_id,
         original_url: row.original_url ?? "",
@@ -107,7 +123,7 @@ async function evidenceForProduct(productId: string): Promise<EvidenceRecord[]> 
         search_query: row.search_query ?? "",
         retrieval_method: row.retrieval_method ?? "Persisted monitoring evidence",
         full_text_available: !!row.full_text_available,
-        extraction_status: row.extraction_status,
+        extraction_status: row.extraction_status as EvidenceRecord["extraction_status"],
         duplicate_fingerprint: row.duplicate_fingerprint,
         screening_status:
           row.psur_inclusion_status === "INCLUDE_IN_PSUR"
@@ -115,21 +131,26 @@ async function evidenceForProduct(productId: string): Promise<EvidenceRecord[]> 
             : row.psur_inclusion_status === "EXCLUDE_FROM_PSUR"
               ? "EXCLUDED_FROM_PSUR"
               : "NEEDS_HUMAN_REVIEW",
-        signal_status: row.signal_status ?? "NOT_ASSESSED",
+        signal_status: (row.signal_status || "NOT_ASSESSED") as EvidenceRecord["signal_status"],
         psur_inclusion_status: row.psur_inclusion_status as EvidenceRecord["psur_inclusion_status"],
         ai_relevance: row.ai_relevance,
         ai_rationale: row.ai_rationale,
+        reviewed_by: row.reviewer ?? undefined,
+        reviewed_at: row.reviewed_at ?? undefined,
         is_demo: !!row.is_demo,
-        match_class: match.matchClass as EvidenceRecord["match_class"],
+        match_class: match["matchClass"] as EvidenceRecord["match_class"],
         matched_identifier:
-          typeof match.matchedIdentifier === "string" ? match.matchedIdentifier : undefined,
-        match_reason: typeof match.reason === "string" ? match.reason : undefined,
-        match_confidence: typeof match.confidence === "number" ? match.confidence : undefined,
+          typeof match["matchedIdentifier"] === "string" ? match["matchedIdentifier"] : undefined,
+        match_reason: typeof match["reason"] === "string" ? match["reason"] : undefined,
+        match_confidence: typeof match["confidence"] === "number" ? match["confidence"] : undefined,
       };
       latestById.set(record.internal_id, record);
     }
   }
-  return [...latestById.values()];
+  const records = [...latestById.values()];
+  if (!records.length) return records;
+  const currentSignals = await signals.list();
+  return records.map(record => withCurrentSignalReview(record, productId, currentSignals));
 }
 
 export function updateEvidenceInRun(
@@ -210,6 +231,7 @@ export const literatureRuns = {
           ? {
               ...record,
               screening_status: saved.screening_status,
+              psur_inclusion_status: saved.psur_inclusion_status,
               reviewed_by: saved.reviewed_by,
               reviewed_at: saved.reviewed_at,
               signal_status: saved.signal_status,
@@ -252,6 +274,8 @@ export const literatureRuns = {
     const updatedAt = new Date().toISOString();
     const response = updateEvidenceInRun(run.response, evidence.internal_id, {
       ...update,
+      ...(update.screening_status === "INCLUDED_IN_PSUR" ? { psur_inclusion_status: "INCLUDE_IN_PSUR" as const } :
+          update.screening_status === "EXCLUDED_FROM_PSUR" ? { psur_inclusion_status: "EXCLUDE_FROM_PSUR" as const } : {}),
       ...(update.screening_status ? { reviewed_by: currentActor().name, reviewed_at: updatedAt } : {}),
     });
     const { data, error } = await supabase

@@ -122,3 +122,17 @@ def test_actionable_monitoring_filters_irrelevant_uncertain_and_out_of_interval(
     assert not is_actionable_monitoring_record(record.model_copy(update={"match_class": "UNCERTAIN"}))
     assert not is_actionable_monitoring_record(record.model_copy(update={"publication_date": "2024-Feb"}), "2019-01-31", "2024-01-30")
     assert not is_actionable_monitoring_record(record.model_copy(update={"publication_date": "2018"}), "2019-01-31", "2024-01-30")
+
+def test_fda_field_search_and_dates_and_errors():
+    from src.server.routes.monitoring import _fda_query, _fda_date, _fda_failure
+    query = _fda_query("NGC", ["Diphenhydramine", "Ammonium chloride"], ["patient.drug.medicinalproduct"], "receiptdate", "2019-01-31", "2024-01-30")
+    assert 'patient.drug.medicinalproduct:"Diphenhydramine"' in query
+    assert 'receiptdate:[20190131 TO 20240130]' in query
+    assert '"NGC"' not in query
+    assert _fda_date("20200131") == "2020-01-31"
+    assert _fda_date("20200231") is None
+    req = httpx.Request("GET", "https://api.fda.gov/drug/event.json")
+    no_matches = httpx.Response(404, json={"error":{"code":"NOT_FOUND","message":"No matches found!"}}, request=req)
+    failure = httpx.Response(404, json={"error":{"code":"NOT_FOUND","message":"Missing endpoint"}}, request=req)
+    assert _fda_failure("FDA", httpx.HTTPStatusError("404", request=req, response=no_matches)).status == "OPERATIONAL"
+    assert _fda_failure("FDA", httpx.HTTPStatusError("404", request=req, response=failure)).status == "TEMPORARILY_UNAVAILABLE"

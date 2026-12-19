@@ -1,6 +1,6 @@
 import { apiRequest } from "./client";
 import { supabase } from "@/integrations/supabase/client";
-import { currentActor, newId, recordAudit } from "./db";
+import { currentActor, newId, recordAudit, toJson } from "./db";
 
 export const PRODUCT_DOCUMENT_BUCKET = "product-documents";
 export const MAX_PRODUCT_DOCUMENT_BYTES = 25 * 1024 * 1024;
@@ -566,7 +566,7 @@ export const productDocuments = {
           documentVersionId: String(row.document_version_id),
           fieldKey,
           proposedValue,
-          confidence: typeof row.confidence === "number" ? row.confidence : undefined,
+          ...(typeof row.confidence === "number" ? { confidence: row.confidence } : {}),
           reviewStatus: row.review_status as ProductDocumentExtractionField["reviewStatus"],
         }));
     });
@@ -583,8 +583,8 @@ export const productDocuments = {
       p_extraction_id: input.extractionId,
       p_field_key: input.fieldKey,
       p_action: input.action,
-      p_approved_value: input.approvedValue ?? null,
-      p_reason: input.reason?.trim() || null,
+      p_approved_value: toJson(input.approvedValue ?? null),
+      ...(input.reason?.trim() ? { p_reason: input.reason.trim() } : {}),
     });
     if (error) throw new Error(error.message);
   },

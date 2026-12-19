@@ -80,3 +80,13 @@ describe("literature run review state", () => {
     });
   });
 });
+
+describe("current signal review overlay", () => {
+  it("updates the displayed decision without changing the independent PSUR approval", async () => {
+    const { withCurrentSignalReview } = await import("./literature-runs");
+    const approved = {...evidence("article-1"), screening_status:"INCLUDED_IN_PSUR" as const, signal_status:"POTENTIAL" as const};
+    const linked = {id:"sig-1", reference:"SIG-1", productId:"product-1", status:"MONITOR", literature:{articleId:"article-1"}} as import("@/types/pv").Signal;
+    expect(withCurrentSignalReview(approved,"product-1",[linked])).toMatchObject({screening_status:"INCLUDED_IN_PSUR", signal_status:"MONITOR", signal_id:"sig-1"});
+    expect(withCurrentSignalReview(approved,"another-product",[linked])).toEqual(approved);
+  });
+});

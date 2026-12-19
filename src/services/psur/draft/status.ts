@@ -23,6 +23,8 @@ export const STATUS_LABELS: Record<SectionStatus, string> = {
   REVIEWED: "Reviewed",
 };
 
+/** Explicit source gaps are not a completed scientific narrative. */
+export const hasAuthorAction = (value: string) => /\[\s*(?:AUTHOR ACTION|DATA NOT PROVIDED|DATA MISSING|DATA REQUIRED|TO BE COMPLETED|VERIFY WITH SOURCE)\b/i.test(value);
 const filled = (v: string | undefined) => !!v && v.trim().length > 0;
 
 export function missingInputs(draft: PsurDraft, s: SectionDef): InputKey[] {
@@ -42,7 +44,7 @@ export function sectionStatus(draft: PsurDraft, s: SectionDef): SectionStatus {
   if (s.source !== "AUTHOR" && !draft.facts) return "NEEDS_DATA";
   // Judged on what will print, so a section that borrows another's input
   // (the executive summary) is incomplete while that input is empty.
-  if (sectionBlocks(draft, s.id).some((b) => b.origin === "PLACEHOLDER")) return "NEEDS_AUTHOR";
+  if (sectionBlocks(draft, s.id).some((b) => b.origin === "PLACEHOLDER" || (b.origin === "AUTHOR" && hasAuthorAction(JSON.stringify(b))))) return "NEEDS_AUTHOR";
   return state?.reviewed ? "REVIEWED" : "READY_TO_REVIEW";
 }
 

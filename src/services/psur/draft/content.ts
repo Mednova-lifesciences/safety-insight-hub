@@ -120,10 +120,13 @@ const SIGNAL_STATE: Record<string, string> = {
   POTENTIAL: "Potential candidate (unconfirmed)",
   UNDER_REVIEW: "Ongoing",
   MONITOR: "Ongoing (monitoring)",
-  CONFIRMED: "Closed — confirmed",
+  CONFIRMED: "Confirmed — evaluation/action follow-up ongoing",
   REFUTED: "Closed — refuted",
 };
 
+function signalState(signal: SignalFact): string {
+  return signal.status === "CONFIRMED" && signal.closedAt ? "Closed — confirmed" : SIGNAL_STATE[signal.status] ?? signal.status;
+}
 function signalApplicability(signal: SignalFact, dlp: string): string {
   const text =
     signal.timing === "AFTER_DLP"
@@ -133,9 +136,8 @@ function signalApplicability(signal: SignalFact, dlp: string): string {
         : signal.timing === "PRE_EXISTING"
           ? `Detected before interval (${signal.detectedAt}); review ongoing status`
           : "Detection date unavailable; review period applicability";
-  return signal.decidedAt && signal.decidedAt.slice(0, 10) > dlp
-    ? `${text}; current decision recorded after DLP`
-    : text;
+  const decision = signal.decidedAt && signal.decidedAt.slice(0, 10) > dlp ? `${text}; current decision recorded after DLP` : text;
+  return signal.closedAt ? `${decision}; closure recorded ${signal.closedAt.slice(0, 10)}${signal.closedAt.slice(0, 10) > dlp ? " (after DLP)" : ""}` : decision;
 }
 
 function recordedSignalAssessments(signals: SignalFact[], dlp: string): Block[] {
@@ -152,19 +154,19 @@ function recordedSignalAssessments(signals: SignalFact[], dlp: string): Block[] 
         "Report applicability",
         "Reviewer / decision date",
         "Recorded assessment",
-        "Literature source",
+        "Supporting source",
       ],
       rows: signals.map((signal) => [
         signal.reference || signal.id || "Not recorded",
         signal.reaction,
-        SIGNAL_STATE[signal.status] ?? signal.status,
+        signalState(signal),
         signalApplicability(signal, dlp),
         [
           signal.reviewer || "Reviewer not recorded",
           signal.decidedAt?.slice(0, 10) || "Decision date not recorded",
         ].join(" / "),
-        signal.rationale?.trim() || "Awaiting documented assessment",
-        [signal.sourceTitle, signal.publicationDate, signal.sourceUrl]
+        [signal.rationale?.trim() || "Awaiting documented assessment", signal.closureRationale ? `Closure (${signal.closedBy ?? "reviewer not recorded"}): ${signal.closureRationale}` : ""].filter(Boolean).join("\n"),
+        [signal.sourceTitle, signal.publicationDate, signal.sourceUrl, signal.documentReference]
           .filter(Boolean)
           .join(" | ") || signal.origin,
       ]),
@@ -178,7 +180,7 @@ function signalsSentence(d: PsurDraft, f: DraftFacts): string {
     return `No signals concerning ${d.productName} are recorded in the signal management system, and no batch or branch clusters of serious cases were identified in the reporting interval.`;
   const parts: string[] = [];
   if (f.signals.length)
-    parts.push(`${n(f.signals.length, "signal is", "signals are")} recorded for ${d.productName}`);
+    parts.push(`${n(f.signals.length, "signal record is", "signal records are")} recorded for ${d.productName}`);
   if (f.clusters.length)
     parts.push(
       `${n(f.clusters.length, "batch or branch cluster", "batch or branch clusters")} of serious cases ${f.clusters.length === 1 ? "was" : "were"} identified in the interval`,
@@ -462,13 +464,10 @@ function sectionBlocksGenerated(draft: PsurDraft, id: DraftSectionId): Block[] {
 
     case "EXEC_SUMMARY": {
       const closedSignals =
-        f?.signals.filter(
-          (signal) =>
-            (signal.status === "CONFIRMED" || signal.status === "REFUTED") &&
-            !!signal.decidedAt &&
-            signal.decidedAt.slice(0, 10) > draft.periodStart &&
-            signal.decidedAt.slice(0, 10) <= draft.dlp,
-        ) ?? [];
+        f?.signals.filter(signal => {
+          const closed = signal.status === "REFUTED" ? signal.decidedAt : signal.status === "CONFIRMED" ? signal.closedAt : undefined;
+          return !!closed && closed.slice(0, 10) > draft.periodStart && closed.slice(0, 10) <= draft.dlp;
+        }) ?? [];
       return [
         { kind: "subheading", text: "Marketing authorisation", origin: "FIXED" },
         ...input(draft, "worldwideStatus"),
@@ -496,8 +495,8 @@ function sectionBlocksGenerated(draft: PsurDraft, id: DraftSectionId): Block[] {
         {
           kind: "para",
           text: closedSignals.length
-            ? "Recorded signal evaluations completed during the reporting interval:"
-            : "No dated completed signal evaluation was found within this reporting interval in the saved records.",
+            ? "Recorded signal closures during the reporting interval:"
+            : "No dated signal closure was found within this reporting interval in the saved records.",
           origin: "FIXED",
         },
         {
@@ -701,7 +700,8 @@ function sectionBlocksGenerated(draft: PsurDraft, id: DraftSectionId): Block[] {
           f.signals.filter(
             (signal) =>
               signal.timing === "AFTER_DLP" ||
-              (!!signal.decidedAt && signal.decidedAt.slice(0, 10) > draft.dlp),
+              (!!signal.decidedAt && signal.decidedAt.slice(0, 10) > draft.dlp) ||
+            (!!signal.closedAt && signal.closedAt.slice(0, 10) > draft.dlp),
           ),
           draft.dlp,
         ),
@@ -758,7 +758,7 @@ function sectionBlocksGenerated(draft: PsurDraft, id: DraftSectionId): Block[] {
             `${x.product}\n${x.reference || x.id || "Reference not recorded"}`,
             x.reaction,
             x.origin,
-            SIGNAL_STATE[x.status] ?? x.status,
+            signalState(x),
             x.method,
             `${x.detectionPeriod || "Not recorded"}\n${signalApplicability(x, draft.dlp)}`,
             String(x.caseCount),
@@ -918,7 +918,7 @@ function sectionBlocksGenerated(draft: PsurDraft, id: DraftSectionId): Block[] {
             signal.product,
             signal.reaction,
             signal.origin,
-            SIGNAL_STATE[signal.status] ?? signal.status,
+            signalState(signal),
             signal.method,
             signal.detectionPeriod || "Not recorded",
             String(signal.caseCount),

@@ -57,3 +57,14 @@ describe("screening publication window", () => {
     expect(isScreenableEvidence({...evidence, title: "Quaternary triethanol ammonium chloride anionite"})).toBe(false);
   });
 });
+
+describe("central decision consistency", () => {
+  it("honours the latest screening decision over a stale legacy inclusion flag", () => {
+    expect(centralEvidenceForDraft(draft,[{...evidence,psur_inclusion_status:"EXCLUDE_FROM_PSUR"}])).toHaveLength(1);
+    expect(centralEvidenceForDraft(draft,[{...evidence,screening_status:"EXCLUDED_FROM_PSUR",psur_inclusion_status:"INCLUDE_IN_PSUR"}])).toEqual([]);
+  });
+  it("normalizes compact FDA dates rather than inventing a reporting-period date", () => {
+    expect(evidenceSection({...evidence,publication_date:"20201231"},draft)).toBe("S11");
+    expect(evidenceSection({...evidence,publication_date:"20250131"},draft,"2026-12-19")).toBe("S14");
+  });
+});

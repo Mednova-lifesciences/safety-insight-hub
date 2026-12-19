@@ -67,10 +67,11 @@ export interface SignalFact {
   sourceUrl?: string | undefined;
   sourceTitle?: string | undefined;
   publicationDate?: string | undefined;
+  documentReference?: string | undefined;
   /** The product as the signal record names it. */
   product: string;
   /** Where the signal was detected. */
-  origin: "Case data" | "Literature";
+  origin: "Case data" | "Literature" | "Validated line list" | "Product document";
   reaction: string;
   status: Signal["status"];
   method: string;
@@ -78,6 +79,9 @@ export interface SignalFact {
   caseCount: number;
   rationale?: string | undefined;
   decidedAt?: string | undefined;
+  closedAt?: string | undefined;
+  closedBy?: string | undefined;
+  closureRationale?: string | undefined;
 }
 
 export interface LiteratureHit {
@@ -286,7 +290,6 @@ export function buildDraftFacts(input: {
 
   const productSignals = input.signals.filter(
     (s) =>
-      s.source !== "LINE_LIST" &&
       (s.productId ? s.productId === drug.id : namesProduct(s.product, drug.name)),
   );
 
@@ -334,14 +337,12 @@ export function buildDraftFacts(input: {
       timing: signalTiming(s, periodStart, dlp),
       sourceUrl: s.literature?.sourceUrl,
       sourceTitle:
-        s.literature &&
-        (s.literature.psurInclusionStatus === "INCLUDE_IN_PSUR" ||
-          s.literature.psurInclusionStatus === "CONTEXTUAL_EVIDENCE")
-          ? s.literature.headline
-          : undefined,
+        s.literature && (s.literature.psurInclusionStatus === "INCLUDE_IN_PSUR" || s.literature.psurInclusionStatus === "CONTEXTUAL_EVIDENCE")
+          ? s.literature.headline : undefined,
       publicationDate: s.literature?.publicationDate,
+      documentReference: s.documentEvidence ? [`Document ${s.documentEvidence.documentId}`, `Version ${s.documentEvidence.documentVersionId}`, s.documentEvidence.pageNumber ? `Page ${s.documentEvidence.pageNumber}` : "", s.documentEvidence.sectionReference, `Promotion note: ${s.documentEvidence.reviewerNote}`].filter(Boolean).join(" | ") : undefined,
       product: s.product,
-      origin: s.literature ? ("Literature" as const) : ("Case data" as const),
+      origin: s.literature ? ("Literature" as const) : s.source === "LINE_LIST" ? ("Validated line list" as const) : s.source === "DOCUMENT" ? ("Product document" as const) : ("Case data" as const),
       reaction: s.reaction,
       status: s.status,
       method: s.detectionMethod,
@@ -349,6 +350,9 @@ export function buildDraftFacts(input: {
       caseCount: s.caseCount,
       rationale: s.rationale ?? undefined,
       decidedAt: s.decidedAt ?? undefined,
+      closedAt: s.closedAt,
+      closedBy: s.closedBy,
+      closureRationale: s.closureRationale,
     })),
     clusters: caseClusters(intervalCases, false).map((f) => ({
       kind: f.kind === "BATCH" ? "BATCH" : "BRANCH",

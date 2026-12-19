@@ -27,15 +27,16 @@ export function isScreenableEvidence(record: EvidenceRecord): boolean {
 }
 
 export function isCentralApproval(record: EvidenceRecord): boolean {
-  if (record.screening_status === "EXCLUDED_FROM_PSUR" || record.psur_inclusion_status === "EXCLUDE_FROM_PSUR") return false;
-  return record.screening_status === "INCLUDED_IN_PSUR" ||
-    record.psur_inclusion_status === "INCLUDE_IN_PSUR" ||
+  if (record.screening_status === "EXCLUDED_FROM_PSUR") return false;
+  if (record.screening_status === "INCLUDED_IN_PSUR") return true;
+  if (record.psur_inclusion_status === "EXCLUDE_FROM_PSUR") return false;
+  return record.psur_inclusion_status === "INCLUDE_IN_PSUR" ||
     record.psur_inclusion_status === "CONTEXTUAL_EVIDENCE";
 }
 
 /** Date intervals retain the precision of the published source; no day is invented. */
 function dateBounds(value: string): [string, string] | undefined {
-  const raw = value.trim();
+  const raw = value.trim().replace(/^(\d{4})(\d{2})(\d{2})$/, "$1-$2-$3");
   const normalized = raw.replace(/^(\d{4})-([A-Za-z]{3})(?:-(\d{1,2}))?$/, (_, year: string, month: string, day?: string) => {
     const index = ["jan","feb","mar","apr","may","jun","jul","aug","sep","oct","nov","dec"].indexOf(month.toLowerCase());
     return index < 0 ? raw : year + "-" + String(index + 1).padStart(2, "0") + (day ? "-" + day.padStart(2, "0") : "");

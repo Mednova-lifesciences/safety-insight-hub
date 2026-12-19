@@ -271,7 +271,7 @@ function ApprovedEvidenceSelector({
   }, [productId, periodStart, dlp, sectionId]);
   if (sectionId === "S15" || sectionId === "S16") return (
     <Section title="Signal records" description="Product-linked candidates and reviewer assessments are synchronized from Signal Review when this draft opens or records are refreshed.">
-      <Button asChild variant="outline" size="sm"><Link to="/signals">Open signal review</Link></Button>
+      <Button asChild variant="outline" size="sm"><Link to="/signals" search={{ product: draft.productId, productName: draft.productName }}>Open signal review</Link></Button>
     </Section>
   );
   if (sectionId !== "S11" && sectionId !== "S14") return null;
@@ -302,7 +302,7 @@ function ApprovedEvidenceSelector({
       setSearched(true);
       try {
         const saved = await literatureRuns.save(draft.productId, draft.productName, result);
-        setEvidence(evidenceForSection(saved.response.evidence, draft, sectionId));
+        setEvidence(evidenceForSection(await literatureRuns.evidenceForProduct(draft.productId), draft, sectionId));
         toast.success(`${result.evidence.length} external evidence record(s) retrieved and saved.`);
       } catch (err) {
         toast.error(
@@ -525,10 +525,11 @@ function SectionEditor({
   }, [dirty, narrativeDirty, onDirtyChange]);
   const isNa = status === "NOT_APPLICABLE";
 
-  async function run(fn: () => Promise<PsurDraft>, ok: string) {
+  async function run(fn: () => Promise<PsurDraft>, ok: string, afterSave?: () => void) {
     setBusy(true);
     try {
       onChange(await fn());
+      afterSave?.();
       toast.success(ok);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not save.");
@@ -600,13 +601,10 @@ function SectionEditor({
               );
             })}
             {canEdit ? (
-              <Button
-                size="sm"
-                disabled={busy || !dirty}
-                onClick={() => run(() => psurDrafts.saveInputs(draft, values), "Saved.")}
-              >
-                {busy ? "Saving…" : "Save"}
-              </Button>
+              <div className="flex gap-2">
+                <Button size="sm" disabled={busy || !dirty} onClick={() => run(() => psurDrafts.saveInputs(draft, values), "Saved.")}>{busy ? "Saving…" : "Save"}</Button>
+                <Button size="sm" variant="ghost" disabled={busy || !dirty} onClick={() => setValues(Object.fromEntries(s.inputs.map(k => [k,draft.inputs[k] ?? ""])))}>Discard unsaved input changes</Button>
+              </div>
             ) : null}
           </div>
         </Section>
@@ -637,6 +635,7 @@ function SectionEditor({
                     run(
                       () => psurDrafts.saveSectionNarrative(draft, id, narrative),
                       "Section narrative saved.",
+                      () => setNarrativeDirty(false),
                     )
                   }
                 >
@@ -748,7 +747,7 @@ function SectionEditor({
           ) : (
             <Button
               size="sm"
-              disabled={busy || status !== "READY_TO_REVIEW" || dirty}
+              disabled={busy || status !== "READY_TO_REVIEW" || dirty || narrativeDirty}
               onClick={() =>
                 run(
                   () =>
@@ -792,7 +791,7 @@ function CaseInclusionPanel({
   draft: PsurDraft;
   onSaved: (draft: PsurDraft) => void;
 }) {
-  const canManage = usePermission("catalog.manage");
+  const canManage = usePermission("catalog.manage") && draft.status === "DRAFT";
   const [selectedIds, setSelectedIds] = useState<string[]>(draft.manualCaseIds ?? []);
   const [search, setSearch] = useState("");
   const [reason, setReason] = useState(draft.manualCaseReason ?? "");
@@ -959,15 +958,18 @@ function DraftWorkspace() {
   const user = useCurrentUser();
   const canEdit = usePermission("case.assign");
   const queryClient = useQueryClient();
+  const [syncError, setSyncError] = useState<string | null>(null);
   const query = useQuery({
     queryKey: ["psur-draft", draftId],
     queryFn: async () => {
       const saved = await psurDrafts.get(draftId);
       if (!canEdit || saved.status !== "DRAFT") return saved;
       try {
-        return await refreshDraftFacts(saved, user?.organisation ?? "The holder", true);
+        const refreshed = await refreshDraftFacts(saved, user?.organisation ?? "The holder", true);
+        setSyncError(null);
+        return refreshed;
       } catch (error) {
-        toast.error(error instanceof Error ? `Could not synchronize PSUR records: ${error.message}` : "Could not synchronize PSUR records.");
+        setSyncError(error instanceof Error ? error.message : "Records could not be synchronized.");
         return saved;
       }
     },
@@ -988,6 +990,11 @@ function DraftWorkspace() {
   const [loadingDocumentFields, setLoadingDocumentFields] = useState(false);
   const [sectionDirty, setSectionDirty] = useState(false);
   const [documentLoadRevision, setDocumentLoadRevision] = useState(0);
+
+  const chooseSection = (id: DraftSectionId | "CHECK") => {
+    if (sectionDirty && id !== selected) { toast.warning("Save or discard the current section edits before switching sections."); return; }
+    setSelected(id);
+  };
 
   const setDraft = (d: PsurDraft) => {
     queryClient.setQueryData(["psur-draft", draftId], d);
@@ -1034,13 +1041,12 @@ function DraftWorkspace() {
   async function refresh() {
     setRefreshing(true);
     try {
-      if (draft.status === "DRAFT") {
-        await loadDocumentFields();
-      } else {
-        setDraft(await refreshDraftFacts(draft, user?.organisation ?? "The holder"));
-        toast.success("Data refreshed from the records.");
-      }
+      if (draft.status !== "DRAFT") throw new Error("Only editable drafts can be refreshed.");
+      setDraft(await refreshDraftFacts(draft, user?.organisation ?? "The holder", true));
+      setSyncError(null);
+      toast.success("Data refreshed from the records.");
     } catch (err) {
+      setSyncError(err instanceof Error ? err.message : "Could not read the records.");
       toast.error(err instanceof Error ? err.message : "Could not read the records.");
     } finally {
       setRefreshing(false);
@@ -1059,8 +1065,10 @@ function DraftWorkspace() {
           `Kept authored values for: ${result.skipped.map((key) => INPUTS[key].label).join(", ")}. Review these against the document decisions.`,
         );
       try {
-        setDraft(await refreshDraftFacts(result.draft, user?.organisation ?? "The holder"));
+        setDraft(await refreshDraftFacts(result.draft, user?.organisation ?? "The holder", true));
+        setSyncError(null);
       } catch {
+        setSyncError("The document fields were saved but records could not be refreshed.");
         toast.message(
           "Document fields were saved. Refresh data from records to update the evidence snapshot.",
         );
@@ -1121,7 +1129,7 @@ function DraftWorkspace() {
             <Button
               size="sm"
               variant="outline"
-              disabled={!!exporting}
+              disabled={!!exporting || sectionDirty || refreshing || loadingDocumentFields}
               onClick={() => exportDocx("working")}
             >
               <Download className="size-4" />
@@ -1129,7 +1137,7 @@ function DraftWorkspace() {
             </Button>
             <Button
               size="sm"
-              disabled={!!exporting || !readiness.cleanAllowed}
+              disabled={!!exporting || !readiness.cleanAllowed || !!syncError || sectionDirty || refreshing}
               title={
                 readiness.cleanAllowed
                   ? undefined
@@ -1140,7 +1148,7 @@ function DraftWorkspace() {
               <Download className="size-4" />
               {exporting === "clean" ? "Preparing…" : "Clean draft (Word)"}
             </Button>
-            {canEdit ? (
+            {canEdit && draft.status === "DRAFT" ? (
               <Button
                 size="sm"
                 variant="outline"
@@ -1157,6 +1165,8 @@ function DraftWorkspace() {
           </div>
         }
       />
+      {sectionDirty ? <p role="status" className="mx-6 mt-3 rounded-md border border-warning p-3 text-sm">Unsaved section changes. Save or discard them before switching sections or exporting.</p> : null}
+      {syncError ? <div role="alert" className="mx-6 mt-4 rounded-md border border-warning bg-warning-soft p-3 text-sm"><strong>Records could not be synchronized.</strong> The saved snapshot is displayed, but clean export is blocked until a successful refresh. {syncError}</div> : null}
       <div className="px-6 pt-4">
         <DraftDocumentReviewNotice productId={draft.productId} productName={draft.productName} />
       </div>
@@ -1169,7 +1179,7 @@ function DraftWorkspace() {
             <li>
               <button
                 type="button"
-                onClick={() => setSelected("CHECK")}
+                onClick={() => chooseSection("CHECK")}
                 className={cn(
                   "flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-sm font-medium",
                   selected === "CHECK" ? "bg-accent" : "hover:bg-muted",
@@ -1184,7 +1194,7 @@ function DraftWorkspace() {
                 <li key={s.id}>
                   <button
                     type="button"
-                    onClick={() => setSelected(s.id)}
+                    onClick={() => chooseSection(s.id)}
                     className={cn(
                       "flex w-full items-start justify-between gap-2 rounded px-2 py-1.5 text-left text-sm",
                       selected === s.id ? "bg-accent" : "hover:bg-muted",
@@ -1220,7 +1230,7 @@ function DraftWorkspace() {
               key={`${selected}-${documentLoadRevision}`}
               draft={draft}
               id={selected}
-              canEdit={canEdit && !loadingDocumentFields && !refreshing}
+              canEdit={canEdit && draft.status === "DRAFT" && !loadingDocumentFields && !refreshing}
               status={readiness.statuses[selected]}
               onChange={setDraft}
               onDirtyChange={setSectionDirty}

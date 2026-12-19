@@ -1955,6 +1955,10 @@ export interface Signal {
   reviewer?: string | null | undefined;
   rationale?: string | null | undefined;
   decidedAt?: string | null | undefined;
+  /** Confirmation is not closure. Closure requires a separate documented decision. */
+  closedAt?: string | undefined;
+  closedBy?: string | undefined;
+  closureRationale?: string | undefined;
   /** Present when this signal was raised from local literature screening
    *  (the weekly NAFDAC GVP surveillance duty) rather than from case-data
    *  disproportionality — the flagged article's provenance, so triage can
@@ -1983,7 +1987,15 @@ export interface Signal {
   /** "LINE_LIST": a decision recorded on the administrator-side signal
    *  screen over validated line lists. Kept out of the other side's Signal
    *  review page, which works from pv_cases. */
-  source?: "LINE_LIST" | undefined;
+  source?: "LINE_LIST" | "DOCUMENT" | undefined;
+  documentEvidence?: {
+    candidateId: string;
+    documentId: string;
+    documentVersionId: string;
+    pageNumber?: number | undefined;
+    sectionReference?: string | undefined;
+    reviewerNote: string;
+  } | undefined;
   /** The screen's product|reaction key the decision belongs to. */
   screenKey?: string | undefined;
   /** The line-list cases behind the pair when the decision was recorded. */
