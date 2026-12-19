@@ -333,7 +333,12 @@ export function buildDraftFacts(input: {
       detectedAt: signalDetectionDate(s),
       timing: signalTiming(s, periodStart, dlp),
       sourceUrl: s.literature?.sourceUrl,
-      sourceTitle: s.literature?.headline,
+      sourceTitle:
+        s.literature &&
+        (s.literature.psurInclusionStatus === "INCLUDE_IN_PSUR" ||
+          s.literature.psurInclusionStatus === "CONTEXTUAL_EVIDENCE")
+          ? s.literature.headline
+          : undefined,
       publicationDate: s.literature?.publicationDate,
       product: s.product,
       origin: s.literature ? ("Literature" as const) : ("Case data" as const),

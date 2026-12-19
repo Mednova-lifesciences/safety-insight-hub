@@ -753,20 +753,16 @@ function sectionBlocksGenerated(draft: PsurDraft, id: DraftSectionId): Block[] {
             "Period",
             "Cases",
             "Decision rationale",
-            "Reference / period applicability",
-            "Literature source",
           ],
           rows: f.signals.map((x) => [
-            x.product,
+            `${x.product}\n${x.reference || x.id || "Reference not recorded"}`,
             x.reaction,
             x.origin,
             SIGNAL_STATE[x.status] ?? x.status,
             x.method,
-            x.detectionPeriod || "Not recorded",
+            `${x.detectionPeriod || "Not recorded"}\n${signalApplicability(x, draft.dlp)}`,
             String(x.caseCount),
             x.rationale ?? "—",
-            `${x.reference || x.id || "Not recorded"} | ${signalApplicability(x, draft.dlp)}`,
-            [x.sourceTitle, x.sourceUrl].filter(Boolean).join(" | ") || "Not recorded",
           ]),
           note: sourceNote(f),
         });
@@ -965,6 +961,7 @@ function sectionBlocksGenerated(draft: PsurDraft, id: DraftSectionId): Block[] {
         blocks.push({
           kind: "table",
           caption: "Manager-approved document evidence used in this draft",
+          origin: "RECORDS",
           headers: ["Field", "Source document version", "Location", "Source excerpt"],
           rows: draft.documentEvidence.map((source) => [
             source.sourceField,

@@ -64,6 +64,7 @@ function complete(): PsurDraft {
     (Object.keys(INPUTS) as InputKey[]).map((k) => [k, `Author text for ${k}`]),
   ) as Record<InputKey, string>;
   inputs.conclusionsActions = "The benefit-risk balance remains favourable.";
+  inputs.strengthsAndForms = "Paracetamol 500 mg tablets";
   const sections = Object.fromEntries(
     SECTIONS.map((s) => [
       s.id,
@@ -82,6 +83,29 @@ async function docText(d: PsurDraft, v: "working" | "clean") {
 }
 
 describe("Word export", () => {
+  it("exports recorded signal assessments with source and unconfirmed-candidate status", async () => {
+    const d = complete();
+    d.facts = {
+      ...facts,
+      signals: [
+        {
+          ...facts.signals[0]!,
+          reference: "SIG-EXPORT",
+          status: "POTENTIAL",
+          reviewer: "PV Manager",
+          rationale: "Further assessment requested after reviewing the source.",
+          sourceUrl: "https://example.org/signal-source",
+        },
+      ],
+    };
+    const text = await docText(d, "working");
+    expect(text).toContain("Recorded signal candidates and assessments");
+    expect(text).toContain("SIG-EXPORT");
+    expect(text).toContain("PV Manager");
+    expect(text).toContain("Further assessment requested after reviewing the source.");
+    expect(text).toContain("Potential candidate (unconfirmed)");
+    expect(text).toContain("https://example.org/signal-source");
+  });
   it("exports signals when the detection period is not recorded", async () => {
     const missingPeriodFacts = buildDraftFacts({
       drug: { id: "d1", name: "Paracetamol", ownBrand: true },
@@ -193,6 +217,7 @@ describe("Word export", () => {
     });
     const otherDraft: PsurDraft = {
       ...complete(),
+      inputs: { ...complete().inputs, strengthsAndForms: "Ibuprofen 200 mg tablets" },
       productId: "d2",
       productName: "Ibuprofen",
       periodStart: "2026-01-31",
