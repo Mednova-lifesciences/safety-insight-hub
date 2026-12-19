@@ -111,7 +111,7 @@ export function missingScheduleFields(schedule: PsurSchedule | undefined): strin
 export function calendarEntry(drug: CatalogDrug, today: string): CalendarEntry {
   const s = drug.psur;
   if (!isScheduleComplete(s)) {
-    return { drug, status: "NOT_SET_UP", label: `Schedule not set up${missingScheduleFields(s).length ? `: missing ${missingScheduleFields(s).join(", ")}` : ": review reporting dates and interval"}` };
+    return { drug, status: "NOT_SET_UP", label: "Schedule incomplete" };
   }
   const interval = s.intervalMonths;
   let nextDlp: string | undefined;
