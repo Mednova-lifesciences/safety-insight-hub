@@ -18,6 +18,20 @@ def quantities(text):
     return {(Decimal(amount.replace(",", "")), _UNITS.get(unit.lower(), unit.lower())) for amount, unit in _QUANTITY.findall(text)}
 
 
+def _dose_bases(text):
+    bases = set()
+    for match in _BASIS.finditer(text):
+        values = quantities(match.group())
+        if values:
+            bases.update(values)
+        else:
+            unit = "ml" if re.search(r"ml|millilit", match.group(), re.I) else "l"
+            bases.add((Decimal(1), unit))
+    for match in re.finditer(r"\d+(?:\.\d+)?\s*(?:ml|millilit(?:re|er)s?|l)\s+contains\b", text, re.I):
+        bases.update(quantities(match.group()))
+    return bases
+
+
 def has_complete_strengths_and_forms(value):
     if not isinstance(value, str) or not _FORM.search(value):
         return False
@@ -29,7 +43,7 @@ def has_complete_strengths_and_forms(value):
 
 def _supported(value, evidence):
     quote = evidence.get("original_text") or ""
-    if not quote or not quantities(value).issubset(quantities(quote)):
+    if not quote or not quantities(value).issubset(quantities(quote)) or not _dose_bases(value).issubset(_dose_bases(quote)):
         return False
     # Formatting words can be added, but ingredient/form names must come from the quote.
     words = set(re.findall(r"[^\W\d_]{3,}", value.casefold()))

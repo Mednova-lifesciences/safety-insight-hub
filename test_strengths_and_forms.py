@@ -52,6 +52,9 @@ def test_never_uses_pack_volume_as_the_dose_basis():
     fields = {"profile.strength": field("Ammonium chloride 135 mg", "Ammonium chloride 135 mg"),
               "profile.dosageForm": field("Syrup", "Syrup 100 mL")}
     assert combined(fields, text) == []
+    text = COMPOSITION + "\n" + FORM + "\nPack size: 100 mL"
+    value = "Syrup; Diphenhydramine Hydrochloride 14 mg and Ammonium Chloride 135 mg per 100 mL"
+    assert combined({"draft.strengthsAndForms": field(value, text)}, text) == []
 
 
 def test_accepts_sourced_solid_strengths_and_percent_concentrations():
