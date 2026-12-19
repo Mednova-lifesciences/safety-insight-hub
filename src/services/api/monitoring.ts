@@ -52,6 +52,7 @@ export interface EvidenceRecord {
   psur_inclusion_status?: "PENDING_REVIEW" | "INCLUDE_IN_PSUR" | "EXCLUDE_FROM_PSUR" | "CONTEXTUAL_EVIDENCE" | undefined;
   reviewed_by?: string | undefined;
   reviewed_at?: string | undefined;
+  literature_run_id?: string | undefined;
 }
 
 export interface SourceSyncStatus {
@@ -75,7 +76,7 @@ export interface MonitoringSyncResponse {
   profile_version?: number | null;
   from_date?: string | null;
   to_date?: string | null;
-  source_query_plans?: { source: string; productId: string; profileVersion?: number | null; tier1: string[]; tier2: string[]; tier3: string[]; searchTerms: string[] }[];
+  source_query_plans?: { source: string; productId: string; profileVersion?: number | null; tier1: string[]; tier2: string[]; tier3: string[]; primaryTerms?: string[]; searchTerms: string[] }[];
 }
 
 export interface ArticleUrlResponse {

@@ -50,7 +50,7 @@ export function evidenceSection(record: EvidenceRecord, draft: Pick<PsurDraft, "
   const bounds = dateBounds(record.publication_date ?? "");
   if (!bounds) return undefined;
   const [earliest, latest] = bounds;
-  if (earliest >= draft.periodStart && latest <= draft.dlp) return "S11";
+  if (earliest > draft.periodStart && latest <= draft.dlp) return "S11";
   if (earliest > draft.dlp && latest <= today) return "S14";
   return undefined;
 }
@@ -94,6 +94,6 @@ export function evidenceForSection(records: EvidenceRecord[], draft: Pick<PsurDr
     // Definitely outside the period must never be presented as in-interval.
     if (!bounds) return section === "S11";
     const [earliest, latest] = bounds;
-    return section === "S11" && earliest <= draft.dlp && latest >= draft.periodStart;
+    return section === "S11" && earliest <= draft.dlp && latest > draft.periodStart;
   });
 }

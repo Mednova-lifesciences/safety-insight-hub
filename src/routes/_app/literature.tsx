@@ -156,6 +156,15 @@ function LiteratureScreeningPage() {
     () => [],
   );
 
+  useEffect(() => {
+    if (!selectedProductId || !activeRunId) return;
+    let active = true;
+    literatureRuns.evidenceForProduct(selectedProductId).then(records => {
+      if (active) setSavedEvidence(records.filter(isScreenableEvidence));
+    }).catch(error => { if (active) toast.error(error instanceof Error ? error.message : "Saved monitoring history could not be read."); });
+    return () => { active = false; };
+  }, [selectedProductId, activeRunId]);
+
   const activeResults = useMemo(() => results.filter((r) => !r.dismissed), [results]);
   const highRiskCount = activeResults.filter((r) => r.flag.riskLevel === "HIGH").length;
   const visibleEvidence = useMemo(
@@ -264,7 +273,8 @@ function LiteratureScreeningPage() {
     newValue: string,
     successMessage: string,
   ) {
-    if (!activeRunId) {
+    const runId = record.literature_run_id ?? activeRunId;
+    if (!runId) {
       toast.error(
         "This evidence is not attached to a saved monitoring run. Run monitoring again before reviewing it.",
       );
@@ -272,15 +282,15 @@ function LiteratureScreeningPage() {
     }
     setSavingEvidenceId(record.internal_id);
     try {
-      const updated = await literatureRuns.updateEvidence(
-        activeRunId,
+      await literatureRuns.updateEvidence(
+        runId,
         record,
         update,
         action,
         newValue,
       );
-      setSavedEvidence(updated.response.evidence.filter(isScreenableEvidence));
-      setActiveRunId(updated.id);
+      const history = await literatureRuns.evidenceForProduct(selectedProductId);
+      setSavedEvidence(history.filter(isScreenableEvidence));
       toast.success(successMessage);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "The evidence review could not be saved.");
@@ -298,7 +308,8 @@ function LiteratureScreeningPage() {
       toast.error("Select the product associated with this evidence before creating a candidate.");
       return;
     }
-    if (!activeRunId) {
+    const runId = record.literature_run_id ?? activeRunId;
+    if (!runId) {
       toast.error(
         "This evidence is not attached to a saved monitoring run. Run monitoring again before reviewing it.",
       );
@@ -313,8 +324,8 @@ function LiteratureScreeningPage() {
         productId: product.id,
       });
       createdReference = created.reference;
-      const updated = await literatureRuns.updateEvidence(
-        activeRunId,
+      await literatureRuns.updateEvidence(
+        runId,
         record,
         {
           signal_status: "POTENTIAL",
@@ -324,8 +335,8 @@ function LiteratureScreeningPage() {
         "LITERATURE_EVIDENCE_SIGNAL_CREATED",
         `Potential safety candidate ${created.reference} created`,
       );
-      setSavedEvidence(updated.response.evidence.filter(isScreenableEvidence));
-      setActiveRunId(updated.id);
+      const history = await literatureRuns.evidenceForProduct(selectedProductId);
+      setSavedEvidence(history.filter(isScreenableEvidence));
       toast.success(
         `Safety candidate ${created.reference} created — awaiting review on the Signal page.`,
       );

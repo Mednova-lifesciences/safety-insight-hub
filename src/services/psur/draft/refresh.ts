@@ -57,7 +57,8 @@ export async function refreshDraftFacts(
   const approvedExternalEvidence = centralEvidenceForDraft(draft, evidence);
   const literatureSearchHistory = history.map(run => ({
     runId: run.id,
-    query: run.response.search_query,
+    query: [run.response.search_query, ...(run.response.source_query_plans ?? []).map(plan =>
+      `${plan.source}: ${[...(plan.primaryTerms ?? plan.tier1), ...plan.tier2].join(" OR ")}`)].join("; "),
     completedAt: run.response.run_completed_at,
     fromDate: run.response.from_date,
     toDate: run.response.to_date,

@@ -282,7 +282,7 @@ function ApprovedEvidenceSelector({
       const result = await monitoring.sync({
         product_id: draft.productId,
         product: draft.productName,
-        from_date: sectionId === "S14" ? new Date(Date.parse(draft.dlp) + 86400000).toISOString().slice(0, 10) : draft.periodStart,
+        from_date: sectionId === "S14" ? new Date(Date.parse(draft.dlp) + 86400000).toISOString().slice(0, 10) : intervalFrom(draft),
         to_date: sectionId === "S14" ? new Date().toISOString().slice(0, 10) : draft.dlp,
         sources: [
           "pubmed",

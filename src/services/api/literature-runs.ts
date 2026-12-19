@@ -72,7 +72,7 @@ async function evidenceForProduct(productId: string): Promise<EvidenceRecord[]> 
   for (const row of data ?? []) {
     const run = fromRow(row);
     for (const record of run.response.evidence) {
-      if (!latestById.has(record.internal_id)) latestById.set(record.internal_id, record);
+      if (!latestById.has(record.internal_id)) latestById.set(record.internal_id, { ...record, literature_run_id: run.id });
     }
   }
   if (latestById.size === 0) {

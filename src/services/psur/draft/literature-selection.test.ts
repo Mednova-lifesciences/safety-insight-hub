@@ -4,7 +4,7 @@ import type { PsurDraft } from "./drafts";
 import { centralEvidenceForDraft, evidenceForSection, evidenceSection, isScreenableEvidence } from "./literature-selection";
 const draft: PsurDraft = {
   id: "test", productId: "ngc", productName: "NGC Expectorant",
-  periodStart: "2019-01-31", dlp: "2024-01-30", intervalMonths: 60,
+  periodStart: "2019-01-30", dlp: "2024-01-30", intervalMonths: 60,
   status: "DRAFT", inputs: {}, sections: {}, createdBy: "Test", createdAt: "2026-12-19", updatedAt: "2026-12-19",
 };
 const evidence: EvidenceRecord = {
@@ -32,6 +32,8 @@ describe("central monitoring → PSUR", () => {
     expect(evidenceSection({ ...evidence, publication_date: "2024-Jan" }, draft, "2026-12-19")).toBeUndefined();
     expect(evidenceSection({ ...evidence, publication_date: "2027" }, draft, "2026-12-19")).toBeUndefined();
     expect(evidenceForSection([{ ...evidence, publication_date: "2015" }], draft, "S11")).toEqual([]);
+    expect(evidenceSection({ ...evidence, publication_date: "2019-01-30" }, draft, "2026-12-19")).toBeUndefined();
+    expect(evidenceSection({ ...evidence, publication_date: "2019-01-31" }, draft, "2026-12-19")).toBe("S11");
   });
   it("withdraws centrally sourced evidence when the decision is changed, preserving report-specific approvals", () => {
     const central = centralEvidenceForDraft(draft, [evidence]);
