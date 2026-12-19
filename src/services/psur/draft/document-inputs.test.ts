@@ -1,5 +1,8 @@
 import { describe, it, expect } from "vitest";
-import { selectApprovedDocumentInputs, mergeApprovedDocumentInputs } from "./document-inputs";
+import {
+  selectApprovedDocumentInputs,
+  mergeApprovedDocumentInputs,
+} from "./document-inputs";
 import { INPUTS } from "./template";
 import registry from "@/shared/document-field-registry.json";
 const record = {
@@ -14,13 +17,26 @@ const record = {
   sourceField: "field",
 };
 describe("approved document draft inputs", () => {
-  it("covers every author input in the existing PSUR template", () => {
+  it("covers every extractable author input; master tables and full SmPC are entered from verified documents", () => {
     expect(
       registry
         .filter((target) => target.domain === "draft")
         .map((target) => target.path[0])
         .sort(),
-    ).toEqual(Object.keys(INPUTS).sort());
+    ).toEqual(
+      Object.keys(INPUTS)
+        .filter(
+          (key) =>
+            ![
+              "compositionRows",
+              "rsiSummaryRows",
+              "annualExposureRows",
+              "rsiReactionRows",
+              "rsiFullText",
+            ].includes(key),
+        )
+        .sort(),
+    );
   });
   it("prefills approved product evidence and preserves its source selection", () => {
     const result = selectApprovedDocumentInputs(
@@ -43,14 +59,22 @@ describe("approved document draft inputs", () => {
       },
     };
     expect(
-      selectApprovedDocumentInputs(data, "2019-01-30", "2024-01-30").inputs.exposureNigeriaInterval,
+      selectApprovedDocumentInputs(data, "2019-01-30", "2024-01-30").inputs
+        .exposureNigeriaInterval,
     ).toBe("Source evidence");
-    expect(selectApprovedDocumentInputs(data, "2024-01-30", "2029-01-30").inputs).toEqual({});
+    expect(
+      selectApprovedDocumentInputs(data, "2024-01-30", "2029-01-30").inputs,
+    ).toEqual({});
   });
   it("ignores unsupported fields and evidence without manager approval", () => {
     expect(
       selectApprovedDocumentInputs(
-        { documentDraftInputs: { indications: { ...record, reviewerId: "" }, fake: record } },
+        {
+          documentDraftInputs: {
+            indications: { ...record, reviewerId: "" },
+            fake: record,
+          },
+        },
         "2024-01-01",
         "2025-01-01",
       ).inputs,
@@ -69,16 +93,25 @@ describe("approved document draft inputs", () => {
       "2024-01-30",
     );
     const merged = mergeApprovedDocumentInputs(
-      { indications: "Old imported indication", activeSubstance: "Author edited ingredients" },
-      [{ ...record, inputKey: "indications", value: "Old imported indication" }],
+      {
+        indications: "Old imported indication",
+        activeSubstance: "Author edited ingredients",
+      },
+      [
+        {
+          ...record,
+          inputKey: "indications",
+          value: "Old imported indication",
+        },
+      ],
       approved,
     );
     expect(merged.inputs.indications).toBe("New approved indication");
     expect(merged.inputs.mahName).toBe("Approved holder");
     expect(merged.inputs.activeSubstance).toBe("Author edited ingredients");
     expect(merged.skipped).toEqual(["activeSubstance"]);
-    expect(merged.evidence.find((item) => item.inputKey === "indications")?.value).toBe(
-      "New approved indication",
-    );
+    expect(
+      merged.evidence.find((item) => item.inputKey === "indications")?.value,
+    ).toBe("New approved indication");
   });
 });
