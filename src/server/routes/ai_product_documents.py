@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import csv
 import hashlib
 import io
@@ -20,7 +21,7 @@ from pydantic import BaseModel, Field
 from ..dependencies import AuthenticatedUser, get_current_user
 from ..ai.pdf_text import extract_pdf_text, split_into_chunks, chunk_page_range
 from ..ai.embedding_chunks import embedding_chunks
-from ..ai.document_proposals import build_proposals, extraction_instructions, SCHEMA_VERSION, approved_draft_inputs, MASTER_TARGETS
+from ..ai.document_proposals import build_proposals, extraction_instructions, SCHEMA_VERSION, approved_draft_inputs, MASTER_TARGETS, master_table_instructions, canonical_document_text, ROW_WIDTHS
 from ..ai.product_document_evidence import unpack_fields, field_evidence
 from ..ai.client import is_ai_configured, structured_completion
 
@@ -317,14 +318,34 @@ async def _structured_extract(category: str, text: str) -> tuple[dict, str, str]
     if not is_ai_configured():
         return {}, "", "OPENAI_NOT_CONFIGURED"
 
-    prompt = extraction_instructions(category)
-    completion = await structured_completion(
-        system_prompt=prompt,
-        user_content=text[:800_000],
-        max_output_tokens=12000,
-        timeout_seconds=180,
+    source = canonical_document_text(text)[:800_000]
+    async def extract(prompt):
+        return await structured_completion(
+            system_prompt=prompt, user_content=source,
+            max_output_tokens=12000, timeout_seconds=180,
+        )
+    completion, tables = await asyncio.gather(
+        extract(extraction_instructions(category)), extract(master_table_instructions(category))
     )
-    return completion.data, completion.model, SCHEMA_VERSION
+    payload = completion.data
+    fields = payload.get("extracted_fields", {})
+    if not isinstance(fields, dict):
+        fields = {}
+    focused = tables.data.get("extracted_fields", {})
+    if isinstance(focused, dict):
+        for key in ROW_WIDTHS:
+            if key in focused:
+                fields[key] = focused[key]
+    payload["extracted_fields"] = fields
+    # Preserve the explicit table period; do not silently mix incompatible report periods.
+    focused_period = tables.data.get("document_period") or {}
+    if focused_period.get("start") and focused_period.get("end"):
+        original_period = payload.get("document_period") or {}
+        if original_period.get("start") and original_period.get("end") and focused_period != original_period:
+            fields.pop("draft.annualExposureRows", None)
+        else:
+            payload["document_period"] = focused_period
+    return payload, completion.model, SCHEMA_VERSION
 
 
 async def _embed_chunks(chunks: list[dict]) -> list[list[float]]:
@@ -396,6 +417,12 @@ async def _publish_field_proposals(context: dict, extraction_id: str, payload: d
             json_body={"id": "pdp-" + str(uuid.uuid5(uuid.NAMESPACE_URL, context["document_version_id"] + ":" + proposal["target_key"])),
                 **{name: context[name] for name in ("organization_id", "product_id", "document_id", "document_version_id")},
                 "extraction_id": extraction_id, **proposal})
+        if proposal["target_key"] in {t["key"] for t in MASTER_TARGETS}:
+            await _rest("PATCH", "/rest/v1/pv_product_document_field_proposals",
+                params={"organization_id": "eq." + context["organization_id"],
+                        "document_version_id": "eq." + context["document_version_id"],
+                        "target_key": "eq." + proposal["target_key"], "review_status": "eq.PENDING"},
+                json_body={"extraction_id": extraction_id, **proposal})
     return len(proposals)
 
 
