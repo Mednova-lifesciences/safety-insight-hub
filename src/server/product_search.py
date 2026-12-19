@@ -111,6 +111,13 @@ def classify_product_match(search_profile: dict, evidence: dict) -> dict:
         scientific = evidence.get("source_type") == "SCIENTIFIC_LITERATURE"
         clinical = re.search(r"\b(patient|patients|clinical|trial|human|humans|drug|medication|medicine|pharmacolog\w*|toxicit\w*|toxicolog\w*|overdose|poison\w*|adverse|treatment|therap\w*|dose|dosing|safety|efficacy|oral|antihistamine|cough|exposure)\b", text)
         industrial = re.search(r"\b(surfactant|surfactants|cataly\w*|polymer\w*|soil|wastewater|demulsif\w*|nanofiber\w*|hydrogel\w*|fabrication|electrolyte|concrete|fertiliz\w*|industrial|quantum|corrosion|mineral|dust|hydrogen evolution)\b", text)
+        title = str(evidence.get("title") or "").lower()
+        modified_compound = re.search(r"\b(?:quaternary|didecyl|dimethyl|trimethyl|triethanol|quaterniz\w*|benzalkonium)[^.;]{0,90}\bammonium chloride\b|\bammonium chloride\b[^.;]{0,60}\b(?:anionite|ion exchange resin)\b", title)
+        safety_topic = re.search(r"\b(overdose|toxic\w*|poison\w*|antihistamin\w*|adverse|misuse|drug safety|drug utilization|drug utilisation|pharmacovigilance)\b", title)
+        if scientific and modified_compound and all("ammonium chloride" in hit.lower() for hit in hits):
+            return result("IRRELEVANT", 0.15, "Different chemical compound, not the medicinal ingredient.", hits[0])
+        if scientific and not any(_identity_hit(term, title) for term in hits) and not safety_topic:
+            return result("UNCERTAIN", 0.5, "Ingredient mentioned outside the title; substantive relevance requires manual review.", hits[0])
         if scientific and industrial and not re.search(r"\b(patient|patients|clinical trial|human subjects|drug safety|adverse reaction|poisoning|occupational exposure|toxicity in humans)\b", text):
             return result("IRRELEVANT", 0.15, "Chemical name only in a non-medicinal technical context.", hits[0])
         if scientific and not clinical:

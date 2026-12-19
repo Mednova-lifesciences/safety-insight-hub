@@ -77,3 +77,11 @@ def test_ngc_short_acronym_and_industrial_chemical_are_not_product_evidence():
     assert clinical["matchedIdentifier"] == "Diphenhydramine"
     device = classify_product_match(profile, {"title": "NGC Expectorant 100ML", "source_name": "FDA MAUDE"})
     assert device["matchClass"] == "IRRELEVANT"
+
+def test_modified_ammonium_compound_and_incidental_ingredient():
+    profile = {"catalog": {"name": "NGC Expectorant", "activeIngredient": "Diphenhydramine hydrochloride; Ammonium chloride"}}
+    def classify(title, abstract=""):
+        return classify_product_match(profile, {"title": title, "abstract": abstract, "source_type": "SCIENTIFIC_LITERATURE"})["matchClass"]
+    assert classify("Quaternary triethanol ammonium chloride anionite", "Drug removal from water") == "IRRELEVANT"
+    assert classify("Metoclopramide-associated acute torticollis", "Patients were treated with diphenhydramine") == "UNCERTAIN"
+    assert classify("Severe toxicity in single-xenobiotic overdose", "Diphenhydramine overdose cases") == "STRONG_POTENTIAL"

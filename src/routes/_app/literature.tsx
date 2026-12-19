@@ -26,7 +26,7 @@ import {
 } from "@/services/api/monitoring";
 import { products as productsApi } from "@/services/api/products";
 import { literatureRuns, literatureSignalPayload } from "@/services/api/literature-runs";
-import { isScreenableEvidence } from "@/services/psur/draft/literature-selection";
+import { isScreenableEvidence, matchesPublicationWindow } from "@/services/psur/draft/literature-selection";
 import type { LiteratureRun } from "@/services/api/literature-runs";
 import { usePvQuery } from "@/lib/data-source";
 import {
@@ -167,16 +167,21 @@ function LiteratureScreeningPage() {
 
   const activeResults = useMemo(() => results.filter((r) => !r.dismissed), [results]);
   const highRiskCount = activeResults.filter((r) => r.flag.riskLevel === "HIGH").length;
+  const windowEvidence = useMemo(() => savedEvidence.filter(record => matchesPublicationWindow(record, monitorFrom, monitorTo)), [savedEvidence, monitorFrom, monitorTo]);
   const visibleEvidence = useMemo(
     () =>
       activeEvidenceCategory === "ALL"
-        ? savedEvidence
-        : savedEvidence.filter((record) => record.source_type === activeEvidenceCategory),
-    [activeEvidenceCategory, savedEvidence],
+        ? windowEvidence
+        : windowEvidence.filter((record) => record.source_type === activeEvidenceCategory),
+    [activeEvidenceCategory, windowEvidence],
   );
 
   const applyMonitoringRun = useCallback((run: LiteratureRun | null) => {
     setSavedEvidence((run?.response.evidence ?? []).filter(isScreenableEvidence));
+    if (run) {
+      setMonitorFrom(run.response.from_date ?? "");
+      setMonitorTo(run.response.to_date ?? "");
+    }
     setSourceStatuses(run?.response.source_status ?? []);
     setSourceRunAt(run?.response.run_completed_at ?? null);
     setActiveRunId(run?.id ?? null);
@@ -654,7 +659,7 @@ function LiteratureScreeningPage() {
             <p className="label-caps">Global monitoring corpus</p>
             <p className="text-sm text-muted-foreground">
               {sourceRunAt
-                ? `Monitoring completed ${sourceRunAt.slice(0, 16).replace("T", " ")}. ${savedEvidence.length} evidence record(s) are saved for PSUR and literature review.`
+                ? `Monitoring completed ${sourceRunAt.slice(0, 16).replace("T", " ")}. ${windowEvidence.length} relevant record(s) in the selected publication window; ${savedEvidence.length} across saved history.`
                 : "Run monitoring to retrieve and save product-specific evidence for PSUR and literature review."}
             </p>
             <div className="space-y-1.5">
@@ -1011,7 +1016,7 @@ function LiteratureScreeningPage() {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="label-caps">Global monitoring results</p>
               <span className="mono-num text-xs text-muted-foreground">
-                {savedEvidence.length} saved record{savedEvidence.length === 1 ? "" : "s"}
+                {windowEvidence.length} record{windowEvidence.length === 1 ? "" : "s"} in selected publication window
               </span>
             </div>
             <div
@@ -1021,8 +1026,8 @@ function LiteratureScreeningPage() {
               {EVIDENCE_FILTERS.map((filter) => {
                 const count =
                   filter.value === "ALL"
-                    ? savedEvidence.length
-                    : savedEvidence.filter((record) => record.source_type === filter.value).length;
+                    ? windowEvidence.length
+                    : windowEvidence.filter((record) => record.source_type === filter.value).length;
                 return (
                   <Button
                     key={filter.value}
@@ -1039,7 +1044,7 @@ function LiteratureScreeningPage() {
             <p className="text-xs text-muted-foreground">
               PSUR inclusion decisions are saved centrally. Eligible approved records synchronize into the product’s PSUR when opened or refreshed; signal candidates are assessed separately in Signal Review.
             </p>
-            {savedEvidence.length > 0 ? (
+            {windowEvidence.length > 0 ? (
               visibleEvidence.length > 0 ? (
                 <Paged items={visibleEvidence}>
                   {(pageItems) =>

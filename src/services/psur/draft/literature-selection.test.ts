@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { EvidenceRecord } from "../../api/monitoring";
 import type { PsurDraft } from "./drafts";
-import { centralEvidenceForDraft, evidenceForSection, evidenceSection, isScreenableEvidence } from "./literature-selection";
+import { centralEvidenceForDraft, evidenceForSection, evidenceSection, isScreenableEvidence, matchesPublicationWindow } from "./literature-selection";
 const draft: PsurDraft = {
   id: "test", productId: "ngc", productName: "NGC Expectorant",
   periodStart: "2019-01-30", dlp: "2024-01-30", intervalMonths: 60,
@@ -46,5 +46,14 @@ describe("central monitoring → PSUR", () => {
   it("rejects irrelevant and industrial chemical papers", () => {
     expect(isScreenableEvidence({ ...evidence, match_class: "IRRELEVANT" })).toBe(false);
     expect(isScreenableEvidence({ ...evidence, title: "Ammonium chloride surfactants for dust control" })).toBe(false);
+  });
+});
+
+describe("screening publication window", () => {
+  it("excludes known outside dates, retains uncertain dates for manual screening", () => {
+    expect(matchesPublicationWindow({...evidence, publication_date: "2025-01-01"}, "2019-01-31", "2024-01-30")).toBe(false);
+    expect(matchesPublicationWindow({...evidence, publication_date: "2024-Jan"}, "2019-01-31", "2024-01-30")).toBe(true);
+    expect(matchesPublicationWindow({...evidence, publication_date: null}, "2019-01-31", "2024-01-30")).toBe(true);
+    expect(isScreenableEvidence({...evidence, title: "Quaternary triethanol ammonium chloride anionite"})).toBe(false);
   });
 });

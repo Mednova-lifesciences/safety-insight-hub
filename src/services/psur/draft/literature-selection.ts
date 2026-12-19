@@ -12,6 +12,7 @@ export function isScreenableEvidence(record: EvidenceRecord): boolean {
   // matches; these do not establish medicinal product identity.
   if (record.match_reason && /(?:matched:|identity matched:)\s*[A-Za-z0-9]{1,3}\.?$/i.test(record.match_reason)) return false;
   const text = [record.title, record.abstract, record.content].filter(Boolean).join(" ");
+  if (record.source_type === "SCIENTIFIC_LITERATURE" && /\b(?:quaternary|didecyl|dimethyl|trimethyl|triethanol|quaterniz\w*|benzalkonium)[^.;]{0,90}\bammonium chloride\b|\bammonium chloride\b[^.;]{0,60}\b(?:anionite|ion exchange resin)\b/i.test(record.title)) return false;
   if (record.source_type === "SCIENTIFIC_LITERATURE" && TECHNICAL.test(text) && !CLINICAL.test(text)) return false;
   return true;
 }
@@ -45,6 +46,12 @@ function dateBounds(value: string): [string, string] | undefined {
   const dt = new Date(day + "T00:00:00Z");
   if (Number.isNaN(dt.valueOf()) || dt.toISOString().slice(0, 10) !== day) return undefined;
   return [day, day];
+}
+/** Historical records outside the selected publication window stay in the audit history. */
+export function matchesPublicationWindow(record: EvidenceRecord, from?: string, to?: string): boolean {
+  const bounds = dateBounds(record.publication_date ?? "");
+  if (!bounds) return true; // Unknown date is visible for manual review, never automatically included.
+  return (!from || bounds[1] >= from) && (!to || bounds[0] <= to);
 }
 export function evidenceSection(record: EvidenceRecord, draft: Pick<PsurDraft, "periodStart" | "dlp">, today = new Date().toISOString().slice(0, 10)): "S11" | "S14" | undefined {
   const bounds = dateBounds(record.publication_date ?? "");

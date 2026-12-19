@@ -178,11 +178,10 @@ async def _pubmed_search(product: str, synonyms: list[str], from_date: Optional[
         "sort": "publication_date",
         "tool": "SafetyInsightHub",
     }
-    if from_date:
+    if from_date or to_date:
         params["datetype"] = "pdat"
-        params["mindate"] = from_date
-    if to_date:
-        params["maxdate"] = to_date
+        params["mindate"] = (from_date or "1900-01-01").replace("-", "/")
+        params["maxdate"] = (to_date or datetime.now(timezone.utc).date().isoformat()).replace("-", "/")
 
     headers = {"User-Agent": "SafetyCore/1.0 (global pharmacovigilance monitoring)"}
     try:
