@@ -43,7 +43,15 @@ function formatFileSize(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-export function ProductDocumentsButton({ product }: { product: CatalogDrug }) {
+export function ProductDocumentsButton({
+  product,
+  label = "Documents",
+  reviewDomain = "all",
+}: {
+  product: Pick<CatalogDrug, "id" | "name">;
+  label?: string;
+  reviewDomain?: string;
+}) {
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
   const [queue, setQueue] = useState<UploadQueueItem[]>([]);
@@ -65,7 +73,6 @@ export function ProductDocumentsButton({ product }: { product: CatalogDrug }) {
     enabled: open,
     refetchInterval: open ? 4000 : false,
   });
-
 
   function invalidate() {
     void queryClient.invalidateQueries({ queryKey: ["product-documents", product.id] });
@@ -166,11 +173,20 @@ export function ProductDocumentsButton({ product }: { product: CatalogDrug }) {
   async function runVersion(versionId: string, enrich: boolean) {
     setBusyVersion(versionId);
     try {
-      await (enrich ? documentFieldReview.enrich(versionId) : documentFieldReview.process(versionId));
-      toast.success(enrich ? "Extracting application fields from saved evidence." : "Document processing started.");
+      await (enrich
+        ? documentFieldReview.enrich(versionId)
+        : documentFieldReview.process(versionId));
+      toast.success(
+        enrich
+          ? "Extracting application fields from saved evidence."
+          : "Document processing started.",
+      );
       invalidate();
-    } catch (error) { toast.error(error instanceof Error ? error.message : "Processing could not be started."); }
-    finally { setBusyVersion(null); }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Processing could not be started.");
+    } finally {
+      setBusyVersion(null);
+    }
   }
 
   const documents = query.data ?? [];
@@ -179,7 +195,7 @@ export function ProductDocumentsButton({ product }: { product: CatalogDrug }) {
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
         <Button size="sm" variant="ghost">
-          <FolderOpen className="size-3.5" /> Documents
+          <FolderOpen className="size-3.5" /> {label}
         </Button>
       </DialogTrigger>
       <DialogContent className="max-h-[90vh] max-w-4xl overflow-y-auto">
@@ -345,7 +361,11 @@ export function ProductDocumentsButton({ product }: { product: CatalogDrug }) {
                         ) : null}
                         {processing ? (
                           <p className="mt-1 text-xs text-muted-foreground">
-                            Processing: {processing.jobStatus}{processing.extractionStatus && processing.extractionStatus !== "COMPLETED" ? ` ? Extraction: ${processing.extractionStatus}` : ""}
+                            Processing: {processing.jobStatus}
+                            {processing.extractionStatus &&
+                            processing.extractionStatus !== "COMPLETED"
+                              ? ` ? Extraction: ${processing.extractionStatus}`
+                              : ""}
                             {processing.errorMessage ? ` — ${processing.errorMessage}` : ""}
                           </p>
                         ) : null}
@@ -415,9 +435,35 @@ export function ProductDocumentsButton({ product }: { product: CatalogDrug }) {
                       </div>
                     ) : null}
 
-                    {current && (role === "PV_MANAGER" || role === "PV_COORDINATOR") ? <div className="mt-3 flex flex-wrap gap-2">
-                      {processing?.extractionStatus === "COMPLETED" && (processing.jobStatus !== "FAILED" || processing.jobType === "ENRICH_FIELDS") ? <Button size="sm" variant="outline" disabled={busyVersion === current.id || processing?.jobStatus === "RUNNING"} onClick={() => void runVersion(current.id, true)}>Extract application fields</Button> : <Button size="sm" variant="outline" disabled={busyVersion === current.id || processing?.jobStatus === "RUNNING"} onClick={() => void runVersion(current.id, false)}>Process / retry</Button>}
-                    </div> : null}
+                    {current && (role === "PV_MANAGER" || role === "PV_COORDINATOR") ? (
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        {processing?.extractionStatus === "COMPLETED" &&
+                        (processing.jobStatus !== "FAILED" ||
+                          processing.jobType === "ENRICH_FIELDS") ? (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={
+                              busyVersion === current.id || processing?.jobStatus === "RUNNING"
+                            }
+                            onClick={() => void runVersion(current.id, true)}
+                          >
+                            Extract application fields
+                          </Button>
+                        ) : (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={
+                              busyVersion === current.id || processing?.jobStatus === "RUNNING"
+                            }
+                            onClick={() => void runVersion(current.id, false)}
+                          >
+                            Process / retry
+                          </Button>
+                        )}
+                      </div>
+                    ) : null}
 
                     {document.versions.length > 0 ? (
                       <details className="mt-3">
@@ -461,7 +507,13 @@ export function ProductDocumentsButton({ product }: { product: CatalogDrug }) {
           </div>
         </div>
 
-        {open ? <DocumentFieldReview productId={product.id} /> : null}
+        {open ? (
+          <DocumentFieldReview
+            productId={product.id}
+            initialDomain={reviewDomain}
+            focusReview={reviewDomain !== "all"}
+          />
+        ) : null}
 
         <DialogFooter>
           <Button variant="outline" onClick={() => setOpen(false)}>

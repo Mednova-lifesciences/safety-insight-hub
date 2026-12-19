@@ -1,5 +1,5 @@
 import { DocumentBulkApproval } from "./document-bulk-approval";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { useRole } from "@/lib/auth";
@@ -21,15 +21,27 @@ const DOMAINS: Record<string, string> = {
   psur: "PSUR calendar",
   draft: "PSUR draft",
 };
-export function DocumentFieldReview({ productId }: { productId: string }) {
+export function DocumentFieldReview({
+  productId,
+  initialDomain = "all",
+  focusReview = false,
+}: {
+  productId: string;
+  initialDomain?: string;
+  focusReview?: boolean;
+}) {
   const role = useRole();
   const client = useQueryClient();
-  const [domain, setDomain] = useState("all");
+  const [domain, setDomain] = useState(initialDomain);
+  const reviewRef = useRef<HTMLElement>(null);
   const query = useQuery({
     queryKey: ["document-field-proposals", productId],
     queryFn: () => documentFieldReview.list(productId),
     refetchInterval: 4000,
   });
+  useEffect(() => {
+    if (focusReview && query.isSuccess) reviewRef.current?.focus();
+  }, [focusReview, query.isSuccess]);
   async function updated() {
     await Promise.all([
       client.invalidateQueries({ queryKey: ["document-field-proposals", productId] }),
@@ -54,6 +66,8 @@ export function DocumentFieldReview({ productId }: { productId: string }) {
   );
   return (
     <section
+      ref={reviewRef}
+      tabIndex={-1}
       className="space-y-4 rounded-md border border-border p-3"
       aria-label="Apply document evidence"
     >

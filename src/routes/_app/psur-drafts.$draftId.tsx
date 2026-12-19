@@ -19,6 +19,7 @@ import { productDocuments } from "@/services/api/product-documents";
 import { psurDrafts, type PsurDraft } from "@/services/psur/draft/drafts";
 import { refreshDraftFacts } from "@/services/psur/draft/refresh";
 import { hasCompleteStrengthsAndForms } from "@/services/psur/draft/strengths-and-forms";
+import { DraftDocumentReviewNotice } from "@/components/pv/draft-document-review-notice";
 import { isProductCase } from "@/services/psur/draft/facts";
 import {
   INPUTS,
@@ -988,8 +989,12 @@ function DraftWorkspace() {
   async function refresh() {
     setRefreshing(true);
     try {
-      setDraft(await refreshDraftFacts(draft, user?.organisation ?? "The holder"));
-      toast.success("Data refreshed from the records.");
+      if (draft.status === "DRAFT") {
+        await loadDocumentFields();
+      } else {
+        setDraft(await refreshDraftFacts(draft, user?.organisation ?? "The holder"));
+        toast.success("Data refreshed from the records.");
+      }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not read the records.");
     } finally {
@@ -1091,7 +1096,15 @@ function DraftWorkspace() {
               {exporting === "clean" ? "Preparing…" : "Clean draft (Word)"}
             </Button>
             {canEdit ? (
-              <Button size="sm" variant="outline" disabled={refreshing} onClick={refresh}>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={refreshing || loadingDocumentFields || sectionDirty || !!exporting}
+                title={
+                  sectionDirty ? "Save your section edits before refreshing the draft." : undefined
+                }
+                onClick={refresh}
+              >
                 <RefreshCw className={cn("size-4", refreshing && "animate-spin")} />
                 {refreshing ? "Reading records…" : "Refresh data from records"}
               </Button>
@@ -1099,6 +1112,9 @@ function DraftWorkspace() {
           </div>
         }
       />
+      <div className="px-6 pt-4">
+        <DraftDocumentReviewNotice productId={draft.productId} productName={draft.productName} />
+      </div>
       <div className="px-6 pt-4">
         <CaseInclusionPanel draft={draft} onSaved={setDraft} />
       </div>
@@ -1159,7 +1175,7 @@ function DraftWorkspace() {
               key={`${selected}-${documentLoadRevision}`}
               draft={draft}
               id={selected}
-              canEdit={canEdit && !loadingDocumentFields}
+              canEdit={canEdit && !loadingDocumentFields && !refreshing}
               status={readiness.statuses[selected]}
               onChange={setDraft}
               onDirtyChange={setSectionDirty}
