@@ -7,6 +7,8 @@ insert into public.profiles(id,organization_id,role,full_name,email) values ('92
 set local role authenticated;
 select set_config('request.jwt.claim.sub','92000000-0000-4000-8000-000000000001',true);
 do $$ begin
+  begin perform public.sync_pv_psur_schedule('SECURITY-TEST-A');raise exception 'Unauthorized schedule sync allowed';exception when insufficient_privilege then null;end;
+  begin perform public.e2b_c17_assert_actor();raise exception 'Internal helper directly executable';exception when insufficient_privilege then null;end;
   insert into public.pv_signals(id,data) values('SECURITY-SIGNAL','{"status":"POTENTIAL","productId":"SECURITY-TEST-A","product":"Synthetic Product A","reaction":"Synthetic reaction"}');
   begin update public.pv_signals set data=data||'{"status":"CONFIRMED","rationale":"Forged decision"}' where id='SECURITY-SIGNAL';raise exception 'Unauthorized confirmation allowed';exception when insufficient_privilege then null;end;
   begin insert into public.pv_signals(id,data) values('SECURITY-BAD-SIGNAL','{"status":"POTENTIAL","productId":"SECURITY-TEST-B"}');raise exception 'Cross-tenant signal allowed';exception when foreign_key_violation then null;end;
@@ -14,6 +16,7 @@ do $$ begin
 end $$;
 select set_config('request.jwt.claim.sub','92000000-0000-4000-8000-000000000002',true);
 do $$ begin
+  perform public.sync_pv_psur_schedule('SECURITY-TEST-A');
   begin update public.pv_products set data=data||'{"documentDraftInputs":{"forged":"value"}}' where id='SECURITY-TEST-A';raise exception 'Forged document evidence allowed';exception when insufficient_privilege then null;end;
   update public.pv_signals set data=data||'{"status":"CONFIRMED","rationale":"Synthetic manager assessment","reviewer":"forged"}' where id='SECURITY-SIGNAL';
   update public.pv_signals set data=data||'{"closedAt":"2000-01-01","closedBy":"forged","closureRationale":"Synthetic closure rationale"}' where id='SECURITY-SIGNAL';
