@@ -170,12 +170,9 @@ export const products = {
   /** Read-only, unauthenticated lookup for the public field-associate
    *  drug picker — scoped explicitly to one company, since anon has no
    *  session-derived organization to rely on. */
-  listPublic: async (organizationId: string): Promise<CatalogDrug[]> => {
-    const { data, error } = await supabase
-      .from("pv_products")
-      .select("id,data")
-      .eq("organization_id", organizationId);
+  listPublic: async (orgSlug: string): Promise<CatalogDrug[]> => {
+    const { data, error } = await supabase.rpc("public_reporting_products", { p_slug: orgSlug });
     if (error) throw new Error(error.message);
-    return (data ?? []).map(fromRow).sort((a, b) => a.name.localeCompare(b.name));
+    return ((data ?? []) as unknown as CatalogDrug[]).sort((a, b) => a.name.localeCompare(b.name));
   },
 };

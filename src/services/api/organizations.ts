@@ -13,11 +13,7 @@ export interface PublicOrganization {
  * session required) — no new RLS needed for this lookup.
  */
 export async function getOrganizationBySlug(slug: string): Promise<PublicOrganization | null> {
-  const { data, error } = await supabase
-    .from("organizations")
-    .select("id,name,slug")
-    .eq("slug", slug)
-    .maybeSingle();
+  const { data, error } = await supabase.rpc("public_reporting_organization", { p_slug: slug });
   if (error) throw new Error(error.message);
   return (data as PublicOrganization | null) ?? null;
 }

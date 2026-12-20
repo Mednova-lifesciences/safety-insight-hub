@@ -1050,9 +1050,8 @@ def validated_draft_assessments(output: dict, sources: dict) -> list[dict]:
 @router.post("/draft-assessments")
 async def draft_assessments(request: DraftAssessmentRequest, user: AuthenticatedUser = Depends(require_permission("case.assign"))):
     from .ai_product_documents import _rest
-    # The legacy draft table has no organisation column; verify the linked
-    # product against the authenticated organisation before using its payload.
-    response = await _rest("GET", "/rest/v1/pv_psur_drafts", params={"id":"eq."+request.draft_id, "select":"data,updated_at"})
+    # Scope both the draft and linked product to the authenticated tenant.
+    response = await _rest("GET", "/rest/v1/pv_psur_drafts", params={"id":"eq."+request.draft_id, "organization_id":"eq."+user.organization_id, "select":"data,updated_at"})
     rows = response.json()
     if not rows:
         raise HTTPException(404, "Draft not found")
