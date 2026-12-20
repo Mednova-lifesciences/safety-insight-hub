@@ -720,6 +720,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const signOut = useCallback(async () => {
+    const logoutToken = getStoredToken();
     // Clear the local session FIRST so the UI is immediately
     // unauthenticated — the network cleanup below can be slow or fail
     // (e.g. backend not running), and the signed-out state must never
@@ -735,9 +736,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setStatus("unauthenticated");
     try {
       if (isApiConfigured()) {
-        await apiAuth.signout();
+        await apiAuth.signout(logoutToken);
       }
-      await supabase.auth.signOut();
+      await supabase.auth.signOut({ scope: "local" });
     } catch (error) {
       console.error("Sign out error:", error);
     }

@@ -2,10 +2,8 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
-import ipaddress
 import logging
 import re
-import socket
 import uuid
 from datetime import datetime, timezone
 from calendar import monthrange
@@ -1163,24 +1161,6 @@ async def sync_monitoring(request: MonitorRequest, user: AuthenticatedUser = Dep
     )
 
 
-def _safe_public_url(raw_url: str) -> tuple[bool, str]:
-    parsed = urlparse(raw_url)
-    if parsed.scheme not in {"http", "https"}:
-        return False, "Only HTTP or HTTPS URLs are allowed."
-    host = parsed.hostname or ""
-    if not host:
-        return False, "The URL has no valid hostname."
-    try:
-        addresses = {info[4][0] for info in socket.getaddrinfo(host, None)}
-    except socket.gaierror:
-        return False, "The hostname could not be resolved."
-    for address in addresses:
-        ip = ipaddress.ip_address(address)
-        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast:
-            return False, "Private, loopback and local-network URLs are not allowed."
-    return True, ""
-
-
 @router.get("/saved", response_model=SavedEvidenceResponse)
 async def get_saved_evidence(product_id: str, user: AuthenticatedUser = Depends(get_current_user)):
     db = get_supabase_client()
@@ -1343,28 +1323,15 @@ async def decide_external_evidence(request: EvidenceDecisionRequest, user: Authe
 
 @router.post("/article-url", response_model=ArticleUrlResponse)
 async def retrieve_article_url(request: ArticleUrlRequest, user: AuthenticatedUser = Depends(get_current_user)):
+    from ..public_article_http import fetch_public_html, UnsafeArticleURL
     original = str(request.url)
-    safe, message = _safe_public_url(original)
-    if not safe:
-        raise HTTPException(status_code=400, detail=message)
-
     try:
-        async with httpx.AsyncClient(timeout=HTTP_TIMEOUT, follow_redirects=True, headers={"User-Agent": "SafetyCore/1.0 evidence reader"}) as client:
-            response = await client.get(original)
-            final_url = str(response.url)
-            safe_final, final_message = _safe_public_url(final_url)
-            if not safe_final:
-                raise HTTPException(status_code=400, detail=final_message)
-            response.raise_for_status()
-            content_type = response.headers.get("content-type", "")
-            if "text/html" not in content_type:
-                raise HTTPException(status_code=415, detail="The URL did not return an HTML article page.")
-            html = response.text
-    except HTTPException:
-        raise
+        final_url, html = await asyncio.wait_for(fetch_public_html(str(request.url), timeout=HTTP_TIMEOUT), timeout=30)
+    except UnsafeArticleURL as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     except httpx.HTTPStatusError:
         raise HTTPException(status_code=502, detail="The source page was inaccessible or returned an error.")
-    except httpx.HTTPError:
+    except (httpx.HTTPError, asyncio.TimeoutError):
         raise HTTPException(status_code=502, detail="The source page could not be retrieved.")
 
     try:

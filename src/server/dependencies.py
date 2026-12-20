@@ -75,6 +75,11 @@ def _remember_identity(token: str, user: AuthenticatedUser) -> None:
         _identity_cache.popitem(last=False)
 
 
+def forget_cached_identity(token: str) -> None:
+    """Invalidate the per-token authorization cache on server logout."""
+    _identity_cache.pop(_token_key(token), None)
+
+
 def forget_cached_identities() -> None:
     """Drops every remembered identity. For tests, and for a sign-out that
     should not leave a minute of grace behind it."""

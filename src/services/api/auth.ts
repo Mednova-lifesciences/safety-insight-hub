@@ -124,8 +124,8 @@ export const auth = {
   /**
    * Sign out (clears stored token)
    */
-  async signout(): Promise<void> {
-    const token = getStoredToken();
+  async signout(tokenOverride?: string | null): Promise<void> {
+    const token = tokenOverride ?? getStoredToken();
     if (token) {
       try {
         await apiRequest<void>("/api/auth/signout", {

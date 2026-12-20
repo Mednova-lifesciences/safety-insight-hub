@@ -355,10 +355,20 @@ async def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(s
 
 @router.post("/signout")
 async def sign_out(credentials: HTTPAuthorizationCredentials = Depends(security)):
-    """
-    Sign out (optional - mainly for client-side cleanup)
-    Backend doesn't maintain sessions, token validity is handled by Supabase
-    """
-    # In a real system, you might revoke the token or log the logout
-    # For now, just acknowledge the request
+    """Revoke this Supabase refresh session and clear cached identity."""
+    from ..dependencies import forget_cached_identity
+    token = credentials.credentials
+    forget_cached_identity(token)
+    try:
+        async with httpx.AsyncClient(timeout=10) as client:
+            response = await client.post(
+                f"{SUPABASE_URL}/auth/v1/logout",
+                params={"scope": "local"},
+                headers={"apikey": SUPABASE_SERVICE_ROLE_KEY,
+                         "Authorization": f"Bearer {token}"},
+            )
+        if response.status_code not in (200, 204, 401, 403):
+            raise HTTPException(status_code=503, detail="Session revocation could not be verified")
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=503, detail="Session revocation could not be verified") from exc
     return {"message": "Signed out successfully"}

@@ -285,6 +285,7 @@ export interface CodingHistoryEntry {
 }
 
 export interface AuditEvent {
+  provenance?: "CLIENT_REPORTED" | "DATABASE_VERIFIED";
   id: string;
   timestamp: string;
   user: string;

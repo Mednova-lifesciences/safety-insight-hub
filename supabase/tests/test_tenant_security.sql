@@ -31,7 +31,7 @@ end $$;
 select set_config('request.jwt.claim.sub','92000000-0000-4000-8000-000000000002',true);
 do $$ declare n integer;
 begin
-  update public.pv_products set data='{"name":"Authorized edit"}' where id='SECURITY-TEST-A'; get diagnostics n=row_count;
+  update public.pv_products set data=data||'{"name":"Authorized edit"}' where id='SECURITY-TEST-A'; get diagnostics n=row_count;
   if n<>1 then raise exception 'manager valid catalog edit failed'; end if;
   update public.pv_products set data='{"name":"Tampered"}' where id='SECURITY-TEST-B'; get diagnostics n=row_count;
   if n<>0 then raise exception 'manager cross-tenant mutation allowed'; end if;
@@ -40,5 +40,6 @@ end $$;
 reset role;
 select (select count(*)=1 from public.pv_cases where organization_id='91000000-0000-4000-8000-000000000001' and data->>'workflowStep'='INTAKE' and data->>'assignedTo'='Field Associate' and data->>'product'='Synthetic Product A' and data->'reactions'->0->'codedTerm'='null'::jsonb) as public_submission_sanitized,
 (select data->>'user'='Synthetic Field' and data->>'role'='FIELD_ASSOCIATE' and occurred_at>'2026-01-01' from public.pv_audit_events where id='SECURITY-TEST-AUDIT') as audit_actor_stamped,
+(select count(*)>=1 from public.pv_audit_events where organization_id='91000000-0000-4000-8000-000000000001' and data->>'provenance'='DATABASE_VERIFIED' and data->>'entityId'='SECURITY-TEST-A') as authoritative_audit_written,
 true as all_assertions_passed;
 rollback;
