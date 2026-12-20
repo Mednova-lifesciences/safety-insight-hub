@@ -48,7 +48,7 @@ function SignupPage() {
   const [password, setPassword] = useState("");
   const [orgName, setOrgName] = useState("");
   const [orgCode, setOrgCode] = useState("");
-  const [joinRole, setJoinRole] = useState<"PV_COORDINATOR" | "FIELD_ASSOCIATE">("PV_COORDINATOR");
+
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [justCreatedOrg, setJustCreatedOrg] = useState(false);
@@ -66,7 +66,7 @@ function SignupPage() {
         name.trim(),
         mode === "CREATE_ORG"
           ? { mode, orgName: orgName.trim() }
-          : { mode, orgCode: orgCode.trim(), role: joinRole },
+          : { mode, orgCode: orgCode.trim(), role: "FIELD_ASSOCIATE" },
       );
       if (mode === "CREATE_ORG") {
         setJustCreatedOrg(true);
@@ -95,28 +95,7 @@ function SignupPage() {
           </div>
 
           <div className="space-y-3 rounded-md border border-border p-4">
-            <div>
-              <p className="label-caps">Coordinator invite code</p>
-              <div className="mt-1 flex items-center gap-2">
-                <code className="flex-1 rounded-md border border-border bg-muted px-3 py-2 text-sm">
-                  {user.organizationInviteCode}
-                </code>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => {
-                    navigator.clipboard.writeText(user.organizationInviteCode ?? "");
-                    toast.success("Code copied.");
-                  }}
-                >
-                  <Copy className="size-4" />
-                </Button>
-              </div>
-              <p className="mt-1 text-xs text-muted-foreground">
-                Coordinators and field associates both enter this on the sign-up page — they pick
-                their own role there, so this one code covers your whole team.
-              </p>
-            </div>
+            <p className="text-sm text-muted-foreground">Invite individual team members from Settings. Each invitation is valid for 24 hours and specifies their role.</p>
             <div>
               <p className="label-caps">Public reporting link</p>
               <div className="mt-1 flex items-center gap-2">
@@ -136,7 +115,7 @@ function SignupPage() {
               </div>
               <p className="mt-1 text-xs text-muted-foreground">
                 No account needed — for outside reporters with no relationship to your team. Your
-                own field associates should sign up with the invite code above instead.
+                own field associates should sign up with an individual invitation instead.
               </p>
             </div>
           </div>
@@ -228,7 +207,7 @@ function SignupPage() {
               onChange={(e) => setOrgName(e.target.value)}
             />
             <p className="text-xs text-muted-foreground">
-              You'll be this organization's PV Manager and get a code for your coordinators.
+              You'll be this organization's PV Manager and can invite your team from Settings.
             </p>
           </div>
         ) : (
@@ -244,24 +223,7 @@ function SignupPage() {
               />
               <p className="text-xs text-muted-foreground">Get this from your PV manager.</p>
             </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="joinRole">I am joining as</Label>
-              <Select
-                value={joinRole}
-                onValueChange={(v) => setJoinRole(v as "PV_COORDINATOR" | "FIELD_ASSOCIATE")}
-              >
-                <SelectTrigger id="joinRole">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="PV_COORDINATOR">{ROLE_LABELS.PV_COORDINATOR}</SelectItem>
-                  <SelectItem value="FIELD_ASSOCIATE">{ROLE_LABELS.FIELD_ASSOCIATE}</SelectItem>
-                </SelectContent>
-              </Select>
-              <p className="text-xs text-muted-foreground">
-                Same code works for both — this just sets your role in the organization.
-              </p>
-            </div>
+            <p className="text-xs text-muted-foreground">Use the email address your manager invited. Your manager assigns your role; invitations expire after 24 hours and can only be used once.</p>
           </>
         )}
 

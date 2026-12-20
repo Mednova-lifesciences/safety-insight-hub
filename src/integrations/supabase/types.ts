@@ -1333,6 +1333,8 @@ export type Database = {
       [_ in never]: never;
     };
     Functions: {
+      issue_organization_invite: { Args: { p_email: string; p_role: string }; Returns: string };
+      revoke_organization_invites: { Args: { p_email: string }; Returns: number };
       public_reporting_organization: { Args: { p_slug: string }; Returns: Json };
       public_reporting_products: { Args: { p_slug: string }; Returns: Json };
       public_reporting_submit: { Args: { p_slug: string; p_detail: Json }; Returns: string };

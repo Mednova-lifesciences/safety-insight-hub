@@ -24,11 +24,17 @@ export async function getOrganizationBySlug(slug: string): Promise<PublicOrganiz
  * it is this SECURITY DEFINER RPC, which itself only returns a value when
  * the caller is a PV_MANAGER/ADMIN of their own organization.
  */
-export async function getMyOrganizationInviteCode(): Promise<string> {
-  const { data, error } = await supabase.rpc("get_organization_invite_code");
+export async function issueOrganizationInvite(email: string, role: "PV_COORDINATOR" | "FIELD_ASSOCIATE"): Promise<string> {
+  const { data, error } = await supabase.rpc("issue_organization_invite", { p_email: email, p_role: role });
   if (error) throw new Error(error.message);
-  if (!data) throw new Error("You don't have permission to view the invite code.");
+  if (!data) throw new Error("Invitation could not be created.");
   return data;
+}
+
+export async function revokeOrganizationInvites(email: string): Promise<number> {
+  const { data, error } = await supabase.rpc("revoke_organization_invites", { p_email: email });
+  if (error) throw new Error(error.message);
+  return data ?? 0;
 }
 
 /**

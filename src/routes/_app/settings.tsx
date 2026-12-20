@@ -16,7 +16,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { ROLE_LABELS, useAuth, useCurrentUser, type ProfileDetails } from "@/lib/auth";
-import { getMyOrganizationInviteCode } from "@/services/api/organizations";
+import { issueOrganizationInvite, revokeOrganizationInvites } from "@/services/api/organizations";
 import { whatsapp, type RequiredQuestion } from "@/services/api/whatsapp";
 import { regulatoryConfig } from "@/services/api/regulatory-config";
 import { linelist as linelistApi } from "@/services/api/linelist";
@@ -342,6 +342,8 @@ function OrganizationSection() {
   const [password, setPassword] = useState("");
   const [revealing, setRevealing] = useState(false);
   const [inviteCode, setInviteCode] = useState<string | null>(null);
+  const [inviteEmail, setInviteEmail] = useState("");
+  const [inviteRole, setInviteRole] = useState<"PV_COORDINATOR" | "FIELD_ASSOCIATE">("PV_COORDINATOR");
 
   if (!user) return null;
 
@@ -374,7 +376,13 @@ function OrganizationSection() {
         </div>
 
         <div className="space-y-1.5">
-          <Label>Coordinator invite code</Label>
+          <Label>Invite a team member</Label>
+          <p className="text-xs text-muted-foreground">Single-use invitation tied to this email and role, valid for 24 hours.</p>
+          <Input type="email" placeholder="Recipient email" value={inviteEmail} onChange={(e) => { setInviteEmail(e.target.value); setInviteCode(null); }} />
+          <select className="w-full rounded border bg-background px-3 py-2 text-sm" value={inviteRole} onChange={(e) => { setInviteRole(e.target.value as "PV_COORDINATOR" | "FIELD_ASSOCIATE"); setInviteCode(null); }}>
+            <option value="PV_COORDINATOR">PV Coordinator</option>
+            <option value="FIELD_ASSOCIATE">Field Associate</option>
+          </select>
           {inviteCode ? (
             <div className="flex items-center gap-2">
               <code className="flex-1 truncate rounded-md border border-border bg-muted px-3 py-2 text-sm">
@@ -395,14 +403,14 @@ function OrganizationSection() {
             <div className="flex items-center gap-2">
               <Input
                 type="password"
-                placeholder="Enter your password to reveal"
+                placeholder="Enter your password to create invitation"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
               />
               <Button
                 size="sm"
                 variant="outline"
-                disabled={revealing || password.length === 0}
+                disabled={revealing || password.length === 0 || !inviteEmail.includes("@")}
                 onClick={async () => {
                   setRevealing(true);
                   try {
@@ -412,7 +420,7 @@ function OrganizationSection() {
                       return;
                     }
                     const code = isApiConfigured()
-                      ? await getMyOrganizationInviteCode()
+                      ? await issueOrganizationInvite(inviteEmail.trim(), inviteRole)
                       : (user.organizationInviteCode ?? "MOCK-0000");
                     setInviteCode(code);
                     setPassword("");
@@ -423,10 +431,14 @@ function OrganizationSection() {
                   }
                 }}
               >
-                <Eye className="size-4" /> Reveal
+                <Eye className="size-4" /> Create
               </Button>
             </div>
           )}
+          <Button variant="outline" size="sm" disabled={!inviteEmail.includes("@") || revealing} onClick={async () => {
+            try { await revokeOrganizationInvites(inviteEmail.trim()); setInviteCode(null); toast.success("Unused invitations revoked."); }
+            catch (error) { toast.error(error instanceof Error ? error.message : "Unable to revoke invitation."); }
+          }}>Revoke unused invitations</Button>
         </div>
       </div>
     </Section>

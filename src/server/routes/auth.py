@@ -135,21 +135,7 @@ async def _load_profile_async(user_id: str, email: str) -> tuple[UserProfile, Op
 
 @router.post("/signup")
 async def sign_up(request: SignUpRequest):
-    """
-    Sign up a new user with email/password.
-
-    CREATE_ORG mints a brand-new organization (a new public slug and a
-    private invite code) and makes the signing-up user its PV_MANAGER.
-    JOIN_ORG requires an existing organization's exact invite_code and
-    attaches the user as either a PV_COORDINATOR or a FIELD_ASSOCIATE (the
-    joiner's own choice — the same invite code works for both, the role is
-    picked on the sign-up form) — organizations are never resolved by
-    matching name text, which used to let anyone claim ADMIN on an existing
-    company by typing its name.
-
-    NAFDAC's assessor roles are deliberately unreachable here; see
-    JOINABLE_ROLES in ..roles for why.
-    """
+    """Create a new organization or redeem an email-bound, one-use invitation."""
     try:
         db = get_supabase_client()
 
@@ -159,23 +145,17 @@ async def sign_up(request: SignUpRequest):
                     status_code=status.HTTP_400_BAD_REQUEST,
                     detail="An organization code is required to join an existing organization",
                 )
-            matches = await db.query(
-                "organizations",
-                filters={"invite_code": request.org_code.strip()},
-                select="*",
+            invite = await db.query(
+                "rpc/check_organization_invite", method="POST",
+                data={"p_token": request.org_code.strip(), "p_email": request.email},
             )
+            if not invite:
+                raise HTTPException(status_code=400, detail="Invalid, expired, or already used invitation")
+            matches = await db.query("organizations", filters={"id": invite["organization_id"]}, select="id,name,slug")
             if not matches:
-                raise HTTPException(
-                    status_code=status.HTTP_404_NOT_FOUND,
-                    detail="No organization matches that code",
-                )
+                raise HTTPException(status_code=400, detail="Invalid invitation")
             organization = matches[0]
-            # Re-validated here as well as by the Literal above: the
-            # fallback must never silently upgrade an unrecognised value
-            # into something privileged.
-            new_member_role = (
-                request.role if request.role in JOINABLE_ROLES else "PV_COORDINATOR"
-            )
+            new_member_role = invite["role"]
         else:
             organization = await _create_organization_with_unique_codes(
                 db, request.organization_name or f"{request.email}'s Organization"
@@ -213,17 +193,19 @@ async def sign_up(request: SignUpRequest):
                 detail="User creation failed"
             )
 
-        await db.query(
-            "profiles",
-            method="POST",
-            data={
-                "id": user_id,
-                "organization_id": organization["id"],
-                "full_name": request.name,
-                "email": request.email,
-                "role": new_member_role,
-            },
-        )
+        if request.mode == "JOIN_ORG":
+            redeemed = await db.query(
+                "rpc/redeem_organization_invite", method="POST",
+                data={"p_token": request.org_code.strip(), "p_email": request.email,
+                      "p_user_id": user_id, "p_name": request.name},
+            )
+            new_member_role = redeemed["role"]
+        else:
+            await db.query(
+                "profiles", method="POST",
+                data={"id": user_id, "organization_id": organization["id"],
+                      "full_name": request.name, "email": request.email, "role": new_member_role},
+            )
         profile = UserProfile(
             user_id=user_id,
             email=request.email,
@@ -234,8 +216,7 @@ async def sign_up(request: SignUpRequest):
         # The invite code is a credential — only ever return it to the
         # person creating the organization, never to someone joining it.
         organization_payload = dict(organization)
-        if request.mode == "JOIN_ORG":
-            organization_payload.pop("invite_code", None)
+        organization_payload.pop("invite_code", None)
 
         return AuthResponse(
             access_token=access_token,
@@ -254,7 +235,7 @@ async def sign_up(request: SignUpRequest):
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"Sign up error: {str(e)}")
+        logger.error("Sign up failed: %s", type(e).__name__)
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Sign up failed"
