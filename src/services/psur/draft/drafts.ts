@@ -481,6 +481,7 @@ export const psurDrafts = {
       manualCaseIds,
       manualCaseReason: manualCaseIds.length ? manualCaseReason : undefined,
       facts: undefined,
+      evidenceSnapshot: undefined,
       sections: clearDataReviewMarks(draft.sections),
       updatedAt: new Date().toISOString(),
     };
