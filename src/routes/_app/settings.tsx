@@ -16,7 +16,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { ROLE_LABELS, useAuth, useCurrentUser, type ProfileDetails } from "@/lib/auth";
-import { getMyOrganizationInviteCode, deleteMyOrganization } from "@/services/api/organizations";
+import { getMyOrganizationInviteCode } from "@/services/api/organizations";
 import { whatsapp, type RequiredQuestion } from "@/services/api/whatsapp";
 import { regulatoryConfig } from "@/services/api/regulatory-config";
 import { linelist as linelistApi } from "@/services/api/linelist";
@@ -82,7 +82,7 @@ export const Route = createFileRoute("/_app/settings")({
   component: SettingsPage,
 });
 
-const DELETE_CONFIRMATION_PHRASE = "delete my project";
+
 
 /**
  * Name, email and personal details, saved together.
@@ -434,84 +434,13 @@ function OrganizationSection() {
 }
 
 function DangerZone() {
-  const user = useCurrentUser();
-  const { signOut } = useAuth();
-  const navigate = useNavigate();
-  const [confirmText, setConfirmText] = useState("");
-  const [deleting, setDeleting] = useState(false);
-
-  if (!user) return null;
-
   return (
-    <section className="overflow-hidden rounded-md border border-destructive/40 bg-destructive/5">
-      <div className="border-b border-destructive/30 px-4 py-3">
-        <h2 className="flex items-center gap-2 text-sm font-semibold text-destructive">
-          <AlertTriangle className="size-4" /> Danger zone
-        </h2>
-        <p className="mt-0.5 text-xs text-muted-foreground">
-          Destructive, organization-wide actions. There is no undo.
-        </p>
-      </div>
-      <div className="flex flex-wrap items-center justify-between gap-3 p-4">
-        <div>
-          <p className="text-sm font-medium">Delete this organization</p>
-          <p className="text-xs text-muted-foreground">
-            Permanently deletes {user.organisation}, every case, drug, and audit record, and removes
-            every team member's access.
-          </p>
-        </div>
-        <AlertDialog>
-          <AlertDialogTrigger asChild>
-            <Button variant="destructive" size="sm">
-              Delete organization
-            </Button>
-          </AlertDialogTrigger>
-          <AlertDialogContent>
-            <AlertDialogHeader>
-              <AlertDialogTitle>Delete {user.organisation}?</AlertDialogTitle>
-              <AlertDialogDescription>
-                This permanently deletes the organization, every case, the drug catalog, the audit
-                trail, and every team member's access. <strong>This cannot be undone.</strong> Type{" "}
-                <strong>{DELETE_CONFIRMATION_PHRASE}</strong> to confirm.
-              </AlertDialogDescription>
-            </AlertDialogHeader>
-            <Input
-              autoFocus
-              value={confirmText}
-              onChange={(e) => setConfirmText(e.target.value)}
-              placeholder={DELETE_CONFIRMATION_PHRASE}
-            />
-            <AlertDialogFooter>
-              <AlertDialogCancel onClick={() => setConfirmText("")}>Cancel</AlertDialogCancel>
-              <AlertDialogAction
-                disabled={
-                  confirmText.trim().toLowerCase() !== DELETE_CONFIRMATION_PHRASE || deleting
-                }
-                className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-                onClick={async (e) => {
-                  e.preventDefault();
-                  setDeleting(true);
-                  try {
-                    if (isApiConfigured()) {
-                      await deleteMyOrganization();
-                    }
-                    toast.success("Organization deleted.");
-                    await signOut();
-                    navigate({ to: "/", replace: true });
-                  } catch (err) {
-                    toast.error(
-                      err instanceof Error ? err.message : "Could not delete the organization.",
-                    );
-                    setDeleting(false);
-                  }
-                }}
-              >
-                {deleting ? "Deleting…" : "Permanently delete"}
-              </AlertDialogAction>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
-      </div>
+    <section className="rounded-md border border-border p-4">
+      <h2 className="text-sm font-semibold">Organization retention</h2>
+      <p className="mt-1 text-xs text-muted-foreground">
+        Safety records and audit history cannot be permanently deleted from this workspace.
+        Contact MedNova support to request a controlled organization closure and retention review.
+      </p>
     </section>
   );
 }
