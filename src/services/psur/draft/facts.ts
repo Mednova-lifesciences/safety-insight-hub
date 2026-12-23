@@ -59,17 +59,29 @@ export interface LineListingRow {
 }
 
 export interface SignalFact {
+  id?: string | undefined;
+  reference?: string | undefined;
+  reviewer?: string | undefined;
+  detectedAt?: string | undefined;
+  timing?: "IN_INTERVAL" | "PRE_EXISTING" | "AFTER_DLP" | "UNKNOWN" | undefined;
+  sourceUrl?: string | undefined;
+  sourceTitle?: string | undefined;
+  publicationDate?: string | undefined;
+  documentReference?: string | undefined;
   /** The product as the signal record names it. */
   product: string;
   /** Where the signal was detected. */
-  origin: "Case data" | "Literature";
+  origin: "Case data" | "Literature" | "Validated line list" | "Product document";
   reaction: string;
   status: Signal["status"];
   method: string;
-  detectionPeriod: string;
+  detectionPeriod?: string;
   caseCount: number;
   rationale?: string | undefined;
   decidedAt?: string | undefined;
+  closedAt?: string | undefined;
+  closedBy?: string | undefined;
+  closureRationale?: string | undefined;
 }
 
 export interface LiteratureHit {
@@ -80,8 +92,16 @@ export interface LiteratureHit {
   sourceUrl?: string | undefined;
   sourceType?: string | undefined;
   jurisdiction?: string | undefined;
-  psurInclusionStatus?: "PENDING_REVIEW" | "INCLUDE_IN_PSUR" | "EXCLUDE_FROM_PSUR" | "CONTEXTUAL_EVIDENCE" | undefined;
-  signalStatus?: "NOT_ASSESSED" | "POTENTIAL" | "UNDER_ASSESSMENT" | "ACCEPTED" | "NOT_VALIDATED" | "MONITOR" | undefined;
+  psurInclusionStatus?:
+    "PENDING_REVIEW" | "INCLUDE_IN_PSUR" | "EXCLUDE_FROM_PSUR" | "CONTEXTUAL_EVIDENCE" | undefined;
+  signalStatus?:
+    | "NOT_ASSESSED"
+    | "POTENTIAL"
+    | "UNDER_ASSESSMENT"
+    | "ACCEPTED"
+    | "NOT_VALIDATED"
+    | "MONITOR"
+    | undefined;
 }
 
 export interface ClusterFact {
@@ -124,6 +144,26 @@ export function namesProduct(signalProduct: string | undefined, drugName: string
   return new RegExp(`(^|[^a-z0-9])${escaped}($|[^a-z0-9])`, "i").test(norm(signalProduct));
 }
 
+function signalDetectionDate(signal: Signal): string | undefined {
+  const detected =
+    signal.detectedAt?.slice(0, 10) || signal.detectionPeriod?.match(/\b\d{4}-\d{2}-\d{2}\b/)?.[0];
+  if (!detected || !/^\d{4}-\d{2}-\d{2}$/.test(detected)) return undefined;
+  const parsed = new Date(`${detected}T00:00:00Z`);
+  return !Number.isNaN(parsed.valueOf()) && parsed.toISOString().slice(0, 10) === detected
+    ? detected
+    : undefined;
+}
+
+function signalTiming(
+  signal: Signal,
+  start: string,
+  dlp: string,
+): NonNullable<SignalFact["timing"]> {
+  const detected = signalDetectionDate(signal);
+  if (!detected) return "UNKNOWN";
+  return detected > dlp ? "AFTER_DLP" : detected <= start ? "PRE_EXISTING" : "IN_INTERVAL";
+}
+
 export function isProductCase(c: CaseRecord, drug: Pick<CatalogDrug, "id" | "name">): boolean {
   if (c.productId) return c.productId === drug.id;
   return norm(c.product) === norm(drug.name);
@@ -140,43 +180,30 @@ function tally(cases: CaseRecord[]): Tally {
   };
 }
 
-function reactionOf(c: CaseRecord): { term: string; coded: boolean } {
-  const coded = c.reactions?.[0]?.codedTerm?.term;
-  return coded ? { term: coded, coded: true } : { term: c.reaction, coded: false };
+function reactionsOf(c: CaseRecord, meddra?: MeddraLookup): { term: string; coded: boolean; soc?: string }[] {
+  if (!c.reactions?.length) return [{ term: c.reaction, coded: false }];
+  return c.reactions.map(r => {
+    const coded = r.codedTerm?.dictionary === "MedDRA" ? r.codedTerm : undefined;
+    const hit = coded?.code ? meddra?.get(coded.code) : undefined;
+    return hit ? { term: hit.preferredTerm, coded: true, soc: hit.soc }
+      : { term: coded?.term || r.reportedTerm, coded: !!coded };
+  });
 }
-
-/** The preferred term and primary SOC of a MedDRA lowest level term. */
 export type MeddraLookup = Map<string, { preferredTerm: string; soc: string }>;
-
-/** MedDRA LLT codes of the coded reactions in these cases (for the lookup). */
 export function codedReactionCodes(cases: CaseRecord[]): string[] {
-  const codes = new Set<string>();
-  for (const c of cases) {
-    const t = c.reactions?.[0]?.codedTerm;
-    if (t?.dictionary === "MedDRA" && t.code) codes.add(t.code);
-  }
-  return [...codes];
-}
-
-function tabulatedReaction(
-  c: CaseRecord,
-  meddra: MeddraLookup | undefined,
-): { term: string; coded: boolean; soc?: string } {
-  const r = reactionOf(c);
-  const code = c.reactions?.[0]?.codedTerm?.code;
-  const hit = r.coded && code ? meddra?.get(code) : undefined;
-  return hit ? { term: hit.preferredTerm, coded: true, soc: hit.soc } : r;
+  return [...new Set(cases.flatMap(c => (c.reactions ?? []).flatMap(r =>
+    r.codedTerm?.dictionary === "MedDRA" && r.codedTerm.code ? [r.codedTerm.code] : [])))];
 }
 
 function lineRow(c: CaseRecord): LineListingRow {
-  const r = reactionOf(c);
+  const rs = reactionsOf(c);
   return {
     caseId: c.id,
     receivedDate: c.receivedDate,
     sex: c.patient?.sex && c.patient.sex !== "UNKNOWN" ? c.patient.sex : undefined,
     age: c.patient?.age || undefined,
-    reaction: r.term,
-    coded: r.coded,
+    reaction: rs.map(r=>r.term).join("; "),
+    coded: rs.every(r=>r.coded),
     onsetDate: c.reactions?.[0]?.onsetDate || undefined,
     seriousness: c.seriousness,
     criteria: c.reportedSeriousnessCriteria ?? [],
@@ -218,10 +245,13 @@ export function buildDraftFacts(input: {
 
   const rows = new Map<string, ReactionRow>();
   for (const c of cumulativeCases) {
-    const r = tabulatedReaction(c, input.meddra);
+    const seen = new Set<string>();
+    for (const r of reactionsOf(c, input.meddra)) {
     // Coded and uncoded rows stay apart: a MedDRA term and raw reported text
     // are not the same thing, even when they read alike.
     const key = `${r.coded ? "C" : "U"}:${norm(r.term)}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
     const row = rows.get(key) ?? {
       term: r.term,
       coded: r.coded,
@@ -241,15 +271,17 @@ export function buildDraftFacts(input: {
       if (serious) row.intervalSerious++;
     }
     rows.set(key, row);
+    }
   }
 
   const reg = input.registrations.find(
     (r) =>
-      r.status === "ACTIVE" && (r.productId === drug.id || norm(r.productName) === norm(drug.name)),
+      r.status === "ACTIVE" && (r.productId ? r.productId === drug.id : norm(r.productName) === norm(drug.name)),
   );
 
   const productSignals = input.signals.filter(
-    (s) => s.source !== "LINE_LIST" && namesProduct(s.product, drug.name),
+    (s) =>
+      (s.productId ? s.productId === drug.id : namesProduct(s.product, drug.name)),
   );
 
   const channels = new Map<string, number>();
@@ -285,19 +317,33 @@ export function buildDraftFacts(input: {
       (a, b) =>
         b.interval - a.interval || b.cumulative - a.cumulative || a.term.localeCompare(b.term),
     ),
-    uncodedInInterval: intervalCases.filter((c) => !reactionOf(c).coded).length,
+    uncodedInInterval: intervalCases.filter((c) => reactionsOf(c).some(r => !r.coded)).length,
     lineListing: intervalCases.map(lineRow),
     lateBreaking: late.map(lineRow),
     signals: productSignals.map((s) => ({
+      id: s.id,
+      reference: s.reference,
+      reviewer: s.reviewer ?? undefined,
+      detectedAt: signalDetectionDate(s),
+      timing: signalTiming(s, periodStart, dlp),
+      sourceUrl: s.literature?.sourceUrl,
+      sourceTitle:
+        s.literature && (s.literature.psurInclusionStatus === "INCLUDE_IN_PSUR" || s.literature.psurInclusionStatus === "CONTEXTUAL_EVIDENCE")
+          ? s.literature.headline : undefined,
+      publicationDate: s.literature?.publicationDate,
+      documentReference: s.documentEvidence ? [`Document ${s.documentEvidence.documentId}`, `Version ${s.documentEvidence.documentVersionId}`, s.documentEvidence.pageNumber ? `Page ${s.documentEvidence.pageNumber}` : "", s.documentEvidence.sectionReference, `Promotion note: ${s.documentEvidence.reviewerNote}`].filter(Boolean).join(" | ") : undefined,
       product: s.product,
-      origin: s.literature ? ("Literature" as const) : ("Case data" as const),
+      origin: s.literature ? ("Literature" as const) : s.source === "LINE_LIST" ? ("Validated line list" as const) : s.source === "DOCUMENT" ? ("Product document" as const) : ("Case data" as const),
       reaction: s.reaction,
       status: s.status,
       method: s.detectionMethod,
-      detectionPeriod: s.detectionPeriod,
+      detectionPeriod: s.detectionPeriod?.trim() || "Not recorded",
       caseCount: s.caseCount,
       rationale: s.rationale ?? undefined,
       decidedAt: s.decidedAt ?? undefined,
+      closedAt: s.closedAt,
+      closedBy: s.closedBy,
+      closureRationale: s.closureRationale,
     })),
     clusters: caseClusters(intervalCases, false).map((f) => ({
       kind: f.kind === "BATCH" ? "BATCH" : "BRANCH",
@@ -310,7 +356,11 @@ export function buildDraftFacts(input: {
       .filter((s) => s.literature)
       .filter((s) => {
         const inclusion = s.literature!.psurInclusionStatus;
-        return inclusion === undefined || inclusion === "INCLUDE_IN_PSUR" || inclusion === "CONTEXTUAL_EVIDENCE";
+        return (
+          inclusion === undefined ||
+          inclusion === "INCLUDE_IN_PSUR" ||
+          inclusion === "CONTEXTUAL_EVIDENCE"
+        );
       })
       .map((s) => ({
         publication: s.literature!.publication,
@@ -321,7 +371,16 @@ export function buildDraftFacts(input: {
         sourceType: s.literature!.sourceType,
         jurisdiction: s.literature!.jurisdiction,
         psurInclusionStatus: s.literature!.psurInclusionStatus,
-        signalStatus: s.status === "CONFIRMED" ? "ACCEPTED" : s.status === "REFUTED" ? "NOT_VALIDATED" : s.status === "MONITOR" ? "MONITOR" : s.status === "UNDER_REVIEW" ? "UNDER_ASSESSMENT" : "POTENTIAL",
+        signalStatus:
+          s.status === "CONFIRMED"
+            ? "ACCEPTED"
+            : s.status === "REFUTED"
+              ? "NOT_VALIDATED"
+              : s.status === "MONITOR"
+                ? "MONITOR"
+                : s.status === "UNDER_REVIEW"
+                  ? "UNDER_ASSESSMENT"
+                  : "POTENTIAL",
       })),
     byChannel: [...channels.entries()]
       .map(([name, count]) => ({ name, count }))

@@ -2,7 +2,6 @@ import { cn } from "@/lib/utils";
 import { useState, type ReactNode } from "react";
 import {
   AlertTriangle,
-  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   CircleDashed,
@@ -266,27 +265,21 @@ export function BackendUnavailable({ error }: { error: Error }) {
         <div className="space-y-1">
           <p className="text-sm font-semibold text-foreground">
             {notConfigured
-              ? "Backend not connected"
+              ? "Service temporarily unavailable"
               : sessionLapsed
                 ? "Session expired"
-                : "Backend request failed"}
+                : "Unable to load this information"}
           </p>
           <p className="text-sm text-muted-foreground">
-            {sessionLapsed ? SESSION_LAPSED_MESSAGE : error.message}
+            {sessionLapsed
+              ? SESSION_LAPSED_MESSAGE
+              : "Please try again. If this continues, contact your platform administrator."}
           </p>
           {sessionLapsed ? (
             <p className="pt-1">
               <a href="/auth" className="text-sm font-medium underline underline-offset-2">
                 Sign in again →
               </a>
-            </p>
-          ) : null}
-          {notConfigured ? (
-            <p className="text-xs text-muted-foreground">
-              Clone this project locally, run the FastAPI service that exposes the{" "}
-              <code className="mono-num">pv_assist</code> modules, and set{" "}
-              <code className="mono-num">VITE_PV_API_BASE_URL</code>. No results are shown until a
-              real response is received.
             </p>
           ) : null}
         </div>
@@ -296,11 +289,7 @@ export function BackendUnavailable({ error }: { error: Error }) {
 }
 
 export function SourceTag({ source }: { source: "live" | "demo" }) {
-  return source === "live" ? (
-    <StatusPill tone="success" icon={<CheckCircle2 className="size-3" />}>
-      Backend result
-    </StatusPill>
-  ) : (
+  return source === "live" ? null : (
     <StatusPill tone="info" icon={<Info className="size-3" />}>
       Demo data
     </StatusPill>

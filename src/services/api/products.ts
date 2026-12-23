@@ -9,12 +9,22 @@ export interface CatalogDrug {
   strength?: string | undefined;
   doseUnit?: string | undefined;
   route?: string | undefined;
+  packSize?: string | undefined;
+  dosageForm?: string | undefined;
+  manufacturer?: string | undefined;
   /** Marketing authorisation holder — whoever holds the NAFDAC registration. */
   holder?: string | undefined;
   /** The organisation itself holds the registration (e.g. a private label). */
   ownBrand?: boolean | undefined;
   /** PSUR schedule, for own-brand products. */
   psur?: PsurSchedule | undefined;
+  nafdacRegistrationNumber?: string | undefined;
+  sourceReportedStatus?: string | undefined;
+  approvalDate?: string | undefined;
+  expiryDate?: string | undefined;
+  sourceUrl?: string | undefined;
+  /** Presentation-only provenance for schedules supplied by the Oxus demo overlay. */
+  psurScheduleSource?: "EXISTING_DRAFT" | "ILLUSTRATIVE" | undefined;
 }
 
 export interface PsurSchedule {
@@ -38,6 +48,12 @@ export interface CatalogDrugInput {
   strength?: string | undefined;
   doseUnit?: string | undefined;
   route?: string | undefined;
+  packSize?: string | undefined;
+  dosageForm?: string | undefined;
+  manufacturer?: string | undefined;
+  nafdacRegistrationNumber?: string | undefined;
+  approvalDate?: string | undefined;
+  expiryDate?: string | undefined;
   holder?: string | undefined;
   ownBrand?: boolean | undefined;
   psur?: PsurSchedule | undefined;
@@ -154,12 +170,9 @@ export const products = {
   /** Read-only, unauthenticated lookup for the public field-associate
    *  drug picker — scoped explicitly to one company, since anon has no
    *  session-derived organization to rely on. */
-  listPublic: async (organizationId: string): Promise<CatalogDrug[]> => {
-    const { data, error } = await supabase
-      .from("pv_products")
-      .select("id,data")
-      .eq("organization_id", organizationId);
+  listPublic: async (orgSlug: string): Promise<CatalogDrug[]> => {
+    const { data, error } = await supabase.rpc("public_reporting_products", { p_slug: orgSlug });
     if (error) throw new Error(error.message);
-    return (data ?? []).map(fromRow).sort((a, b) => a.name.localeCompare(b.name));
+    return ((data ?? []) as unknown as CatalogDrug[]).sort((a, b) => a.name.localeCompare(b.name));
   },
 };

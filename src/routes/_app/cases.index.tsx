@@ -148,7 +148,7 @@ function CaseWorkbench() {
     } catch (err) {
       toast.error(
         isNotConfigured(err)
-          ? "Backend not connected — nothing was exported."
+          ? "Service temporarily unavailable — nothing was exported."
           : err instanceof Error
             ? err.message
             : "Could not export these cases.",

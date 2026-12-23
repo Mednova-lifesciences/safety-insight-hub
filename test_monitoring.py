@@ -1,9 +1,18 @@
+import asyncio
+from unittest.mock import patch
+
+import httpx
 import pytest
 
+from src.server.routes import monitoring
 from src.server.routes.monitoring import (
     EvidenceRecord,
     _deduplicate,
+    _ema_search,
+    _healthcanada_search,
+    _mhra_search,
     _safe_public_url,
+    _tga_search,
 )
 
 
@@ -48,3 +57,82 @@ def test_ssrf_guard_rejects_local_or_unsupported_urls(url: str):
     safe, message = _safe_public_url(url)
     assert safe is False
     assert message
+
+
+class FakeAsyncClient:
+    def __init__(self, response: httpx.Response):
+        self.response = response
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *_args):
+        return None
+
+    async def get(self, *_args, **_kwargs):
+        return self.response
+
+
+@pytest.mark.parametrize(
+    ("adapter", "url", "body", "expected_source"),
+    [
+        (
+            _ema_search,
+            "https://www.ema.europa.eu/en/news",
+            '<html><a href="/en/news/dolutegravir-safety-update">Dolutegravir safety update</a></html>',
+            "EMA",
+        ),
+        (
+            _mhra_search,
+            "https://www.gov.uk/drug-device-alerts.atom",
+            '<feed xmlns="http://www.w3.org/2005/Atom"><entry><id>tag:gov.uk,2026:alert</id><title>Dolutegravir safety alert</title><summary>Updated safety information for dolutegravir.</summary><link href="https://www.gov.uk/alert"/><updated>2026-12-15T00:00:00Z</updated></entry></feed>',
+            "MHRA",
+        ),
+        (
+            _tga_search,
+            "https://www.tga.gov.au/search",
+            '<html><a href="/news/dolutegravir">Dolutegravir safety update</a></html>',
+            "TGA",
+        ),
+        (
+            _healthcanada_search,
+            "https://recalls-rappels.canada.ca/en/search/site",
+            '<html><a href="/en/alert-recall/dolutegravir">Dolutegravir recall notice</a></html>',
+            "Health Canada",
+        ),
+    ],
+)
+def test_international_adapters_parse_matching_public_records(adapter, url, body, expected_source):
+    response = httpx.Response(200, text=body, request=httpx.Request("GET", url))
+    fake_client = FakeAsyncClient(response)
+    with patch.object(monitoring.httpx, "AsyncClient", return_value=fake_client):
+        records, status = asyncio.run(adapter("dolutegravir", ["dolutegravir", "lamivudine"]))
+
+    assert status.source == expected_source
+    assert status.status == "OPERATIONAL"
+    assert len(records) == 1
+    assert "dolutegravir" in records[0].title.lower()
+
+
+def test_actionable_monitoring_filters_irrelevant_uncertain_and_out_of_interval():
+    from src.server.routes.monitoring import is_actionable_monitoring_record
+    record = evidence("ngc", pmid="123").model_copy(update={"match_class": "STRONG_POTENTIAL", "publication_date": "2020-Dec"})
+    assert is_actionable_monitoring_record(record, "2019-01-31", "2024-01-30")
+    assert not is_actionable_monitoring_record(record.model_copy(update={"match_class": "IRRELEVANT"}))
+    assert not is_actionable_monitoring_record(record.model_copy(update={"match_class": "UNCERTAIN"}))
+    assert not is_actionable_monitoring_record(record.model_copy(update={"publication_date": "2024-Feb"}), "2019-01-31", "2024-01-30")
+    assert not is_actionable_monitoring_record(record.model_copy(update={"publication_date": "2018"}), "2019-01-31", "2024-01-30")
+
+def test_fda_field_search_and_dates_and_errors():
+    from src.server.routes.monitoring import _fda_query, _fda_date, _fda_failure
+    query = _fda_query("NGC", ["Diphenhydramine", "Ammonium chloride"], ["patient.drug.medicinalproduct"], "receiptdate", "2019-01-31", "2024-01-30")
+    assert 'patient.drug.medicinalproduct:"Diphenhydramine"' in query
+    assert 'receiptdate:[20190131 TO 20240130]' in query
+    assert '"NGC"' not in query
+    assert _fda_date("20200131") == "2020-01-31"
+    assert _fda_date("20200231") is None
+    req = httpx.Request("GET", "https://api.fda.gov/drug/event.json")
+    no_matches = httpx.Response(404, json={"error":{"code":"NOT_FOUND","message":"No matches found!"}}, request=req)
+    failure = httpx.Response(404, json={"error":{"code":"NOT_FOUND","message":"Missing endpoint"}}, request=req)
+    assert _fda_failure("FDA", httpx.HTTPStatusError("404", request=req, response=no_matches)).status == "OPERATIONAL"
+    assert _fda_failure("FDA", httpx.HTTPStatusError("404", request=req, response=failure)).status == "TEMPORARILY_UNAVAILABLE"

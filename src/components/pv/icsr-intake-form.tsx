@@ -540,7 +540,7 @@ function IcsrIntakeFormFields({
     } catch (err) {
       toast.error(
         isNotConfigured(err)
-          ? "Backend not connected — the case was not created. Connect the FastAPI layer to persist ICSRs."
+          ? "Service temporarily unavailable — the case was not created. Please try again."
           : "The case could not be created. Nothing was saved.",
       );
     } finally {
@@ -552,7 +552,7 @@ function IcsrIntakeFormFields({
     <>
       <PageHeader
         title="ICSR Intake"
-        description="Capture the information required to establish a valid individual case safety report. Nothing is saved until the backend confirms creation."
+        description="Capture the information required for an individual case safety report. Review the details, then submit to save the case."
       />
 
       <div className="space-y-4 p-6">
@@ -563,6 +563,7 @@ function IcsrIntakeFormFields({
           it yourself.
         </p>
 
+        {!fixedIntake && user ? (
         <Section
           title="Extract from an image"
           description="Upload a scanned form, handwritten note, or supporting document. OpenAI extracts what it can confidently read into the fields below — review and correct everything before submitting."
@@ -618,6 +619,8 @@ function IcsrIntakeFormFields({
           ) : null}
         </Section>
 
+        ) : null}
+
         <Section title="Workflow" description="Where this report goes after submission.">
           <ol className="flex flex-wrap items-center gap-2 text-sm">
             {PIPELINE.map((s, i) => (
@@ -641,8 +644,8 @@ function IcsrIntakeFormFields({
         </Section>
 
         <Section
-          title="Additional fields detected"
-          description="These fields were found in the source document but are not part of the standard ICSR fields. Review, edit, or remove them — nothing here is required to submit."
+          title={fixedIntake ? "Additional report details" : "Additional fields detected"}
+          description={fixedIntake ? "Add optional information not captured by the standard fields." : "These fields were found in the source document but are not part of the standard ICSR fields. Review, edit, or remove them — nothing here is required to submit."}
         >
           <div className="space-y-2">
             {dynamicFields.map((field) => {

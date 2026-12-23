@@ -96,10 +96,22 @@ export function isScheduleComplete(s: PsurSchedule | undefined): s is PsurSchedu
   );
 }
 
+export function missingScheduleFields(schedule: PsurSchedule | undefined): string[] {
+  const missing: string[] = [];
+  if (!schedule?.intervalMonths || !PSUR_INTERVALS.includes(schedule.intervalMonths as 6 | 12 | 36 | 60)) missing.push("approved reporting interval");
+  if (!schedule?.ibd && !schedule?.lastDlp) {
+    if (!schedule?.ibdUnavailableReason?.trim()) missing.push("why IBD is unavailable");
+    if (!schedule?.manualPeriod?.startDate) missing.push("initial reporting period start");
+    if (!schedule?.manualPeriod?.dlp) missing.push("initial period DLP");
+    if (!schedule?.manualPeriod?.rationale?.trim()) missing.push("reporting-period rationale");
+  }
+  return missing;
+}
+
 export function calendarEntry(drug: CatalogDrug, today: string): CalendarEntry {
   const s = drug.psur;
   if (!isScheduleComplete(s)) {
-    return { drug, status: "NOT_SET_UP", label: "Schedule not set up" };
+    return { drug, status: "NOT_SET_UP", label: "Schedule incomplete" };
   }
   const interval = s.intervalMonths;
   let nextDlp: string | undefined;

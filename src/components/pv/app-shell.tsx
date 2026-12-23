@@ -1,3 +1,4 @@
+import "./optical-dashboard.css";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import {
   Activity,
@@ -16,6 +17,7 @@ import {
   Gauge,
   LayoutDashboard,
   LogOut,
+  Menu,
   MessageCircle,
   MessageSquare,
   Newspaper,
@@ -107,7 +109,7 @@ export const NAV: NavGroup[] = [
         label: "Inbound intake",
         icon: MessageSquare,
         permission: "intake.manage",
-        hiddenForRoles: ASSESSOR_ROLES,
+        hiddenForRoles: [...ASSESSOR_ROLES, "PV_MANAGER"],
       },
       {
         to: "/whatsapp-intake",
@@ -141,7 +143,7 @@ export const NAV: NavGroup[] = [
         to: "/branches",
         label: "Branches",
         icon: Store,
-        permission: "team.view",
+        permission: "case.view",
         hiddenForRoles: ASSESSOR_ROLES,
       },
       {
@@ -210,7 +212,7 @@ export const NAV: NavGroup[] = [
         label: "Quality control",
         icon: ShieldCheck,
         permission: "case.view",
-        hiddenForRoles: ASSESSOR_ROLES,
+        hiddenForRoles: [...ASSESSOR_ROLES, "FIELD_ASSOCIATE"],
       },
       {
         to: "/oversight",
@@ -221,10 +223,10 @@ export const NAV: NavGroup[] = [
       },
       {
         to: "/literature",
-        label: "Literature screening",
+        label: "Literature monitoring",
         icon: Newspaper,
         permission: "signal.view",
-        hiddenForRoles: [...ASSESSOR_ROLES, "PV_MANAGER"],
+        hiddenForRoles: ASSESSOR_ROLES,
       },
       {
         to: "/signals",
@@ -273,8 +275,12 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   if (!user) return null;
 
+  const opticalDashboard =
+    (pathname === "/dashboard" || pathname === "/line-list") &&
+    (user.role === "REVIEW_OFFICER" || user.role === "EVALUATOR" || user.role === "PEER_REVIEWER");
+
   return (
-    <div className="flex min-h-screen bg-background">
+    <div className={cn("flex min-h-screen bg-background", opticalDashboard && "optical-workspace")}>
       <aside className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground lg:flex">
         <Link
           to="/dashboard"
@@ -305,6 +311,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                       <li key={item.to}>
                         <Link
                           to={item.to}
+                          aria-current={active ? "page" : undefined}
                           className={cn(
                             "flex items-center gap-2.5 rounded-md px-2 py-1.5 text-sm transition-colors",
                             active
@@ -339,17 +346,43 @@ export function AppShell({ children }: { children: ReactNode }) {
 
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="sticky top-0 z-30 flex flex-wrap items-center gap-3 border-b border-border bg-card/95 px-4 py-2.5 backdrop-blur">
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" size="sm" className="lg:hidden" aria-label="Open navigation">
+                <Menu className="size-5" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" className="max-h-[75vh] w-64 overflow-y-auto">
+              {NAV.map((group) => {
+                const items = group.items.filter(
+                  (i) =>
+                    (!i.permission || can(i.permission)) && !i.hiddenForRoles?.includes(user.role),
+                );
+                return items.length ? (
+                  <div key={group.label}>
+                    <DropdownMenuLabel>{group.label}</DropdownMenuLabel>
+                    {items.map((item) => (
+                      <DropdownMenuItem key={item.to} asChild>
+                        <Link to={item.to}>
+                          <item.icon className="size-4" />
+                          {item.roleLabels?.[user.role] ?? item.label}
+                        </Link>
+                      </DropdownMenuItem>
+                    ))}
+                  </div>
+                ) : null;
+              })}
+            </DropdownMenuContent>
+          </DropdownMenu>
           <Link to="/dashboard" className="flex items-center gap-2 lg:hidden">
             <ShieldCheck className="size-5 text-primary" />
             <span className="text-sm font-semibold">MedNova PV Assist</span>
           </Link>
 
           <div className="flex items-center gap-2">
-            {backendConnected ? (
-              <StatusPill tone="success">Backend connected</StatusPill>
-            ) : (
-              <StatusPill tone="warning">Backend not connected</StatusPill>
-            )}
+            {user.organizationSlug === "pharma-demo" ? (
+              <StatusPill tone="info">Oxus Pharma Ltd · NAFDAC catalog</StatusPill>
+            ) : null}
             {!backendConnected ? (
               <label className="flex items-center gap-2 text-xs text-muted-foreground">
                 <Switch
@@ -415,6 +448,26 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
         </header>
 
+        {opticalDashboard ? (
+          <nav aria-label="Workspace navigation" className="optical-mobile-nav lg:hidden">
+            {NAV.flatMap((group) => group.items)
+              .filter(
+                (item) =>
+                  (!item.permission || can(item.permission)) &&
+                  !item.hiddenForRoles?.includes(user.role),
+              )
+              .map((item) => (
+                <Link
+                  key={item.to}
+                  to={item.to}
+                  aria-current={pathname === item.to ? "page" : undefined}
+                >
+                  <item.icon className="size-4 shrink-0" />
+                  {item.roleLabels?.[user.role] ?? item.label}
+                </Link>
+              ))}
+          </nav>
+        ) : null}
         <main className="min-w-0 flex-1">{children}</main>
       </div>
     </div>

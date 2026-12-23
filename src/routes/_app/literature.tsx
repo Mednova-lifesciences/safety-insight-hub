@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { ChevronRight, Download, Newspaper, ScanSearch, Sparkles, Upload, X } from "lucide-react";
 import { ai, type AiLiteratureAnalysis } from "@/services/api/ai";
@@ -7,7 +7,6 @@ import { isNotConfigured } from "@/services/api/client";
 import { recordAudit } from "@/services/api/db";
 import { signals as signalsApi } from "@/services/api/signals";
 import {
-  DEMO_LITERATURE_ARTICLES,
   literatureSignalsToCsv,
   normalizeLiteratureSourceUrl,
   screenArticles,
@@ -19,9 +18,22 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { monitoring, type EvidenceRecord, type SourceSyncStatus } from "@/services/api/monitoring";
-import { products as productsApi, type CatalogDrug } from "@/services/api/products";
+import {
+  monitoring,
+  type EvidenceRecord,
+  type EvidenceCategory,
+  type SourceSyncStatus,
+} from "@/services/api/monitoring";
+import { products as productsApi } from "@/services/api/products";
+import { literatureRuns, literatureSignalPayload } from "@/services/api/literature-runs";
+import { isScreenableEvidence, matchesPublicationWindow } from "@/services/psur/draft/literature-selection";
+import type { LiteratureRun } from "@/services/api/literature-runs";
 import { usePvQuery } from "@/lib/data-source";
+import {
+  productSearchProfiles,
+  type ProductIdentifier,
+  type ProductSearchProfile,
+} from "@/services/api/product-search-profile";
 
 export const Route = createFileRoute("/_app/literature")({
   head: () => ({
@@ -51,6 +63,62 @@ interface ScreeningResult {
   signalReference: string | null;
 }
 
+const MONITORING_SOURCES: Record<string, { owner: string; url: string }> = {
+  PubMed: {
+    owner: "U.S. National Library of Medicine",
+    url: "https://pubmed.ncbi.nlm.nih.gov",
+  },
+  "Europe PMC": {
+    owner: "EMBL-EBI",
+    url: "https://europepmc.org",
+  },
+  "FDA FAERS": {
+    owner: "U.S. Food and Drug Administration",
+    url: "https://open.fda.gov/apis/drug/event/",
+  },
+  "FDA MAUDE": {
+    owner: "U.S. Food and Drug Administration",
+    url: "https://open.fda.gov/apis/device/event/",
+  },
+  "ClinicalTrials.gov": {
+    owner: "U.S. National Library of Medicine",
+    url: "https://clinicaltrials.gov",
+  },
+  "FDA Drug Recalls": {
+    owner: "U.S. Food and Drug Administration",
+    url: "https://www.fda.gov/safety/recalls-market-withdrawals-safety-alerts",
+  },
+  NAFDAC: {
+    owner: "National Agency for Food and Drug Administration and Control",
+    url: "https://nafdac.gov.ng",
+  },
+  EMA: {
+    owner: "European Medicines Agency",
+    url: "https://www.ema.europa.eu",
+  },
+  MHRA: {
+    owner: "Medicines and Healthcare products Regulatory Agency",
+    url: "https://www.gov.uk/government/organisations/medicines-and-healthcare-products-regulatory-agency",
+  },
+  TGA: {
+    owner: "Therapeutic Goods Administration, Australian Government",
+    url: "https://www.tga.gov.au",
+  },
+  "Health Canada": {
+    owner: "Health Canada",
+    url: "https://www.canada.ca/en/health-canada.html",
+  },
+};
+
+const EVIDENCE_FILTERS: { value: EvidenceCategory | "ALL"; label: string }[] = [
+  { value: "ALL", label: "All evidence" },
+  { value: "SCIENTIFIC_LITERATURE", label: "Scientific literature" },
+  { value: "REGULATORY_SAFETY_UPDATE", label: "Regulatory updates" },
+  { value: "PUBLIC_ADVERSE_EVENT", label: "Public adverse-event data" },
+  { value: "RECALL_FSN", label: "Recalls and FSNs" },
+  { value: "CLINICAL_TRIAL", label: "Clinical trials" },
+];
+
 function newUserId() {
   if (typeof crypto !== "undefined" && "randomUUID" in crypto) return crypto.randomUUID();
   return `usr-${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
@@ -60,17 +128,26 @@ function LiteratureScreeningPage() {
   const [userArticles, setUserArticles] = useState<LiteratureArticle[]>([]);
   const [pastedText, setPastedText] = useState("");
   const [sourceUrl, setSourceUrl] = useState("");
-  const [screenedAt, setScreenedAt] = useState<string | null>(null);
   const [screening, setScreening] = useState(false);
+  const [monitorFrom, setMonitorFrom] = useState("");
+  const [monitorTo, setMonitorTo] = useState("");
+  const [candidateConcerns, setCandidateConcerns] = useState<Record<string, string>>({});
   const [extractingDoc, setExtractingDoc] = useState(false);
   const [results, setResults] = useState<ScreeningResult[]>([]);
-  const [externalEvidence, setExternalEvidence] = useState<EvidenceRecord[]>([]);
-  const [sourceStatus, setSourceStatus] = useState<SourceSyncStatus[]>([]);
+  const [savedEvidence, setSavedEvidence] = useState<EvidenceRecord[]>([]);
+  const [sourceStatuses, setSourceStatuses] = useState<SourceSyncStatus[]>([]);
+  const [activeEvidenceCategory, setActiveEvidenceCategory] = useState<EvidenceCategory | "ALL">(
+    "ALL",
+  );
   const [sourceRunAt, setSourceRunAt] = useState<string | null>(null);
-  const [activeCategory, setActiveCategory] = useState<EvidenceRecord["source_type"] | "ALL">("ALL");
+  const [activeRunId, setActiveRunId] = useState<string | null>(null);
+  const [savingEvidenceId, setSavingEvidenceId] = useState<string | null>(null);
   const [articleUrl, setArticleUrl] = useState("");
   const [retrievingUrl, setRetrievingUrl] = useState(false);
   const [selectedProductId, setSelectedProductId] = useState("");
+  const [selectedProfile, setSelectedProfile] = useState<ProductSearchProfile | null>(null);
+  const [selectedIdentifiers, setSelectedIdentifiers] = useState<ProductIdentifier[]>([]);
+  const runLoadSequence = useRef(0);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const productQuery = usePvQuery(
@@ -79,9 +156,114 @@ function LiteratureScreeningPage() {
     () => [],
   );
 
-  const allArticles = useMemo(() => [...DEMO_LITERATURE_ARTICLES, ...userArticles], [userArticles]);
+  useEffect(() => {
+    if (!selectedProductId || !activeRunId) return;
+    let active = true;
+    literatureRuns.evidenceForProduct(selectedProductId).then(records => {
+      if (active) setSavedEvidence(records.filter(isScreenableEvidence));
+    }).catch(error => { if (active) toast.error(error instanceof Error ? error.message : "Saved monitoring history could not be read."); });
+    return () => { active = false; };
+  }, [selectedProductId, activeRunId]);
+
   const activeResults = useMemo(() => results.filter((r) => !r.dismissed), [results]);
   const highRiskCount = activeResults.filter((r) => r.flag.riskLevel === "HIGH").length;
+  const windowEvidence = useMemo(() => savedEvidence.filter(record => matchesPublicationWindow(record, monitorFrom, monitorTo)), [savedEvidence, monitorFrom, monitorTo]);
+  const visibleEvidence = useMemo(
+    () =>
+      activeEvidenceCategory === "ALL"
+        ? windowEvidence
+        : windowEvidence.filter((record) => record.source_type === activeEvidenceCategory),
+    [activeEvidenceCategory, windowEvidence],
+  );
+
+  const applyMonitoringRun = useCallback((run: LiteratureRun | null) => {
+    setSavedEvidence((run?.response.evidence ?? []).filter(isScreenableEvidence));
+    if (run) {
+      setMonitorFrom(run.response.from_date ?? "");
+      setMonitorTo(run.response.to_date ?? "");
+    }
+    setSourceStatuses(run?.response.source_status ?? []);
+    setSourceRunAt(run?.response.run_completed_at ?? null);
+    setActiveRunId(run?.id ?? null);
+    setActiveEvidenceCategory("ALL");
+  }, []);
+
+  const loadProductProfile = useCallback(async (productId: string) => {
+    setSelectedProfile(null);
+    setSelectedIdentifiers([]);
+    if (!productId) return;
+    try {
+      const [profile, identifiers] = await Promise.all([
+        productSearchProfiles.get(productId),
+        productSearchProfiles.listIdentifiers(productId),
+      ]);
+      setSelectedProfile(profile);
+      setSelectedIdentifiers(identifiers.filter((identifier) => identifier.active));
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Could not load the product search profile.",
+      );
+    }
+  }, []);
+
+  useEffect(() => {
+    const availableProducts = productQuery.data?.data;
+    if (!availableProducts) return;
+
+    let active = true;
+    const requestId = ++runLoadSequence.current;
+    void literatureRuns
+      .latest()
+      .then((run) => {
+        if (
+          !active ||
+          requestId !== runLoadSequence.current ||
+          !run ||
+          !availableProducts.some((product) => product.id === run.productId)
+        ) {
+          return;
+        }
+        setSelectedProductId(run.productId);
+        applyMonitoringRun(run);
+        void loadProductProfile(run.productId);
+      })
+      .catch((err: unknown) => {
+        if (active) {
+          toast.error(
+            err instanceof Error
+              ? `Saved Literature results could not be loaded: ${err.message}`
+              : "Saved Literature results could not be loaded.",
+          );
+        }
+      });
+
+    return () => {
+      active = false;
+      runLoadSequence.current += 1;
+    };
+  }, [applyMonitoringRun, loadProductProfile, productQuery.data]);
+
+  async function restoreMonitoringRun(productId: string) {
+    const requestId = ++runLoadSequence.current;
+    if (!productId) {
+      applyMonitoringRun(null);
+      return;
+    }
+
+    applyMonitoringRun(null);
+    try {
+      const run = await literatureRuns.latest(productId);
+      if (requestId === runLoadSequence.current) applyMonitoringRun(run);
+    } catch (err) {
+      if (requestId === runLoadSequence.current) {
+        toast.error(
+          err instanceof Error
+            ? `Saved Literature results could not be loaded: ${err.message}`
+            : "Saved Literature results could not be loaded.",
+        );
+      }
+    }
+  }
 
   function updateResult(articleId: string, patch: Partial<ScreeningResult>) {
     setResults((prev) =>
@@ -89,45 +271,139 @@ function LiteratureScreeningPage() {
     );
   }
 
+  async function reviewSavedEvidence(
+    record: EvidenceRecord,
+    update: Parameters<typeof literatureRuns.updateEvidence>[2],
+    action: string,
+    newValue: string,
+    successMessage: string,
+  ) {
+    const runId = record.literature_run_id ?? activeRunId;
+    if (!runId) {
+      toast.error(
+        "This evidence is not attached to a saved monitoring run. Run monitoring again before reviewing it.",
+      );
+      return;
+    }
+    setSavingEvidenceId(record.internal_id);
+    try {
+      await literatureRuns.updateEvidence(
+        runId,
+        record,
+        update,
+        action,
+        newValue,
+      );
+      const history = await literatureRuns.evidenceForProduct(selectedProductId);
+      setSavedEvidence(history.filter(isScreenableEvidence));
+      toast.success(successMessage);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "The evidence review could not be saved.");
+    } finally {
+      setSavingEvidenceId(null);
+    }
+  }
+
+  async function createEvidenceCandidate(record: EvidenceRecord) {
+    if (!isScreenableEvidence(record)) { toast.error("Product relevance must be established before creating a safety candidate."); return; }
+    const concern = candidateConcerns[record.internal_id]?.trim();
+    if (!concern) { toast.error("Record the suspected safety concern supported by the source."); return; }
+    const product = productQuery.data?.data.find((item) => item.id === selectedProductId);
+    if (!product) {
+      toast.error("Select the product associated with this evidence before creating a candidate.");
+      return;
+    }
+    const runId = record.literature_run_id ?? activeRunId;
+    if (!runId) {
+      toast.error(
+        "This evidence is not attached to a saved monitoring run. Run monitoring again before reviewing it.",
+      );
+      return;
+    }
+    setSavingEvidenceId(record.internal_id);
+    let createdReference: string | null = null;
+    try {
+      const created = await signalsApi.createLiteratureSignal({
+        ...literatureSignalPayload(product.name, record),
+        reaction: concern,
+        productId: product.id,
+      });
+      createdReference = created.reference;
+      await literatureRuns.updateEvidence(
+        runId,
+        record,
+        {
+          signal_status: "POTENTIAL",
+          signal_id: created.id,
+          signal_reference: created.reference,
+        },
+        "LITERATURE_EVIDENCE_SIGNAL_CREATED",
+        `Potential safety candidate ${created.reference} created`,
+      );
+      const history = await literatureRuns.evidenceForProduct(selectedProductId);
+      setSavedEvidence(history.filter(isScreenableEvidence));
+      toast.success(
+        `Safety candidate ${created.reference} created — awaiting review on the Signal page.`,
+      );
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : "unknown error";
+      toast.error(
+        createdReference
+          ? `Candidate ${createdReference} was created, but its evidence link could not be saved: ${detail}`
+          : `Could not create a safety candidate: ${detail}`,
+      );
+    } finally {
+      setSavingEvidenceId(null);
+    }
+  }
+
   async function runScreening() {
     setScreening(true);
     try {
-      const selectedProduct = productQuery.data?.find((drug) => drug.id === selectedProductId);
+      const selectedProduct = productQuery.data?.data.find((drug) => drug.id === selectedProductId);
       if (!selectedProductId || !selectedProduct) {
         toast.error("Select a registered product before running global monitoring.");
-        setScreening(false);
+        return;
+      }
+      if (monitorFrom && monitorTo && monitorFrom > monitorTo) {
+        toast.error("The monitoring start date must be before its end date.");
         return;
       }
       const synced = await monitoring.sync({
         product_id: selectedProduct.id,
         product: selectedProduct.name,
         synonyms: selectedProduct.activeIngredient ? [selectedProduct.activeIngredient] : [],
-        sources: ["pubmed", "europepmc", "openfda_drug", "openfda_device", "clinicaltrials", "fda_recalls", "nafdac"],
+        ...(monitorFrom ? { from_date: monitorFrom } : {}),
+        ...(monitorTo ? { to_date: monitorTo } : {}),
+        sources: [
+          "pubmed",
+          "europepmc",
+          "openfda_drug",
+          "openfda_device",
+          "clinicaltrials",
+          "fda_recalls",
+          "nafdac",
+          "ema",
+          "mhra",
+          "tga",
+          "health_canada",
+        ],
       });
-      setExternalEvidence(synced.evidence);
-      setSourceStatus(synced.source_status);
-      setSourceRunAt(synced.run_completed_at);
-      toast.success(`${synced.evidence.length} external evidence record(s) retrieved and deduplicated.`);
+      const saved = await literatureRuns.save(selectedProduct.id, selectedProduct.name, synced);
+      applyMonitoringRun(saved);
+      toast.success(
+        `Monitoring completed and saved for ${selectedProduct.name} — ${synced.evidence.length} evidence record(s).`,
+      );
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Global safety monitoring could not start.");
+      toast.error(
+        err instanceof Error
+          ? `Monitoring could not be completed and saved: ${err.message}`
+          : "Monitoring could not be completed and saved.",
+      );
+      return;
+    } finally {
+      setScreening(false);
     }
-
-    const flagged = screenArticles(allArticles);
-    setResults(
-      flagged.map((flag) => ({
-        flag,
-        ai: null,
-        aiState: "idle" as const,
-        aiNote: null,
-        dismissed: false,
-        signalReference: null,
-      })),
-    );
-    setScreenedAt(new Date().toISOString());
-    setScreening(false);
-    toast.success(
-      `${allArticles.length} publication(s) screened — ${flagged.length} flagged for review.`,
-    );
   }
 
   function addUserArticle(
@@ -173,7 +449,6 @@ function LiteratureScreeningPage() {
         signalReference: null,
       },
     ]);
-    setScreenedAt((prev) => prev ?? new Date().toISOString());
     toast.success(`Added and screened — flagged (${flag.riskLevel} risk).`);
     return true;
   }
@@ -202,7 +477,10 @@ function LiteratureScreeningPage() {
         result.publication || "Public article / safety information",
         result.canonical_url,
       );
-      toast.success(result.error ?? `Article URL processed as ${result.extraction_status.toLowerCase().replaceAll("_", " ")}.`);
+      toast.success(
+        result.error ??
+          `Article URL processed as ${result.extraction_status.toLowerCase().replaceAll("_", " ")}.`,
+      );
       setArticleUrl("");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "The article URL could not be retrieved.");
@@ -260,7 +538,7 @@ function LiteratureScreeningPage() {
       } catch (err) {
         toast.error(
           isNotConfigured(err)
-            ? "Backend not connected — document extraction requires the API."
+            ? "Document processing is temporarily unavailable. Please try again."
             : "Could not process this document.",
         );
       } finally {
@@ -298,10 +576,18 @@ function LiteratureScreeningPage() {
 
   async function createSignal(result: ScreeningResult) {
     const id = result.flag.article.id;
+    const product = productQuery.data?.data.find(item => item.id === selectedProductId);
+    const concern = candidateConcerns[id]?.trim();
+    if (!product || !concern || result.flag.article.origin === "demo") {
+      toast.error("Select the registered product and document a human-reviewed safety concern from a real source.");
+      return;
+    }
+    setSavingEvidenceId(id);
     try {
       const created = await signalsApi.createLiteratureSignal({
-        product: result.ai?.products[0] ?? "Unspecified product",
-        reaction: result.ai?.reaction_terms[0] ?? "Unspecified reaction",
+        product: product.name,
+        productId: product.id,
+        reaction: concern,
         literature: {
           articleId: result.flag.article.id,
           publication: result.flag.article.publication,
@@ -319,10 +605,10 @@ function LiteratureScreeningPage() {
     } catch (err) {
       toast.error(
         isNotConfigured(err)
-          ? "Backend not connected — the signal was not created."
-          : "Could not create the signal.",
+          ? "Service temporarily unavailable — the signal was not created."
+          : err instanceof Error ? err.message : "Could not create the signal.",
       );
-    }
+    } finally { setSavingEvidenceId(null); }
   }
 
   function dismiss(result: ScreeningResult) {
@@ -380,32 +666,93 @@ function LiteratureScreeningPage() {
           <section className="panel space-y-3 p-4">
             <p className="label-caps">Global monitoring corpus</p>
             <p className="text-sm text-muted-foreground">
-              {externalEvidence.length > 0
-                ? `${externalEvidence.length} retrieved evidence records across connected sources. Demo records are shown separately and never counted as live retrieval.`
-                : "Run a synchronization to retrieve real PubMed, Europe PMC, OpenFDA and ClinicalTrials.gov evidence."}
+              {sourceRunAt
+                ? `Monitoring completed ${sourceRunAt.slice(0, 16).replace("T", " ")}. ${windowEvidence.length} relevant record(s) in the selected publication window; ${savedEvidence.length} across saved history.`
+                : "Run monitoring to retrieve and save product-specific evidence for PSUR and literature review."}
             </p>
             <div className="space-y-1.5">
-              <label className="text-xs font-medium" htmlFor="literature-product">Monitoring product</label>
+              <label className="text-xs font-medium" htmlFor="literature-product">
+                Monitoring product
+              </label>
               <select
                 id="literature-product"
                 className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
                 value={selectedProductId}
-                onChange={(event) => setSelectedProductId(event.target.value)}
+                disabled={screening}
+                onChange={async (event) => {
+                  const productId = event.target.value;
+                  setSelectedProductId(productId);
+                  void restoreMonitoringRun(productId);
+                  await loadProductProfile(productId);
+                }}
               >
                 <option value="">Select a registered product</option>
-                {(productQuery.data ?? []).map((drug) => (
-                  <option key={drug.id} value={drug.id}>{drug.name}</option>
+                {(productQuery.data?.data ?? []).map((drug) => (
+                  <option key={drug.id} value={drug.id}>
+                    {drug.name}
+                  </option>
                 ))}
               </select>
-              {selectedProductId ? (
-                <p className="text-xs text-muted-foreground">Searches use this registered product's Product Search Profile.</p>
+              <div className="grid grid-cols-2 gap-2">
+                <div><Label htmlFor="monitor-from">Publication from (optional)</Label>
+                  <Input id="monitor-from" type="date" value={monitorFrom} disabled={screening} onChange={event => setMonitorFrom(event.target.value)} /></div>
+                <div><Label htmlFor="monitor-to">Publication through (optional)</Label>
+                  <Input id="monitor-to" type="date" value={monitorTo} disabled={screening} onChange={event => setMonitorTo(event.target.value)} /></div>
+              </div>
+              {selectedProductId && selectedProfile ? (
+                <div className="space-y-1 rounded-md border border-border p-2">
+                  <p className="text-xs text-muted-foreground">Verified profile identities</p>
+                  <div className="flex flex-wrap gap-1">
+                    {[
+                      selectedProfile.registeredName,
+                      selectedProfile.inn,
+                      selectedProfile.genericName,
+                      ...selectedProfile.brandNames,
+                      ...selectedProfile.activeIngredients,
+                    ]
+                      .filter(
+                        (value, index, values): value is string =>
+                          !!value && values.indexOf(value) === index,
+                      )
+                      .map((value) => (
+                        <StatusPill key={value} tone="success">
+                          {value}
+                        </StatusPill>
+                      ))}
+                  </div>
+                  {selectedIdentifiers.filter(
+                    (identifier) => identifier.verificationStatus === "VERIFIED",
+                  ).length > 0 ? (
+                    <p className="text-xs text-muted-foreground">
+                      Verified identifiers:{" "}
+                      {selectedIdentifiers
+                        .filter((identifier) => identifier.verificationStatus === "VERIFIED")
+                        .map((identifier) => `${identifier.identifierType}: ${identifier.value}`)
+                        .join(" · ")}
+                    </p>
+                  ) : null}
+                  {selectedIdentifiers.filter(
+                    (identifier) => identifier.verificationStatus === "SUGGESTED",
+                  ).length > 0 ? (
+                    <p className="text-xs text-warning">
+                      Suggested, unverified:{" "}
+                      {selectedIdentifiers
+                        .filter((identifier) => identifier.verificationStatus === "SUGGESTED")
+                        .map((identifier) => identifier.value)
+                        .join(" · ")}
+                    </p>
+                  ) : null}
+                </div>
               ) : (
-                <p className="text-xs text-warning">A registered product is required for production global monitoring.</p>
+                <p className="text-xs text-warning">
+                  A registered product is required for production global monitoring.
+                </p>
               )}
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <Button size="sm" disabled={screening || !selectedProductId} onClick={runScreening}>
-                <ScanSearch className="size-4" /> {screening ? "Synchronizing…" : "Run monitoring now"}
+                <ScanSearch className="size-4" />{" "}
+                {screening ? "Synchronizing…" : "Run monitoring now"}
               </Button>
               {sourceRunAt ? (
                 <span className="mono-num text-xs text-muted-foreground">
@@ -504,101 +851,6 @@ function LiteratureScreeningPage() {
           </section>
         </div>
 
-        {sourceStatus.length > 0 ? (
-          <section className="panel p-4">
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-              <p className="label-caps">Source synchronization health</p>
-              {sourceRunAt ? <span className="mono-num text-xs text-muted-foreground">Run completed {sourceRunAt.slice(0, 16).replace("T", " ")}</span> : null}
-            </div>
-            <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-5">
-              {sourceStatus.map((source) => (
-                <div key={source.source} className="rounded-md border border-border px-3 py-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <p className="text-xs font-medium">{source.source}</p>
-                    <StatusPill tone={source.status === "OPERATIONAL" ? "success" : source.status === "NOT_CONFIGURED" ? "neutral" : "warning"}>{source.status}</StatusPill>
-                  </div>
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    {source.records_retrieved} retrieved · {source.duplicates} duplicates
-                  </p>
-                  {source.message ? <p className="mt-1 text-xs text-warning">{source.message}</p> : null}
-                </div>
-              ))}
-            </div>
-          </section>
-        ) : null}
-
-        {externalEvidence.length > 0 ? (
-          <section className="space-y-3">
-            <div className="flex flex-wrap items-center gap-2">
-              {(["ALL", "SCIENTIFIC_LITERATURE", "REGULATORY_SAFETY_UPDATE", "PUBLIC_ADVERSE_EVENT", "RECALL_FSN", "CLINICAL_TRIAL"] as const).map((category) => (
-                <Button
-                  key={category}
-                  size="sm"
-                  variant={activeCategory === category ? "default" : "outline"}
-                  onClick={() => setActiveCategory(category)}
-                >
-                  {category === "ALL" ? "All evidence" : category === "PUBLIC_ADVERSE_EVENT" ? "Public adverse-event data" : category === "RECALL_FSN" ? "Recalls and FSNs" : category === "REGULATORY_SAFETY_UPDATE" ? "Regulatory updates" : category === "SCIENTIFIC_LITERATURE" ? "Scientific literature" : "Clinical trials"}
-                </Button>
-              ))}
-            </div>
-
-            {externalEvidence
-              .filter((record) => activeCategory === "ALL" || record.source_type === activeCategory)
-              .map((record) => (
-                <article key={record.internal_id} className="panel space-y-3 p-4">
-                  <div className="flex flex-wrap items-start gap-2">
-                    <div className="min-w-0 flex-1">
-                      <p className="text-sm font-medium">{record.title}</p>
-                      <p className="mono-num mt-1 text-xs text-muted-foreground">
-                        {record.source_name} · {record.jurisdiction} · {record.publication_date || "Publication date not reported"} · Retrieved {record.retrieved_at.slice(0, 10)}
-                      </p>
-                    </div>
-                    <StatusPill tone="assist">{record.evidence_category}</StatusPill>
-                    <StatusPill tone="neutral">{record.extraction_status.replaceAll("_", " ")}</StatusPill>
-                  </div>
-                  {record.abstract ? <p className="border-l-2 border-border pl-3 text-sm text-muted-foreground">{record.abstract}</p> : null}
-                  {record.evidence_class === "PASSIVE_SURVEILLANCE" ? (
-                    <p className="rounded-md border border-warning/30 bg-warning-soft px-3 py-2 text-xs">
-                      Passive-surveillance record: suspected association, not verified causality and not suitable for incidence calculations.
-                    </p>
-                  ) : null}
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Button asChild size="sm" variant="outline">
-                      <a href={record.original_url} target="_blank" rel="noreferrer">Open original source</a>
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => setExternalEvidence((items) => items.map((item) => item.internal_id === record.internal_id ? { ...item, screening_status: "INCLUDED_IN_PSUR" } : item))}
-                    >
-                      Include in PSUR
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => setExternalEvidence((items) => items.map((item) => item.internal_id === record.internal_id ? { ...item, screening_status: "EXCLUDED_FROM_PSUR" } : item))}
-                    >
-                      Exclude from PSUR
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => setExternalEvidence((items) => items.map((item) => item.internal_id === record.internal_id ? { ...item, signal_status: "POTENTIAL" } : item))}
-                    >
-                      Create signal candidate
-                    </Button>
-                    <StatusPill tone={record.screening_status === "INCLUDED_IN_PSUR" ? "success" : record.screening_status === "EXCLUDED_FROM_PSUR" ? "critical" : "neutral"}>
-                      PSUR: {record.screening_status.replaceAll("_", " ")}
-                    </StatusPill>
-                    <StatusPill tone={record.signal_status === "POTENTIAL" ? "warning" : "neutral"}>
-                      Signal: {record.signal_status.replaceAll("_", " ")}
-                    </StatusPill>
-                  </div>
-                </article>
-              ))}
-          </section>
-        ) : null}
-
         {results.length > 0 ? (
           <section className="space-y-3">
             <p className="label-caps">Flagged publications</p>
@@ -679,6 +931,12 @@ function LiteratureScreeningPage() {
                         </p>
                       ) : null}
 
+                      {!r.signalReference && r.flag.article.origin !== "demo" ? (
+                        <div className="space-y-1">
+                          <p className="text-xs text-muted-foreground">Selected monitoring product: {productQuery.data?.data.find(p => p.id === selectedProductId)?.name ?? "Select a product above"}. Verify this source is relevant to that product.</p>
+                          <Input aria-label={`Safety concern for ${r.flag.article.title}`} placeholder="Document the suspected safety concern (human reviewed)" value={candidateConcerns[r.flag.article.id] ?? ""} onChange={e => setCandidateConcerns(prev => ({...prev, [r.flag.article.id]: e.target.value}))} />
+                        </div>
+                      ) : null}
                       <div className="flex flex-wrap items-center gap-2">
                         <Button
                           size="sm"
@@ -691,17 +949,17 @@ function LiteratureScreeningPage() {
                         </Button>
                         <Button
                           size="sm"
-                          disabled={!!r.signalReference}
+                          disabled={!!r.signalReference || savingEvidenceId !== null || !selectedProductId || !candidateConcerns[r.flag.article.id]?.trim() || r.flag.article.origin === "demo"}
                           onClick={() => createSignal(r)}
                         >
-                          Create signal
+                          Create safety candidate
                         </Button>
                         <Button size="sm" variant="ghost" onClick={() => dismiss(r)}>
                           <X className="size-4" /> Dismiss
                         </Button>
                         {r.signalReference ? (
                           <Button asChild size="sm" variant="ghost">
-                            <Link to="/signals">View on Signal review</Link>
+                            <Link to="/signals" search={{ reference: r.signalReference }}>View on Signal review</Link>
                           </Button>
                         ) : null}
                       </div>
@@ -710,6 +968,225 @@ function LiteratureScreeningPage() {
                 ))
               }
             </Paged>
+          </section>
+        ) : null}
+
+        {sourceRunAt ? (
+          <section className="space-y-3">
+            {sourceStatuses.length > 0 ? (
+              <div className="panel space-y-3 p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="label-caps">Monitoring sources</p>
+                  <span className="text-xs text-muted-foreground">
+                    Reachability checked during the latest run
+                  </span>
+                </div>
+                <p className="text-xs text-muted-foreground">Each run retrieves a bounded set of records. Source failures, undated records and retrieval limits must be reconciled before claiming comprehensive reporting-period coverage.</p>
+                <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">
+                  {sourceStatuses.map((source) => {
+                    const sourceInfo = MONITORING_SOURCES[source.source];
+                    const reachable = source.status === "OPERATIONAL";
+                    const notChecked = source.status === "NOT_CONFIGURED";
+                    return (
+                      <article
+                        key={source.source}
+                        className="rounded-md border border-border px-3 py-2.5"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="text-sm font-medium">{source.source}</p>
+                            <p className="mt-1 text-xs text-muted-foreground">
+                              Owner: {sourceInfo?.owner ?? "Source provider"}
+                            </p>
+                          </div>
+                          <StatusPill
+                            tone={reachable ? "success" : notChecked ? "neutral" : "warning"}
+                          >
+                            {reachable ? "Reachable" : notChecked ? "Not checked" : "Not reachable"}
+                          </StatusPill>
+                        </div>
+                        <p className="mt-2 text-xs text-muted-foreground">
+                          {source.records_retrieved} record
+                          {source.records_retrieved === 1 ? "" : "s"} retrieved ·{" "}
+                          {source.duplicates} duplicate
+                          {source.duplicates === 1 ? "" : "s"}
+                        </p>
+                        {source.message ? <p className="mt-1 text-xs text-muted-foreground">{source.message}</p> : null}
+                        {sourceInfo ? (
+                          <a
+                            className="mt-2 inline-block text-xs text-primary underline-offset-4 hover:underline"
+                            href={sourceInfo.url}
+                            target="_blank"
+                            rel="noreferrer"
+                          >
+                            Visit source website
+                          </a>
+                        ) : null}
+                      </article>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : null}
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="label-caps">Global monitoring results</p>
+              <span className="mono-num text-xs text-muted-foreground">
+                {windowEvidence.length} record{windowEvidence.length === 1 ? "" : "s"} in selected publication window
+              </span>
+            </div>
+            <div
+              className="flex flex-wrap items-center gap-2"
+              aria-label="Filter evidence by category"
+            >
+              {EVIDENCE_FILTERS.map((filter) => {
+                const count =
+                  filter.value === "ALL"
+                    ? windowEvidence.length
+                    : windowEvidence.filter((record) => record.source_type === filter.value).length;
+                return (
+                  <Button
+                    key={filter.value}
+                    size="sm"
+                    variant={activeEvidenceCategory === filter.value ? "default" : "outline"}
+                    aria-pressed={activeEvidenceCategory === filter.value}
+                    onClick={() => setActiveEvidenceCategory(filter.value)}
+                  >
+                    {filter.label} ({count})
+                  </Button>
+                );
+              })}
+            </div>
+            <p className="text-xs text-muted-foreground">
+              PSUR inclusion decisions are saved centrally. Eligible approved records synchronize into the product’s PSUR when opened or refreshed; signal candidates are assessed separately in Signal Review.
+            </p>
+            {windowEvidence.length > 0 ? (
+              visibleEvidence.length > 0 ? (
+                <Paged items={visibleEvidence}>
+                  {(pageItems) =>
+                    pageItems.map((record) => {
+                      const saving = savingEvidenceId === record.internal_id;
+                      const included = record.screening_status === "INCLUDED_IN_PSUR";
+                      const excluded = record.screening_status === "EXCLUDED_FROM_PSUR";
+                      const hasCandidate =
+                        !!record.signal_id ||
+                        !!record.signal_reference ||
+                        record.signal_status !== "NOT_ASSESSED";
+                      return (
+                        <article key={record.internal_id} className="panel space-y-3 p-4">
+                          <div className="flex flex-wrap items-start gap-2">
+                            <div className="min-w-0 flex-1">
+                              <p className="text-sm font-medium">{record.title}</p>
+                              <p className="mono-num mt-1 text-xs text-muted-foreground">
+                                {record.source_name} · {record.jurisdiction} ·{" "}
+                                {record.publication_date || "Publication date not reported"}
+                              </p>
+                            </div>
+                            <StatusPill tone="assist">{record.evidence_category}</StatusPill>
+                            {record.match_reason ? <span className="text-xs text-muted-foreground">{record.match_reason}</span> : null}
+                            <StatusPill tone="neutral">
+                              {record.extraction_status.replaceAll("_", " ")}
+                            </StatusPill>
+                            <StatusPill
+                              tone={included ? "success" : excluded ? "warning" : "neutral"}
+                            >
+                              {included
+                                ? "Included in PSUR"
+                                : excluded
+                                  ? "Excluded from PSUR"
+                                  : "PSUR review pending"}
+                            </StatusPill>
+                            {hasCandidate ? (
+                              <StatusPill tone="info">
+                                {record.signal_reference
+                                  ? `Safety candidate ${record.signal_reference}`
+                                  : "Safety candidate created"}
+                                {" · "}{record.signal_status === "ACCEPTED" ? "Confirmed" : record.signal_status === "NOT_VALIDATED" ? "Refuted" : record.signal_status === "UNDER_ASSESSMENT" ? "Under review" : record.signal_status === "MONITOR" ? "Monitoring" : "Potential"}
+                              </StatusPill>
+                            ) : null}
+                          </div>
+                          {record.abstract || record.content ? (
+                            <p className="border-l-2 border-border pl-3 text-sm text-muted-foreground">
+                              {record.abstract || record.content}
+                            </p>
+                          ) : null}
+                          <div className="flex flex-wrap items-center gap-2">
+                            <Button asChild size="sm" variant="outline">
+                              <a href={record.original_url} target="_blank" rel="noreferrer">
+                                Open original source
+                              </a>
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant={included ? "secondary" : "outline"}
+                              disabled={savingEvidenceId !== null || included || !activeRunId}
+                              onClick={() =>
+                                void reviewSavedEvidence(
+                                  record,
+                                  { screening_status: "INCLUDED_IN_PSUR" },
+                                  "LITERATURE_EVIDENCE_INCLUDED_IN_PSUR",
+                                  "Included in PSUR",
+                                  "Evidence marked for PSUR inclusion.",
+                                )
+                              }
+                            >
+                              {saving
+                                ? "Saving…"
+                                : included
+                                  ? "Included in PSUR"
+                                  : "Include in PSUR"}
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant={excluded ? "secondary" : "outline"}
+                              disabled={savingEvidenceId !== null || excluded || !activeRunId}
+                              onClick={() =>
+                                void reviewSavedEvidence(
+                                  record,
+                                  { screening_status: "EXCLUDED_FROM_PSUR" },
+                                  "LITERATURE_EVIDENCE_EXCLUDED_FROM_PSUR",
+                                  "Excluded from PSUR",
+                                  "Evidence excluded from the PSUR.",
+                                )
+                              }
+                            >
+                              {saving
+                                ? "Saving…"
+                                : excluded
+                                  ? "Excluded from PSUR"
+                                  : "Exclude from PSUR"}
+                            </Button>
+                            {hasCandidate ? (
+                              <Button asChild size="sm" variant="ghost">
+                                <Link to="/signals" search={record.signal_reference ? { reference: record.signal_reference } : { product: selectedProductId }}>View safety candidate</Link>
+                              </Button>
+                            ) : (
+                              <div className="flex w-full flex-wrap items-center gap-2">
+                                <Input aria-label={`Safety concern for ${record.title}`} placeholder="Suspected safety concern supported by this source"
+                                  value={candidateConcerns[record.internal_id] ?? ""}
+                                  onChange={event => setCandidateConcerns(previous => ({ ...previous, [record.internal_id]: event.target.value }))} />
+                                <Button size="sm" disabled={savingEvidenceId !== null || !activeRunId || !candidateConcerns[record.internal_id]?.trim()}
+                                  onClick={() => void createEvidenceCandidate(record)}>
+                                  {saving ? "Saving…" : "Create safety candidate"}
+                                </Button>
+                              </div>
+                            )}
+                          </div>
+                        </article>
+                      );
+                    })
+                  }
+                </Paged>
+              ) : (
+                <div className="panel px-4 py-6 text-sm text-muted-foreground">
+                  No saved evidence in this category for the selected publication window.
+                </div>
+              )
+            ) : (
+              <div className="panel px-4 py-6 text-sm text-muted-foreground">
+                No screened records are available in this publication window. Check the source status, date range and product profile; this is not evidence that no safety information exists.
+              </div>
+            )}
           </section>
         ) : null}
       </div>

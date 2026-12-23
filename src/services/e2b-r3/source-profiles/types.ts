@@ -179,7 +179,8 @@ export interface SourceProfile {
   columnMap: ColumnMap;
   /**
    * How this source WRITES its reaction field — a property of the form,
-   * declared here, never inferred from the data.
+   * declared here. Upload can select a generic profile from file evidence;
+   * existing jobs and explicit source choices retain their declared profile.
    *
    *  - "CODED"    : the column holds local codes that mean nothing without
    *                 this profile's codebook ("19", "28pains"). An entry
@@ -194,11 +195,9 @@ export interface SourceProfile {
    * Defaults to "CODED" when a profile omits it, which preserves the
    * existing behaviour of every profile written before this existed.
    *
-   * Deliberately NOT auto-detected. "Is this a code or a word?" looks
-   * decidable until a source uses alphanumeric codes like "R19" or "AE-03",
-   * at which point sniffing would pass a raw code to a regulator as if it
-   * were the reaction itself. Only the person configuring the source knows,
-   * so only they may say.
+   * Automatic upload selection treats numeric and alphanumeric code shapes
+   * as coded, and never invents their meanings. A reviewer can override
+   * the selected form when the source's conventions are ambiguous.
    */
   reactionEncoding?: "CODED" | "VERBATIM" | undefined;
   reactionDelimiter: DelimiterConfig;

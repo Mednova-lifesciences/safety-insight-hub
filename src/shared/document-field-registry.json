@@ -1,0 +1,1427 @@
+[
+  {
+    "key": "catalog.ownBrand",
+    "label": "Own-brand product",
+    "domain": "catalog",
+    "path": [
+      "ownBrand"
+    ],
+    "valueType": "boolean",
+    "aliases": [],
+    "scope": "PRODUCT",
+    "description": "Only propose when the document explicitly identifies this organization as the authorisation holder."
+  },
+  {
+    "key": "catalog.name",
+    "label": "Product name",
+    "domain": "catalog",
+    "path": [
+      "name"
+    ],
+    "valueType": "string",
+    "aliases": [
+      "product_name"
+    ],
+    "scope": "PRODUCT",
+    "description": ""
+  },
+  {
+    "key": "catalog.activeIngredient",
+    "label": "Active ingredient",
+    "domain": "catalog",
+    "path": [
+      "activeIngredient"
+    ],
+    "valueType": "string",
+    "aliases": [
+      "generic_name"
+    ],
+    "scope": "PRODUCT",
+    "description": ""
+  },
+  {
+    "key": "catalog.strength",
+    "label": "Strength",
+    "domain": "catalog",
+    "path": [
+      "strength"
+    ],
+    "valueType": "string",
+    "aliases": [
+      "strength",
+      "dosage_strength"
+    ],
+    "scope": "PRODUCT",
+    "description": ""
+  },
+  {
+    "key": "catalog.doseUnit",
+    "label": "Dose unit",
+    "domain": "catalog",
+    "path": [
+      "doseUnit"
+    ],
+    "valueType": "string",
+    "aliases": [
+      "dose_unit"
+    ],
+    "scope": "PRODUCT",
+    "description": ""
+  },
+  {
+    "key": "catalog.route",
+    "label": "Route",
+    "domain": "catalog",
+    "path": [
+      "route"
+    ],
+    "valueType": "string",
+    "aliases": [
+      "route",
+      "route_of_administration"
+    ],
+    "scope": "PRODUCT",
+    "description": ""
+  },
+  {
+    "key": "catalog.holder",
+    "label": "Marketing authorisation holder",
+    "domain": "catalog",
+    "path": [
+      "holder"
+    ],
+    "valueType": "string",
+    "aliases": [
+      "marketing_authorisation_holder",
+      "document_identifiers.marketing_authorisation_holder"
+    ],
+    "scope": "PRODUCT",
+    "description": ""
+  },
+  {
+    "key": "catalog.packSize",
+    "label": "Pack size",
+    "domain": "catalog",
+    "path": [
+      "packSize"
+    ],
+    "valueType": "string",
+    "aliases": [
+      "approved_pack_sizes"
+    ],
+    "scope": "PRODUCT",
+    "description": ""
+  },
+  {
+    "key": "catalog.dosageForm",
+    "label": "Dosage form",
+    "domain": "catalog",
+    "path": [
+      "dosageForm"
+    ],
+    "valueType": "string",
+    "aliases": [
+      "dosage_form_strength"
+    ],
+    "scope": "PRODUCT",
+    "description": ""
+  },
+  {
+    "key": "catalog.manufacturer",
+    "label": "Manufacturer",
+    "domain": "catalog",
+    "path": [
+      "manufacturer"
+    ],
+    "valueType": "string",
+    "aliases": [
+      "manufacturer"
+    ],
+    "scope": "PRODUCT",
+    "description": ""
+  },
+  {
+    "key": "catalog.nafdacRegistrationNumber",
+    "label": "NAFDAC registration number",
+    "domain": "catalog",
+    "path": [
+      "nafdacRegistrationNumber"
+    ],
+    "valueType": "string",
+    "aliases": [
+      "registration_identifier",
+      "nafdac_registration_number",
+      "document_identifiers.nafdac_registration_number"
+    ],
+    "scope": "PRODUCT",
+    "description": ""
+  },
+  {
+    "key": "catalog.approvalDate",
+    "label": "Nigerian approval date",
+    "domain": "catalog",
+    "path": [
+      "approvalDate"
+    ],
+    "valueType": "date",
+    "aliases": [
+      "document_identifiers.date_of_first_authorisation"
+    ],
+    "scope": "PRODUCT",
+    "description": "Only an explicitly stated first authorisation date in Nigeria. Certificate issue or renewal dates alone do not establish first authorisation."
+  },
+  {
+    "key": "catalog.expiryDate",
+    "label": "Registration expiry date",
+    "domain": "catalog",
+    "path": [
+      "expiryDate"
+    ],
+    "valueType": "date",
+    "aliases": [
+      "certificate_expiry_date"
+    ],
+    "scope": "PRODUCT",
+    "description": "Existing values must be reviewed before replacement. Certificate expiry is not a PSUR data lock point."
+  },
+  {
+    "key": "profile.productType",
+    "label": "Product type",
+    "domain": "profile",
+    "path": [
+      "productType"
+    ],
+    "valueType": "string",
+    "aliases": [],
+    "scope": "PRODUCT",
+    "description": ""
+  },
+  {
+    "key": "profile.brandNames",
+    "label": "Brand names",
+    "domain": "profile",
+    "path": [
+      "brandNames"
+    ],
+    "valueType": "array",
+    "aliases": [
+      "brand_name"
+    ],
+    "scope": "PRODUCT",
+    "description": ""
+  },
+  {
+    "key": "profile.registeredName",
+    "label": "Registered name",
+    "domain": "profile",
+    "path": [
+      "registeredName"
+    ],
+    "valueType": "string",
+    "aliases": [
+      "product_name"
+    ],
+    "scope": "PRODUCT",
+    "description": ""
+  },
+  {
+    "key": "profile.genericName",
+    "label": "Generic name",
+    "domain": "profile",
+    "path": [
+      "genericName"
+    ],
+    "valueType": "string",
+    "aliases": [
+      "generic_name"
+    ],
+    "scope": "PRODUCT",
+    "description": ""
+  },
+  {
+    "key": "profile.inn",
+    "label": "Inn",
+    "domain": "profile",
+    "path": [
+      "inn"
+    ],
+    "valueType": "string",
+    "aliases": [],
+    "scope": "PRODUCT",
+    "description": ""
+  },
+  {
+    "key": "profile.activeIngredients",
+    "label": "Active ingredients",
+    "domain": "profile",
+    "path": [
+      "activeIngredients"
+    ],
+    "valueType": "array",
+    "aliases": [
+      "active_ingredients"
+    ],
+    "scope": "PRODUCT",
+    "description": ""
+  },
+  {
+    "key": "profile.combinationIngredients",
+    "label": "Combination ingredients",
+    "domain": "profile",
+    "path": [
+      "combinationIngredients"
+    ],
+    "valueType": "array",
+    "aliases": [],
+    "scope": "PRODUCT",
+    "description": ""
+  },
+  {
+    "key": "profile.saltForms",
+    "label": "Salt forms",
+    "domain": "profile",
+    "path": [
+      "saltForms"
+    ],
+    "valueType": "array",
+    "aliases": [],
+    "scope": "PRODUCT",
+    "description": ""
+  },
+  {
+    "key": "profile.synonyms",
+    "label": "Synonyms",
+    "domain": "profile",
+    "path": [
+      "synonyms"
+    ],
+    "valueType": "array",
+    "aliases": [],
+    "scope": "PRODUCT",
+    "description": ""
+  },
+  {
+    "key": "profile.previousNames",
+    "label": "Previous names",
+    "domain": "profile",
+    "path": [
+      "previousNames"
+    ],
+    "valueType": "array",
+    "aliases": [],
+    "scope": "PRODUCT",
+    "description": ""
+  },
+  {
+    "key": "profile.manufacturer",
+    "label": "Manufacturer",
+    "domain": "profile",
+    "path": [
+      "manufacturer"
+    ],
+    "valueType": "string",
+    "aliases": [
+      "manufacturer"
+    ],
+    "scope": "PRODUCT",
+    "description": ""
+  },
+  {
+    "key": "profile.legalManufacturer",
+    "label": "Legal manufacturer",
+    "domain": "profile",
+    "path": [
+      "legalManufacturer"
+    ],
+    "valueType": "string",
+    "aliases": [],
+    "scope": "PRODUCT",
+    "description": ""
+  },
+  {
+    "key": "profile.marketingAuthorizationHolder",
+    "label": "Marketing authorization holder",
+    "domain": "profile",
+    "path": [
+      "marketingAuthorizationHolder"
+    ],
+    "valueType": "string",
+    "aliases": [
+      "document_identifiers.marketing_authorisation_holder"
+    ],
+    "scope": "PRODUCT",
+    "description": ""
+  },
+  {
+    "key": "profile.distributors",
+    "label": "Distributors",
+    "domain": "profile",
+    "path": [
+      "distributors"
+    ],
+    "valueType": "array",
+    "aliases": [],
+    "scope": "PRODUCT",
+    "description": ""
+  },
+  {
+    "key": "profile.dosageForm",
+    "label": "Dosage form",
+    "domain": "profile",
+    "path": [
+      "dosageForm"
+    ],
+    "valueType": "string",
+    "aliases": [
+      "dosage_form_strength"
+    ],
+    "scope": "PRODUCT",
+    "description": ""
+  },
+  {
+    "key": "profile.strength",
+    "label": "Strength",
+    "domain": "profile",
+    "path": [
+      "strength"
+    ],
+    "valueType": "string",
+    "aliases": [],
+    "scope": "PRODUCT",
+    "description": ""
+  },
+  {
+    "key": "profile.route",
+    "label": "Route",
+    "domain": "profile",
+    "path": [
+      "route"
+    ],
+    "valueType": "string",
+    "aliases": [
+      "route",
+      "route_of_administration"
+    ],
+    "scope": "PRODUCT",
+    "description": ""
+  },
+  {
+    "key": "profile.formulation",
+    "label": "Formulation",
+    "domain": "profile",
+    "path": [
+      "formulation"
+    ],
+    "valueType": "string",
+    "aliases": [],
+    "scope": "PRODUCT",
+    "description": ""
+  },
+  {
+    "key": "profile.deviceName",
+    "label": "Device name",
+    "domain": "profile",
+    "path": [
+      "deviceName"
+    ],
+    "valueType": "string",
+    "aliases": [],
+    "scope": "PRODUCT",
+    "description": ""
+  },
+  {
+    "key": "profile.deviceFamily",
+    "label": "Device family",
+    "domain": "profile",
+    "path": [
+      "deviceFamily"
+    ],
+    "valueType": "string",
+    "aliases": [],
+    "scope": "PRODUCT",
+    "description": ""
+  },
+  {
+    "key": "profile.deviceCategory",
+    "label": "Device category",
+    "domain": "profile",
+    "path": [
+      "deviceCategory"
+    ],
+    "valueType": "string",
+    "aliases": [],
+    "scope": "PRODUCT",
+    "description": ""
+  },
+  {
+    "key": "profile.deviceDescription",
+    "label": "Device description",
+    "domain": "profile",
+    "path": [
+      "deviceDescription"
+    ],
+    "valueType": "string",
+    "aliases": [],
+    "scope": "PRODUCT",
+    "description": ""
+  },
+  {
+    "key": "profile.modelNumbers",
+    "label": "Model numbers",
+    "domain": "profile",
+    "path": [
+      "modelNumbers"
+    ],
+    "valueType": "array",
+    "aliases": [],
+    "scope": "PRODUCT",
+    "description": ""
+  },
+  {
+    "key": "profile.catalogueNumbers",
+    "label": "Catalogue numbers",
+    "domain": "profile",
+    "path": [
+      "catalogueNumbers"
+    ],
+    "valueType": "array",
+    "aliases": [],
+    "scope": "PRODUCT",
+    "description": ""
+  },
+  {
+    "key": "profile.referenceNumbers",
+    "label": "Reference numbers",
+    "domain": "profile",
+    "path": [
+      "referenceNumbers"
+    ],
+    "valueType": "array",
+    "aliases": [],
+    "scope": "PRODUCT",
+    "description": ""
+  },
+  {
+    "key": "profile.udidi",
+    "label": "Udidi",
+    "domain": "profile",
+    "path": [
+      "udidi"
+    ],
+    "valueType": "array",
+    "aliases": [],
+    "scope": "PRODUCT",
+    "description": ""
+  },
+  {
+    "key": "profile.basicUdiDi",
+    "label": "Basic udi di",
+    "domain": "profile",
+    "path": [
+      "basicUdiDi"
+    ],
+    "valueType": "array",
+    "aliases": [],
+    "scope": "PRODUCT",
+    "description": ""
+  },
+  {
+    "key": "profile.productCodes",
+    "label": "Product codes",
+    "domain": "profile",
+    "path": [
+      "productCodes"
+    ],
+    "valueType": "array",
+    "aliases": [],
+    "scope": "PRODUCT",
+    "description": ""
+  },
+  {
+    "key": "profile.gmdnCodes",
+    "label": "Gmdn codes",
+    "domain": "profile",
+    "path": [
+      "gmdnCodes"
+    ],
+    "valueType": "array",
+    "aliases": [],
+    "scope": "PRODUCT",
+    "description": ""
+  },
+  {
+    "key": "profile.emdnCodes",
+    "label": "Emdn codes",
+    "domain": "profile",
+    "path": [
+      "emdnCodes"
+    ],
+    "valueType": "array",
+    "aliases": [],
+    "scope": "PRODUCT",
+    "description": ""
+  },
+  {
+    "key": "profile.deviceClassification",
+    "label": "Device classification",
+    "domain": "profile",
+    "path": [
+      "deviceClassification"
+    ],
+    "valueType": "string",
+    "aliases": [],
+    "scope": "PRODUCT",
+    "description": ""
+  },
+  {
+    "key": "profile.regulatoryJurisdiction",
+    "label": "Regulatory jurisdiction",
+    "domain": "profile",
+    "path": [
+      "regulatoryJurisdiction"
+    ],
+    "valueType": "string",
+    "aliases": [],
+    "scope": "PRODUCT",
+    "description": ""
+  },
+  {
+    "key": "profile.registrationNumbers",
+    "label": "Registration numbers",
+    "domain": "profile",
+    "path": [
+      "registrationNumbers"
+    ],
+    "valueType": "array",
+    "aliases": [
+      "registration_identifier",
+      "document_identifiers.nafdac_registration_number"
+    ],
+    "scope": "PRODUCT",
+    "description": ""
+  },
+  {
+    "key": "psur.ibd",
+    "label": "International birth date",
+    "domain": "psur",
+    "path": [
+      "ibd"
+    ],
+    "valueType": "date",
+    "aliases": [
+      "international_birth_date",
+      "ibd"
+    ],
+    "scope": "PRODUCT",
+    "description": "Only an explicitly identified worldwide first authorisation date. Never substitute Nigerian authorisation or certificate issue dates; NIL means unavailable."
+  },
+  {
+    "key": "psur.ibdUnavailableReason",
+    "label": "Why IBD is unavailable",
+    "domain": "psur",
+    "path": [
+      "ibdUnavailableReason"
+    ],
+    "valueType": "string",
+    "aliases": [
+      "ibd_unavailable_reason"
+    ],
+    "scope": "PRODUCT",
+    "description": "Use an explicit NIL/unavailable source statement."
+  },
+  {
+    "key": "psur.intervalMonths",
+    "label": "Reporting interval in months",
+    "domain": "psur",
+    "path": [
+      "intervalMonths"
+    ],
+    "valueType": "integer",
+    "aliases": [
+      "reporting_interval_months"
+    ],
+    "scope": "PRODUCT",
+    "description": "Only 6, 12, 36 or 60. A past report duration is an initial-period proposal for manager approval, not proof of an ongoing regulatory schedule."
+  },
+  {
+    "key": "psur.lastDlp",
+    "label": "Last submitted PSUR data lock point",
+    "domain": "psur",
+    "path": [
+      "lastDlp"
+    ],
+    "valueType": "date",
+    "aliases": [
+      "last_submitted_psur_dlp"
+    ],
+    "scope": "PRODUCT",
+    "description": "Only if source explicitly confirms the previous PSUR was submitted. A prepared draft report end date alone is insufficient."
+  },
+  {
+    "key": "psur.lastSubmittedOn",
+    "label": "Last PSUR submission date",
+    "domain": "psur",
+    "path": [
+      "lastSubmittedOn"
+    ],
+    "valueType": "date",
+    "aliases": [
+      "last_psur_submission_date"
+    ],
+    "scope": "PRODUCT",
+    "description": "Only explicit submission evidence."
+  },
+  {
+    "key": "psur.manualPeriod.startDate",
+    "label": "Initial reporting period start",
+    "domain": "psur",
+    "path": [
+      "manualPeriod",
+      "startDate"
+    ],
+    "valueType": "date",
+    "aliases": [
+      "initial_reporting_period_start"
+    ],
+    "scope": "PRODUCT",
+    "description": "Only explicitly stated initial report period when no IBD or submitted prior PSUR exists."
+  },
+  {
+    "key": "psur.manualPeriod.dlp",
+    "label": "Initial reporting period data lock point",
+    "domain": "psur",
+    "path": [
+      "manualPeriod",
+      "dlp"
+    ],
+    "valueType": "date",
+    "aliases": [
+      "initial_reporting_period_end"
+    ],
+    "scope": "PRODUCT",
+    "description": "Use explicitly stated initial report end date; do not invent a future date."
+  },
+  {
+    "key": "psur.manualPeriod.rationale",
+    "label": "Initial reporting period rationale",
+    "domain": "psur",
+    "path": [
+      "manualPeriod",
+      "rationale"
+    ],
+    "valueType": "string",
+    "aliases": [
+      "initial_reporting_period_rationale"
+    ],
+    "scope": "PRODUCT",
+    "description": "Explain the source and unavailability of IBD/previous submitted PSUR."
+  },
+  {
+    "key": "draft.mahName",
+    "label": "Marketing authorisation holder",
+    "domain": "draft",
+    "path": [
+      "mahName"
+    ],
+    "valueType": "string",
+    "aliases": [
+      "document_identifiers.marketing_authorisation_holder"
+    ],
+    "scope": "PRODUCT",
+    "description": "Legal name of the holder as on the NAFDAC certificate."
+  },
+  {
+    "key": "draft.mahAddress",
+    "label": "Holder address",
+    "domain": "draft",
+    "path": [
+      "mahAddress"
+    ],
+    "valueType": "string",
+    "aliases": [],
+    "scope": "PRODUCT",
+    "description": "Registered address of the holder in Nigeria."
+  },
+  {
+    "key": "draft.activeSubstance",
+    "label": "Active substance",
+    "domain": "draft",
+    "path": [
+      "activeSubstance"
+    ],
+    "valueType": "string",
+    "aliases": [
+      "generic_name"
+    ],
+    "scope": "PRODUCT",
+    "description": "INN of the active substance. One PSUR per active substance."
+  },
+  {
+    "key": "draft.atcCode",
+    "label": "ATC code",
+    "domain": "draft",
+    "path": [
+      "atcCode"
+    ],
+    "valueType": "string",
+    "aliases": [],
+    "scope": "PRODUCT",
+    "description": "Anatomical Therapeutic Chemical classification code for the product."
+  },
+  {
+    "key": "draft.authorisationProcedure",
+    "label": "Marketing authorisation procedure",
+    "domain": "draft",
+    "path": [
+      "authorisationProcedure"
+    ],
+    "valueType": "string",
+    "aliases": [],
+    "scope": "PRODUCT",
+    "description": "The applicable authorisation procedure for the product."
+  },
+  {
+    "key": "draft.identifiedRisksAllStart",
+    "label": "Important identified risks — all indications, interval start",
+    "domain": "draft",
+    "path": [
+      "identifiedRisksAllStart"
+    ],
+    "valueType": "string",
+    "aliases": [],
+    "scope": "PERIOD",
+    "description": "List the important identified risks applicable to all indications at the beginning of the reporting interval."
+  },
+  {
+    "key": "draft.identifiedRisksSpecificStart",
+    "label": "Important identified risks — specific indications/populations, interval start",
+    "domain": "draft",
+    "path": [
+      "identifiedRisksSpecificStart"
+    ],
+    "valueType": "string",
+    "aliases": [],
+    "scope": "PERIOD",
+    "description": "List important identified risks limited to specific indications or populations at the beginning of the interval."
+  },
+  {
+    "key": "draft.potentialRisksAllStart",
+    "label": "Important potential risks — all indications, interval start",
+    "domain": "draft",
+    "path": [
+      "potentialRisksAllStart"
+    ],
+    "valueType": "string",
+    "aliases": [],
+    "scope": "PERIOD",
+    "description": "List important potential risks applicable to all indications at the beginning of the reporting interval."
+  },
+  {
+    "key": "draft.potentialRisksSpecificStart",
+    "label": "Important potential risks — specific populations, interval start",
+    "domain": "draft",
+    "path": [
+      "potentialRisksSpecificStart"
+    ],
+    "valueType": "string",
+    "aliases": [],
+    "scope": "PERIOD",
+    "description": "List important potential risks limited to specific populations at the beginning of the interval."
+  },
+  {
+    "key": "draft.missingInformationAllStart",
+    "label": "Missing information — all indications, interval start",
+    "domain": "draft",
+    "path": [
+      "missingInformationAllStart"
+    ],
+    "valueType": "string",
+    "aliases": [],
+    "scope": "PERIOD",
+    "description": "Describe missing information relevant to all indications at the beginning of the reporting interval."
+  },
+  {
+    "key": "draft.identifiedRisksAllEnd",
+    "label": "Important identified risks — all indications, interval end",
+    "domain": "draft",
+    "path": [
+      "identifiedRisksAllEnd"
+    ],
+    "valueType": "string",
+    "aliases": [],
+    "scope": "PERIOD",
+    "description": "List the important identified risks applicable to all indications at the end of the reporting interval."
+  },
+  {
+    "key": "draft.identifiedRisksSpecificEnd",
+    "label": "Important identified risks — specific indications/populations, interval end",
+    "domain": "draft",
+    "path": [
+      "identifiedRisksSpecificEnd"
+    ],
+    "valueType": "string",
+    "aliases": [],
+    "scope": "PERIOD",
+    "description": "List important identified risks limited to specific indications or populations at the end of the interval."
+  },
+  {
+    "key": "draft.potentialRisksAllEnd",
+    "label": "Important potential risks — all indications, interval end",
+    "domain": "draft",
+    "path": [
+      "potentialRisksAllEnd"
+    ],
+    "valueType": "string",
+    "aliases": [],
+    "scope": "PERIOD",
+    "description": "List important potential risks applicable to all indications at the end of the reporting interval."
+  },
+  {
+    "key": "draft.potentialRisksSpecificEnd",
+    "label": "Important potential risks — specific populations, interval end",
+    "domain": "draft",
+    "path": [
+      "potentialRisksSpecificEnd"
+    ],
+    "valueType": "string",
+    "aliases": [],
+    "scope": "PERIOD",
+    "description": "List important potential risks limited to specific populations at the end of the interval."
+  },
+  {
+    "key": "draft.missingInformationAllEnd",
+    "label": "Missing information — all indications, interval end",
+    "domain": "draft",
+    "path": [
+      "missingInformationAllEnd"
+    ],
+    "valueType": "string",
+    "aliases": [],
+    "scope": "PERIOD",
+    "description": "Describe missing information relevant to all indications at the end of the reporting interval."
+  },
+  {
+    "key": "draft.strengthsAndForms",
+    "label": "Strengths and dosage forms",
+    "domain": "draft",
+    "path": [
+      "strengthsAndForms"
+    ],
+    "valueType": "string",
+    "aliases": [],
+    "scope": "PRODUCT",
+    "description": "Include each active ingredient with its numeric strength and unit, the explicit dose basis for liquids (such as per 5 mL), and the dosage form. Use the certificate and matching SmPC as supporting sources. A dosage form or pack size alone is incomplete."
+  },
+  {
+    "key": "draft.nafdacRegNo",
+    "label": "NAFDAC registration number(s)",
+    "domain": "draft",
+    "path": [
+      "nafdacRegNo"
+    ],
+    "valueType": "string",
+    "aliases": [
+      "registration_identifier",
+      "document_identifiers.nafdac_registration_number"
+    ],
+    "scope": "PRODUCT",
+    "description": "As on the certificate(s)."
+  },
+  {
+    "key": "draft.renewalNo",
+    "label": "Renewal / application number",
+    "domain": "draft",
+    "path": [
+      "renewalNo"
+    ],
+    "valueType": "string",
+    "aliases": [],
+    "scope": "PRODUCT",
+    "description": "If this PSUR supports a renewal or application."
+  },
+  {
+    "key": "draft.firstNigerianRegistration",
+    "label": "Date of first NAFDAC registration",
+    "domain": "draft",
+    "path": [
+      "firstNigerianRegistration"
+    ],
+    "valueType": "date",
+    "aliases": [
+      "document_identifiers.date_of_first_authorisation"
+    ],
+    "scope": "PRODUCT",
+    "description": "YYYY-MM-DD. The interval is calculated from the IBD, not this date."
+  },
+  {
+    "key": "draft.indications",
+    "label": "Approved indication(s)",
+    "domain": "draft",
+    "path": [
+      "indications"
+    ],
+    "valueType": "string",
+    "aliases": [
+      "approved_indications",
+      "therapeutic_indications"
+    ],
+    "scope": "PRODUCT",
+    "description": "As in the Nigerian SmPC."
+  },
+  {
+    "key": "draft.qppvName",
+    "label": "QPPV name",
+    "domain": "draft",
+    "path": [
+      "qppvName"
+    ],
+    "valueType": "string",
+    "aliases": [],
+    "scope": "PRODUCT",
+    "description": "Nigerian QPPV, as on NAFDAC's record."
+  },
+  {
+    "key": "draft.qppvPhone",
+    "label": "QPPV telephone",
+    "domain": "draft",
+    "path": [
+      "qppvPhone"
+    ],
+    "valueType": "string",
+    "aliases": [],
+    "scope": "PRODUCT",
+    "description": "As on NAFDAC's record."
+  },
+  {
+    "key": "draft.qppvEmail",
+    "label": "QPPV e-mail",
+    "domain": "draft",
+    "path": [
+      "qppvEmail"
+    ],
+    "valueType": "string",
+    "aliases": [],
+    "scope": "PRODUCT",
+    "description": "As on NAFDAC's record."
+  },
+  {
+    "key": "draft.deputyQppvName",
+    "label": "Deputy QPPV name",
+    "domain": "draft",
+    "path": [
+      "deputyQppvName"
+    ],
+    "valueType": "string",
+    "aliases": [],
+    "scope": "PRODUCT",
+    "description": "As on NAFDAC's record."
+  },
+  {
+    "key": "draft.deputyQppvPhone",
+    "label": "Deputy QPPV telephone",
+    "domain": "draft",
+    "path": [
+      "deputyQppvPhone"
+    ],
+    "valueType": "string",
+    "aliases": [],
+    "scope": "PRODUCT",
+    "description": "As on NAFDAC's record."
+  },
+  {
+    "key": "draft.deputyQppvEmail",
+    "label": "Deputy QPPV e-mail",
+    "domain": "draft",
+    "path": [
+      "deputyQppvEmail"
+    ],
+    "valueType": "string",
+    "aliases": [],
+    "scope": "PRODUCT",
+    "description": "As on NAFDAC's record."
+  },
+  {
+    "key": "draft.worldwideStatus",
+    "label": "Worldwide marketing approval status",
+    "domain": "draft",
+    "path": [
+      "worldwideStatus"
+    ],
+    "valueType": "string",
+    "aliases": [],
+    "scope": "PRODUCT",
+    "description": "Countries where the product is approved or marketed, with dates; or state that it is marketed in Nigeria only."
+  },
+  {
+    "key": "draft.safetyActions",
+    "label": "Actions taken for safety reasons in the interval",
+    "domain": "draft",
+    "path": [
+      "safetyActions"
+    ],
+    "valueType": "string",
+    "aliases": [],
+    "scope": "PERIOD",
+    "description": "Any action by the holder or any regulator for safety reasons (suspension, withdrawal, variation, restriction, recall), or state that there were none."
+  },
+  {
+    "key": "draft.rsiTypeVersion",
+    "label": "Reference safety information: type, version and date",
+    "domain": "draft",
+    "path": [
+      "rsiTypeVersion"
+    ],
+    "valueType": "string",
+    "aliases": [],
+    "scope": "PRODUCT",
+    "description": "e.g. SmPC version 3.0, 14 January 2026 — the version in force at the start of the interval."
+  },
+  {
+    "key": "draft.rsiChanges",
+    "label": "Changes to the reference safety information",
+    "domain": "draft",
+    "path": [
+      "rsiChanges"
+    ],
+    "valueType": "string",
+    "aliases": [],
+    "scope": "PERIOD",
+    "description": "Safety-related changes made during the interval and why, or state that there were none."
+  },
+  {
+    "key": "draft.exposureNigeriaInterval",
+    "label": "Nigerian exposure in the interval",
+    "domain": "draft",
+    "path": [
+      "exposureNigeriaInterval"
+    ],
+    "valueType": "string",
+    "aliases": [],
+    "scope": "PERIOD",
+    "description": "Units sold / dispensed in Nigeria in the interval and the patient estimate derived from them. NAFDAC requires the Nigerian figure; global does not substitute."
+  },
+  {
+    "key": "draft.exposureNigeriaCumulative",
+    "label": "Nigerian exposure, cumulative",
+    "domain": "draft",
+    "path": [
+      "exposureNigeriaCumulative"
+    ],
+    "valueType": "string",
+    "aliases": [],
+    "scope": "PERIOD",
+    "description": "Since first marketing in Nigeria."
+  },
+  {
+    "key": "draft.exposureMethod",
+    "label": "How exposure was estimated",
+    "domain": "draft",
+    "path": [
+      "exposureMethod"
+    ],
+    "valueType": "string",
+    "aliases": [],
+    "scope": "PERIOD",
+    "description": "e.g. units sold ÷ units per course; DDD assumption; data source (sales system)."
+  },
+  {
+    "key": "draft.exposureGlobal",
+    "label": "Global exposure (if marketed elsewhere)",
+    "domain": "draft",
+    "path": [
+      "exposureGlobal"
+    ],
+    "valueType": "string",
+    "aliases": [],
+    "scope": "PERIOD",
+    "description": "Leave empty if marketed in Nigeria only."
+  },
+  {
+    "key": "draft.clinicalTrialExposure",
+    "label": "Cumulative subject exposure in clinical trials",
+    "domain": "draft",
+    "path": [
+      "clinicalTrialExposure"
+    ],
+    "valueType": "string",
+    "aliases": [],
+    "scope": "PERIOD",
+    "description": "Provide cumulative subject exposure for relevant clinical trials, or state NIL when there was no applicable trial exposure."
+  },
+  {
+    "key": "draft.tabulationComment",
+    "label": "Comment on the tabulations",
+    "domain": "draft",
+    "path": [
+      "tabulationComment"
+    ],
+    "valueType": "string",
+    "aliases": [],
+    "scope": "PERIOD",
+    "description": "Anything notable in the interval and cumulative tabulations."
+  },
+  {
+    "key": "draft.clinicalTrials",
+    "label": "Clinical trial findings",
+    "domain": "draft",
+    "path": [
+      "clinicalTrials"
+    ],
+    "valueType": "string",
+    "aliases": [],
+    "scope": "PERIOD",
+    "description": "Significant safety findings from holder-sponsored trials in the interval."
+  },
+  {
+    "key": "draft.nonInterventional",
+    "label": "Non-interventional study findings",
+    "domain": "draft",
+    "path": [
+      "nonInterventional"
+    ],
+    "valueType": "string",
+    "aliases": [],
+    "scope": "PERIOD",
+    "description": "Safety findings from non-interventional studies (e.g. PASS, registries)."
+  },
+  {
+    "key": "draft.otherSources",
+    "label": "Information from other clinical trials and sources",
+    "domain": "draft",
+    "path": [
+      "otherSources"
+    ],
+    "valueType": "string",
+    "aliases": [],
+    "scope": "PERIOD",
+    "description": "e.g. investigator-sponsored studies, patient support programmes."
+  },
+  {
+    "key": "draft.nonClinical",
+    "label": "Non-clinical data",
+    "domain": "draft",
+    "path": [
+      "nonClinical"
+    ],
+    "valueType": "string",
+    "aliases": [],
+    "scope": "PERIOD",
+    "description": "New safety findings from non-clinical studies."
+  },
+  {
+    "key": "draft.literatureSummary",
+    "label": "Literature — summary and product-specific assessment",
+    "domain": "draft",
+    "path": [
+      "literatureSummary"
+    ],
+    "valueType": "string",
+    "aliases": [],
+    "scope": "PERIOD",
+    "description": "Summarise relevant publications in your own words and end with a paragraph assessing their relevance to this product (screening item 13)."
+  },
+  {
+    "key": "draft.literatureStrategy",
+    "label": "Literature search strategy",
+    "domain": "draft",
+    "path": [
+      "literatureStrategy"
+    ],
+    "valueType": "string",
+    "aliases": [],
+    "scope": "PERIOD",
+    "description": "Databases, search terms, date limits, search dates and screening approach (Appendix VI)."
+  },
+  {
+    "key": "draft.references",
+    "label": "References",
+    "domain": "draft",
+    "path": [
+      "references"
+    ],
+    "valueType": "string",
+    "aliases": [],
+    "scope": "PERIOD",
+    "description": "Complete references cited in the report, in the order cited. Do not list sources that were not reviewed."
+  },
+  {
+    "key": "draft.otherPeriodicReports",
+    "label": "Other periodic reports",
+    "domain": "draft",
+    "path": [
+      "otherPeriodicReports"
+    ],
+    "valueType": "string",
+    "aliases": [],
+    "scope": "PERIOD",
+    "description": "Other periodic reports issued in the interval (e.g. by a licensing partner)."
+  },
+  {
+    "key": "draft.lackOfEfficacy",
+    "label": "Lack of efficacy in controlled trials",
+    "domain": "draft",
+    "path": [
+      "lackOfEfficacy"
+    ],
+    "valueType": "string",
+    "aliases": [],
+    "scope": "PERIOD",
+    "description": "Data from controlled trials indicating lack of efficacy."
+  },
+  {
+    "key": "draft.lateBreakingComment",
+    "label": "Assessment of late-breaking information",
+    "domain": "draft",
+    "path": [
+      "lateBreakingComment"
+    ],
+    "valueType": "string",
+    "aliases": [],
+    "scope": "PERIOD",
+    "description": "Your assessment of anything received after the DLP that changes the picture."
+  },
+  {
+    "key": "draft.signalEvaluation",
+    "label": "Signal and risk evaluation",
+    "domain": "draft",
+    "path": [
+      "signalEvaluation"
+    ],
+    "valueType": "string",
+    "aliases": [],
+    "scope": "PERIOD",
+    "description": "Your evaluation of each signal closed in the interval and of new information on known risks; characterise important risks."
+  },
+  {
+    "key": "draft.riskMinimisation",
+    "label": "Effectiveness of risk minimisation",
+    "domain": "draft",
+    "path": [
+      "riskMinimisation"
+    ],
+    "valueType": "string",
+    "aliases": [],
+    "scope": "PERIOD",
+    "description": "If risk-minimisation measures exist, how effective they were; otherwise say none are in place."
+  },
+  {
+    "key": "draft.benefitEvaluation",
+    "label": "Benefit evaluation",
+    "domain": "draft",
+    "path": [
+      "benefitEvaluation"
+    ],
+    "valueType": "string",
+    "aliases": [],
+    "scope": "PERIOD",
+    "description": "Baseline efficacy/effectiveness for the approved indications and any new information in the interval."
+  },
+  {
+    "key": "draft.integratedBenefitRisk",
+    "label": "Integrated benefit-risk analysis",
+    "domain": "draft",
+    "path": [
+      "integratedBenefitRisk"
+    ],
+    "valueType": "string",
+    "aliases": [],
+    "scope": "PERIOD",
+    "description": "Weigh the benefits against the risks for the approved indications, drawing on the whole report (screening item 14)."
+  },
+  {
+    "key": "draft.conclusionsActions",
+    "label": "Conclusions and actions",
+    "domain": "draft",
+    "path": [
+      "conclusionsActions"
+    ],
+    "valueType": "string",
+    "aliases": [],
+    "scope": "PERIOD",
+    "description": "State whether the benefit-risk balance remains favourable, then new risks and any actions proposed (e.g. SmPC update)."
+  },
+  {
+    "key": "draft.previousQueries",
+    "label": "Response to previous NAFDAC queries and commitments",
+    "domain": "draft",
+    "path": [
+      "previousQueries"
+    ],
+    "valueType": "string",
+    "aliases": [],
+    "scope": "PERIOD",
+    "description": "Each query or commitment from the last NAFDAC assessment and how it is addressed; or state this is the first submission."
+  },
+  {
+    "key": "draft.rmpVersion",
+    "label": "RMP version",
+    "domain": "draft",
+    "path": [
+      "rmpVersion"
+    ],
+    "valueType": "string",
+    "aliases": [],
+    "scope": "PRODUCT",
+    "description": "If the product has a risk management plan, its version and date."
+  },
+  {
+    "key": "draft.compositionRows",
+    "label": "Product composition and pharmacological class",
+    "domain": "draft",
+    "path": [
+      "compositionRows"
+    ],
+    "valueType": "string",
+    "aliases": [],
+    "scope": "PRODUCT",
+    "description": "One row per active ingredient: ingredient | exact strength with dose basis | pharmacological class explicitly stated in source (otherwise Not stated in source). Include all ingredients; do not infer class or dose basis. Use composition/qualitative and quantitative composition and pharmacology or a prior report composition table."
+  },
+  {
+    "key": "draft.rsiSummaryRows",
+    "label": "Summary of Reference Safety Information",
+    "domain": "draft",
+    "path": [
+      "rsiSummaryRows"
+    ],
+    "valueType": "string",
+    "aliases": [],
+    "scope": "PRODUCT",
+    "description": "One row per safety category: category | concise faithful guidance and explicit SmPC section reference. Cover applicable indications, dosing, contraindications, warnings, interactions, pregnancy/lactation, driving, undesirable effects and overdose. Only approved label/RSI or an explicitly identified RSI summary; never report-specific conclusions."
+  },
+  {
+    "key": "draft.annualExposureRows",
+    "label": "Annual sales and estimated patient exposure",
+    "domain": "draft",
+    "path": [
+      "annualExposureRows"
+    ],
+    "valueType": "string",
+    "aliases": [],
+    "scope": "PERIOD",
+    "description": "One row per documented year or partial year and explicitly documented total: year | units sold and pack size if stated | estimated patients or range, or Not stated in source. Extract from the report or sales table only with explicitly stated inclusive reporting start and DLP. Preserve exclusions, partial-year coverage and source caveats in cells. Never include a full calendar year extending beyond DLP as interval exposure, apportion sales, calculate invented estimates or imply zero missing sales."
+  },
+  {
+    "key": "draft.rsiReactionRows",
+    "label": "Adverse drug reactions listed in the RSI",
+    "domain": "draft",
+    "path": [
+      "rsiReactionRows"
+    ],
+    "valueType": "string",
+    "aliases": [],
+    "scope": "PRODUCT",
+    "description": "One row per listed reaction or source grouping: System Organ Class | reaction term(s) as printed | frequency as printed. Use the approved RSI undesirable effects section or explicitly labeled RSI table. Preserve all source groupings and frequency distinctions, never substitute case counts or signals; do not invent MedDRA coding."
+  },
+  {
+    "key": "draft.rsiFullText",
+    "label": "Full approved SmPC / reference safety information",
+    "domain": "draft",
+    "path": [
+      "rsiFullText"
+    ],
+    "valueType": "string",
+    "aliases": [],
+    "scope": "PRODUCT",
+    "description": "Imported deterministically from the complete standalone SmPC text, not generated by AI. Never extract a summary or another product’s document."
+  }
+]

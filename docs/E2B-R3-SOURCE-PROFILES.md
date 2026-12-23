@@ -46,6 +46,9 @@ defined object with:
   see "How quarantine works" below.
 - **`reactionCodebook`**: a versioned map from this source's local
   reaction/adverse-event codes to their real terms (see below).
+- **`reactionEncoding`**: whether the reaction field contains local codes
+  or written terms. A verbatim profile bypasses local-code decoding but
+  still requires MedDRA coding before validated export.
 - **`reporterQualificationMap`**: this source's free-text reporter
   designations (e.g. "CHEW", "Doctor") -> one of the five ICH Appendix
   I(F) qualification codes.
@@ -67,6 +70,12 @@ defined object with:
 
 This applies to future states, facilities, programs, spreadsheets, or
 ODK/DHIS2 exports alike.
+
+The two Ondo AEFI profiles share the source's column and reporter-designation
+mappings. `ondo-aefi` reads reactions as local codes and requires an
+authoritative codebook. `ondo-aefi-verbatim` reads written reactions directly
+and sends them to MedDRA. Select the form that matches the uploaded source;
+the code must never infer this from the shape of a value.
 
 ## 2a. Compound source-value tokenization
 

@@ -1,0 +1,18 @@
+{
+  "quantityPattern": "(?<![\\w.,])(\\d{1,3}(?:,\\d{3})+(?:\\.\\d+)?|\\d+(?:\\.\\d+)?|\\.\\d+)\\s*(micrograms?|milligrams?|grams?|mcg|[\u00b5\u03bc]g|mg|ng|kg|g|millilitres?|milliliters?|ml|litres?|liters?|l|mmol|mEq|MBq|IU|units?|%)(?!\\w)",
+  "formPattern": "\\b(syrup|tablets?|capsules?|suspension|solution|injection|infusion|drops|cream|ointment|gel|patch(?:es)?|powder|granules|suppositor(?:y|ies)|spray|inhaler|lozenges?|emulsion|pessary|pessaries)\\b",
+  "liquidPattern": "\\b(syrup|suspension|solution|injection|infusion|drops|emulsion)\\b",
+  "basisPattern": "(?:\\bper\\b|\\beach\\b|/)\\s*(?:\\d+(?:\\.\\d+)?\\s*)?(?:ml|millilit(?:re|er)s?|l)\\b",
+  "volumeUnits": [
+    "ml",
+    "l",
+    "millilitre",
+    "millilitres",
+    "milliliter",
+    "milliliters",
+    "litre",
+    "litres",
+    "liter",
+    "liters"
+  ]
+}

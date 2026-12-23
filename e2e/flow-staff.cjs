@@ -162,7 +162,13 @@ async function main() {
 
     await step("manager set-up: branch in the register, with its QR code", async () => {
       await L.openPage(mgr, "/branches");
-      if (!(await mgr.getByText(BRANCH, { exact: true }).count())) {
+      await mgr
+        .getByRole("button", { name: /Add branch/ })
+        .first()
+        .waitFor();
+      if (
+        !(await mgr.getByRole("button", { name: `QR code for ${BRANCH}`, exact: true }).count())
+      ) {
         await mgr
           .getByRole("button", { name: /Add branch/ })
           .first()

@@ -285,6 +285,7 @@ export interface CodingHistoryEntry {
 }
 
 export interface AuditEvent {
+  provenance?: "CLIENT_REPORTED" | "DATABASE_VERIFIED";
   id: string;
   timestamp: string;
   user: string;
@@ -898,6 +899,9 @@ export interface PsurDocument {
    *  actual decision) so an AI suggestion can never be mistaken for, or
    *  silently become, the regulatory conclusion. */
   aiRecommendation?: PsurAiRecommendation | undefined;
+  /** The critical scientific appraisal (four questions per section) —
+   *  see services/api/psur.ts runScientificReview. */
+  scientificAppraisal?: PsurScientificAppraisal | undefined;
   /** Section 12 — the assessor's own decision. Undefined until an
    *  assessor actually sets it; never defaulted from aiRecommendation. */
   regulatoryDecision?: PsurRegulatoryDecision | undefined;
@@ -944,7 +948,8 @@ export type PsurListOmittedField =
   | "nigerianContext"
   | "memoDraft"
   | "ciomsMatrix"
-  | "aiRecommendation";
+  | "aiRecommendation"
+  | "scientificAppraisal";
 
 /** A report as lists carry it. */
 export type PsurDocumentSummary = Omit<PsurDocument, PsurListOmittedField>;
@@ -1254,7 +1259,54 @@ export type PsurDeficiencyType =
   | "MISSING_REQUIRED_SECTION"
   | "INSUFFICIENT_LOCAL_EVIDENCE"
   | "ADDITIONAL_LITERATURE_REQUIRED"
-  | "DATA_DISCREPANCY";
+  | "DATA_DISCREPANCY"
+  /** The MAH presented an item under the wrong heading/category — e.g.
+   *  an investigational therapeutic use listed as a safety signal. */
+  | "MISCLASSIFICATION"
+  /** The MAH (or a naive reading) misread what its own data shows — e.g.
+   *  indication-stratified trial data treated as interval/cumulative. */
+  | "MISINTERPRETATION";
+
+/** One of the assessors' four questions, answered for one section. */
+export type PsurAppraisalVerdict = "SOUND" | "CONCERN" | "NOT_ASSESSABLE";
+
+export interface PsurAppraisalQuestion {
+  verdict: PsurAppraisalVerdict;
+  reasoning: string;
+}
+
+/** The critical appraisal of one V4 section: is what the MAH presented
+ *  correct, appropriately classified, scientifically meaningful and
+ *  adequately interpreted? AI-generated, non-binding guidance. */
+export interface PsurSectionAppraisal {
+  v4Section: PsurV4SectionId;
+  correct: PsurAppraisalQuestion;
+  classified: PsurAppraisalQuestion;
+  meaningful: PsurAppraisalQuestion;
+  interpreted: PsurAppraisalQuestion;
+  summary: string;
+  /** False when the AI returned nothing for this section — a failure, not
+   *  a statement about the submission. Absent on older documents (= true). */
+  returned?: boolean | undefined;
+}
+
+export interface PsurScientificAppraisal {
+  generatedAt: string;
+  model?: string | undefined;
+  sections: PsurSectionAppraisal[];
+  productContext?:
+    | {
+        product?: string | undefined;
+        activeSubstance?: string | undefined;
+        therapeuticClass?: string | undefined;
+        approvedIndications: string[];
+      }
+    | undefined;
+  /** Page ranges the appraisal could not read — never a clean bill. */
+  unreadPages: string[];
+  /** Set when the appraisal could not run at all; sections is then []. */
+  error?: string | undefined;
+}
 
 export type PsurEvidenceQuality = "HIGH" | "MODERATE" | "LOW" | "VERY_LOW" | "NOT_ASSESSABLE";
 
@@ -1819,6 +1871,15 @@ export interface PsurFinding {
    *  see PsurDeficiencyType. Never forced onto a finding the evidence
    *  doesn't clearly support. */
   deficiencyType?: PsurDeficiencyType | undefined;
+  /** What the data or statement actually shows, in scientific terms. */
+  scientificInterpretation?: string | undefined;
+  /** The concrete next step suggested to the reviewer. */
+  reviewerRecommendation?: string | undefined;
+  /** How sure the AI is, given the text it could see. */
+  confidence?: "HIGH" | "MEDIUM" | "LOW" | undefined;
+  /** Which AI pass raised it: the completeness review or the critical
+   *  scientific appraisal. Absent on older findings. */
+  aiPass?: "COMPLETENESS" | "APPRAISAL" | undefined;
   assistGenerated: boolean;
   humanAssessment?: "ACCEPTED" | "DISMISSED" | null | undefined;
   /** Which engine produced this finding. Absent on findings generated
@@ -1879,11 +1940,14 @@ export interface PsurFinding {
 
 export interface Signal {
   id: string;
+  productId?: string | undefined;
+  detectedAt?: string | undefined;
+  createdAt?: string | undefined;
   reference: string;
   product: string;
   reaction: string;
   detectionMethod: string;
-  detectionPeriod: string;
+  detectionPeriod?: string;
   caseCount: number;
   statistic: { name: string; value: string; ci?: string | undefined }[];
   supportingCaseIds: string[];
@@ -1892,6 +1956,10 @@ export interface Signal {
   reviewer?: string | null | undefined;
   rationale?: string | null | undefined;
   decidedAt?: string | null | undefined;
+  /** Confirmation is not closure. Closure requires a separate documented decision. */
+  closedAt?: string | undefined;
+  closedBy?: string | undefined;
+  closureRationale?: string | undefined;
   /** Present when this signal was raised from local literature screening
    *  (the weekly NAFDAC GVP surveillance duty) rather than from case-data
    *  disproportionality — the flagged article's provenance, so triage can
@@ -1906,17 +1974,29 @@ export interface Signal {
         author: string;
         keywords: string[];
         contextSnippet: string;
-        riskLevel: "HIGH" | "MODERATE" | "LOW";
-        sourceUrl?: string | undefined;
+        riskLevel: "HIGH" | "MODERATE" | "LOW" | "UNASSESSED";
         sourceType?: string | undefined;
         jurisdiction?: string | undefined;
-        psurInclusionStatus?: "PENDING_REVIEW" | "INCLUDE_IN_PSUR" | "EXCLUDE_FROM_PSUR" | "CONTEXTUAL_EVIDENCE" | undefined;
+        psurInclusionStatus?:
+          | "PENDING_REVIEW"
+          | "INCLUDE_IN_PSUR"
+          | "EXCLUDE_FROM_PSUR"
+          | "CONTEXTUAL_EVIDENCE"
+          | undefined;
       }
     | undefined;
   /** "LINE_LIST": a decision recorded on the administrator-side signal
    *  screen over validated line lists. Kept out of the other side's Signal
    *  review page, which works from pv_cases. */
-  source?: "LINE_LIST" | undefined;
+  source?: "LINE_LIST" | "DOCUMENT" | undefined;
+  documentEvidence?: {
+    candidateId: string;
+    documentId: string;
+    documentVersionId: string;
+    pageNumber?: number | undefined;
+    sectionReference?: string | undefined;
+    reviewerNote: string;
+  } | undefined;
   /** The screen's product|reaction key the decision belongs to. */
   screenKey?: string | undefined;
   /** The line-list cases behind the pair when the decision was recorded. */

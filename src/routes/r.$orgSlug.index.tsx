@@ -44,7 +44,7 @@ function DrugPickerPage() {
 
   const drugsQuery = useQuery({
     queryKey: ["public-products", orgQuery.data?.id],
-    queryFn: () => productsApi.listPublic(orgQuery.data!.id),
+    queryFn: () => productsApi.listPublic(orgSlug),
     enabled: !!orgQuery.data,
   });
 

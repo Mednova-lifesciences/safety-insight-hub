@@ -121,7 +121,7 @@ function CaseColumn({ c, heading }: { c: CrossFileCase; heading: string }) {
         {SIDE_FIELDS.map((f) => (
           <div key={f.label} className="contents">
             <dt className="text-muted-foreground">{f.label}</dt>
-            <dd className="truncate">{f.get(c) || "—"}</dd>
+            <dd className="truncate">{f.get(c) || "Not available"}</dd>
           </div>
         ))}
       </dl>
@@ -176,14 +176,14 @@ export function CrossFileDuplicatesPanel({
           reason: "DUPLICATE",
           note: duplicateDropNote(pair.b),
         });
-        toast.success(`Row ${pair.a.row} dropped as a duplicate — it will not be in the XML.`);
+        toast.success(`Row ${pair.a.row} dropped as a duplicate, it will not be in the XML.`);
       } else {
         await linelistApi.markNotDuplicate(
           jobId,
           pair.key,
           `Row ${pair.a.row} is not a duplicate of row ${pair.b.row} in "${pair.b.filename}"`,
         );
-        toast.success("Marked as not a duplicate — this pair will not be shown again.");
+        toast.success("Marked as not a duplicate, this pair will not be shown again.");
       }
       await queryClient.invalidateQueries({ queryKey: QUERY_KEY });
       onDecided();
@@ -204,7 +204,7 @@ export function CrossFileDuplicatesPanel({
     <div ref={ref}>
       <Section
         title="Possible duplicates in other files"
-        description="Rows of this line list that look like the same case as a row in another validated file of your organisation — same vaccine, vaccinated within 3 days, and enough of sex, age, initials, batch, reaction, onset and facility agreeing. Rule-based; you decide each pair."
+        description="Rows of this line list that look like the same case as a row in another validated file of your organisation, same vaccine, vaccinated within 3 days, and enough of sex, age, initials, batch, reaction, onset and facility agreeing. Rule-based; you decide each pair."
       >
         {!validated ? (
           <EmptyState
@@ -222,7 +222,7 @@ export function CrossFileDuplicatesPanel({
                       replacedBy.uploadedAt
                         ? `, uploaded ${new Date(replacedBy.uploadedAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })},`
                         : ""
-                    } holds the same cases and is the version counted — in signals, batch flags and observed vs expected — and compared for duplicates. This version is not counted again.`}
+                    } holds the same cases and is the version counted, in signals, batch flags and observed vs expected, and compared for duplicates. This version is not counted again.`}
                   />
                 </div>
               ) : pairs.length === 0 ? (
@@ -312,7 +312,7 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 const PATTERN_TITLE: Record<ClusterPattern, string> = {
   PRODUCT_QUALITY: "Possible product quality concern",
   STORAGE_OR_ADMINISTRATION: "Possible storage or administration error",
-  ONE_BATCH_ONE_FACILITY: "Batch or site — not yet clear",
+  ONE_BATCH_ONE_FACILITY: "Batch or site, not yet clear",
 };
 
 function ClusterFlagItem({
@@ -459,7 +459,7 @@ function ClusterFlagItem({
           <div className="flex flex-wrap items-center gap-2">
             <Input
               className="max-w-md"
-              placeholder="Reason (optional), e.g. batch already tested — within specification"
+              placeholder="Reason (optional), e.g. batch already tested, within specification"
               value={reason}
               onChange={(e) => setReason(e.target.value)}
               onKeyDown={(e) => {
@@ -482,7 +482,7 @@ function ClusterFlagItem({
           {dismissal?.active && dismissed ? (
             <p className="mb-2 text-xs text-muted-foreground">
               Dismissed by {dismissal.by} on {dismissal.at.slice(0, 10)}
-              {dismissal.reason ? ` — ${dismissal.reason}` : ""}
+              {dismissal.reason ? `, ${dismissal.reason}` : ""}
               {/[.!?]$/.test(dismissal.reason ?? "") ? "" : "."}
             </p>
           ) : null}
@@ -641,7 +641,7 @@ export function ClusterFlagsCard({ refreshKey }: { refreshKey?: string }) {
     <div ref={ref}>
       <Section
         title="Batch and facility flags for review"
-        description={`Two or more serious cases sharing a vaccine batch, or the same vaccine at the same reporting facility, within ${CLUSTER_WINDOW_DAYS} days, across your validated line lists. Dropped and held cases (including confirmed duplicates) are left out. A flag for review — not a signal, and not a conclusion about the vaccine. Newest first.`}
+        description={`Two or more serious cases sharing a vaccine batch, or the same vaccine at the same reporting facility, within ${CLUSTER_WINDOW_DAYS} days, across your validated line lists. Dropped and held cases (including confirmed duplicates) are left out. A flag for review, not a signal, and not a conclusion about the vaccine. Newest first.`}
       >
         <QueryBoundary query={query} loadingLabel="Looking across your line lists">
           {(jobs) => {

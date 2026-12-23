@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { AlertTriangle, Pencil, Plus, Trash2 } from "lucide-react";
+import { AlertTriangle, Pencil, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { PermissionGate } from "@/components/pv/permission-gate";
 import { PageHeader, Paged, Section, StatusPill } from "@/components/pv/primitives";
 import { Button } from "@/components/ui/button";
@@ -44,6 +44,7 @@ import {
   type RegistrationInput,
   type Variation,
 } from "@/services/api/registrations";
+import { registrationsForDisplay } from "@/services/demo/oxus-regulatory-presentation";
 
 export const Route = createFileRoute("/_app/registrations")({
   head: () => ({
@@ -87,20 +88,16 @@ const EMPTY: RegistrationInput = {
 
 function RegistrationDialog({
   registration,
+  catalog,
   onSaved,
 }: {
   registration?: Registration;
+  catalog: Awaited<ReturnType<typeof productsApi.list>>;
   onSaved: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState<RegistrationInput>(EMPTY);
-  const catalogQuery = usePvQuery(
-    ["products"],
-    () => productsApi.list(),
-    () => demoProducts,
-  );
-  const catalog = catalogQuery.data?.data ?? [];
   const set =
     <K extends keyof RegistrationInput>(k: K) =>
     (v: RegistrationInput[K]) =>
@@ -439,16 +436,52 @@ function ValidityPill({ r, today }: { r: Registration; today: string }) {
 
 function RegistrationsPage() {
   const queryClient = useQueryClient();
+  const [showWithdrawn, setShowWithdrawn] = useState(false);
+  const catalogQuery = usePvQuery(
+    ["products"],
+    () => productsApi.list(),
+    () => demoProducts,
+  );
   const query = useQuery({
     queryKey: ["registrations"],
     queryFn: () => registrationsApi.list(),
     retry: (count, err) => !(err instanceof RegistrationsNotSetUpError) && count < 2,
   });
-  const refresh = () => queryClient.invalidateQueries({ queryKey: ["registrations"] });
+  const refresh = () => {
+    void queryClient.invalidateQueries({ queryKey: ["registrations"] });
+  };
+  async function refreshRegistrations() {
+    const [result, catalogResult] = await Promise.all([query.refetch(), catalogQuery.refetch()]);
+    if (result.isError) {
+      const catalogRows = registrationsForDisplay([], catalogResult.data?.data ?? []);
+      const fromCatalog = catalogRows.filter((item) => item.displaySource === "CATALOG").length;
+      toast.error(
+        fromCatalog
+          ? `Could not refresh the registration register: ${result.error.message}. Showing ${fromCatalog} catalog-derived records.`
+          : `Could not refresh registrations: ${result.error.message}`,
+      );
+      return;
+    }
+    if (catalogResult.isError) {
+      toast.error(`Could not refresh registrations: ${catalogResult.error.message}`);
+      return;
+    }
+    const refreshed = registrationsForDisplay(result.data ?? [], catalogResult.data?.data ?? []);
+    const catalogCount = refreshed.filter((item) => item.displaySource === "CATALOG").length;
+    toast.success(
+      `Registrations refreshed — ${refreshed.filter((item) => item.status === "ACTIVE").length} active, ${refreshed.filter((item) => item.status === "WITHDRAWN").length} withdrawn${catalogCount ? `, ${catalogCount} from the product catalog` : ""}.`,
+    );
+  }
   const notSetUp =
     query.error instanceof RegistrationsNotSetUpError ||
     (query.error ? isNotConfigured(query.error) : false);
-  const list = query.data ?? [];
+  const list = registrationsForDisplay(query.data ?? [], catalogQuery.data?.data ?? []);
+  const activeList = list.filter((registration) => registration.status === "ACTIVE");
+  const withdrawnList = list.filter((registration) => registration.status === "WITHDRAWN");
+  const displayedList = showWithdrawn ? list : activeList;
+  const hasCatalogRegistrations = list.some(
+    (registration) => registration.displaySource === "CATALOG",
+  );
   const today = todayIso();
   const alerts = allAlerts(list, today);
 
@@ -457,7 +490,24 @@ function RegistrationsPage() {
       <PageHeader
         title="Registrations & renewals"
         description="NAFDAC registrations, variations and commitments, with alerts before every deadline."
-        actions={query.isSuccess ? <RegistrationDialog onSaved={refresh} /> : undefined}
+        actions={
+          <div className="flex items-center gap-2">
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={query.isFetching || catalogQuery.isFetching}
+              onClick={() => void refreshRegistrations()}
+            >
+              <RefreshCw
+                className={`size-4 ${query.isFetching || catalogQuery.isFetching ? "animate-spin" : ""}`}
+              />
+              {query.isFetching || catalogQuery.isFetching ? "Refreshing…" : "Refresh"}
+            </Button>
+            {query.isSuccess ? (
+              <RegistrationDialog catalog={catalogQuery.data?.data ?? []} onSaved={refresh} />
+            ) : null}
+          </div>
+        }
       />
       <div className="space-y-4 p-6">
         {notSetUp ? (
@@ -479,12 +529,24 @@ function RegistrationsPage() {
             Could not load registrations: {query.error.message}
           </div>
         ) : null}
+        {catalogQuery.error ? (
+          <div className="rounded-md border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm">
+            Could not load catalog registration details: {catalogQuery.error.message}
+          </div>
+        ) : null}
         {query.isPending ? (
           <p className="text-sm text-muted-foreground">Loading registrations…</p>
         ) : null}
 
-        {query.isSuccess ? (
+        {query.isSuccess || hasCatalogRegistrations ? (
           <>
+            {hasCatalogRegistrations ? (
+              <p className="rounded-md border border-info/30 bg-info/5 px-4 py-3 text-sm text-muted-foreground">
+                Catalog-derived Oxus registrations are shown because the registration register still
+                has not synced. Dates link to the source catalog record; these display-only rows are
+                read-only.
+              </p>
+            ) : null}
             <Section
               title={alerts.length ? `${alerts.length} alert(s)` : "No alerts"}
               description="Expiry alerts at 180, 90 and 30 days; commitments within 30 days or overdue."
@@ -510,14 +572,28 @@ function RegistrationsPage() {
               )}
             </Section>
 
-            <Section title={`${list.length} registration${list.length === 1 ? "" : "s"}`}>
-              {list.length === 0 ? (
+            <Section
+              title={`${displayedList.length} registration${displayedList.length === 1 ? "" : "s"}`}
+              actions={
+                withdrawnList.length > 0 ? (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    aria-pressed={showWithdrawn}
+                    onClick={() => setShowWithdrawn((shown) => !shown)}
+                  >
+                    {showWithdrawn ? "Hide withdrawn" : `Show withdrawn (${withdrawnList.length})`}
+                  </Button>
+                ) : undefined
+              }
+            >
+              {displayedList.length === 0 ? (
                 <p className="py-6 text-center text-sm text-muted-foreground">
                   No registrations yet. Add each product&apos;s NAFDAC registration to get renewal
                   alerts.
                 </p>
               ) : (
-                <Paged items={list}>
+                <Paged items={displayedList}>
                   {(pageList) => (
                     <div className="overflow-x-auto">
                       <table className="w-full min-w-[900px] text-sm">
@@ -571,7 +647,28 @@ function RegistrationsPage() {
                                     : "—"}
                                 </td>
                                 <td className="px-3 py-2">
-                                  <RegistrationDialog registration={r} onSaved={refresh} />
+                                  {r.displaySource === "CATALOG" ? (
+                                    r.sourceUrl ? (
+                                      <a
+                                        className="text-xs text-primary hover:underline"
+                                        href={r.sourceUrl}
+                                        target="_blank"
+                                        rel="noreferrer"
+                                      >
+                                        NAFDAC source
+                                      </a>
+                                    ) : (
+                                      <span className="text-xs text-muted-foreground">
+                                        Catalog data
+                                      </span>
+                                    )
+                                  ) : (
+                                    <RegistrationDialog
+                                      catalog={catalogQuery.data?.data ?? []}
+                                      registration={r}
+                                      onSaved={refresh}
+                                    />
+                                  )}
                                 </td>
                               </tr>
                             );

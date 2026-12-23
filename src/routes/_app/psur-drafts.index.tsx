@@ -1,15 +1,12 @@
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
-import { toast } from "sonner";
-import { AlertTriangle, CalendarClock, Download } from "lucide-react";
+import { AlertTriangle, CalendarClock } from "lucide-react";
 import { PermissionGate } from "@/components/pv/permission-gate";
 import { PageHeader, Paged, Section, StatusPill } from "@/components/pv/primitives";
 import { Button } from "@/components/ui/button";
 import { DraftsNotSetUpError, psurDrafts } from "@/services/psur/draft/drafts";
 import { draftReadiness } from "@/services/psur/draft/status";
 import { longDate, intervalFrom } from "@/services/psur/draft/content";
-import { downloadNgcReviewDraftDocx } from "@/services/psur/draft/ngc-review-draft";
 
 export const Route = createFileRoute("/_app/psur-drafts/")({
   head: () => ({
@@ -26,54 +23,29 @@ export const Route = createFileRoute("/_app/psur-drafts/")({
 });
 
 function DraftsPage() {
-  const [exportingNgc, setExportingNgc] = useState(false);
   const query = useQuery({
     queryKey: ["psur-drafts"],
     queryFn: () => psurDrafts.list(),
     retry: (count, err) => !(err instanceof DraftsNotSetUpError) && count < 2,
   });
-
-  async function exportNgcReviewDraft() {
-    setExportingNgc(true);
-    try {
-      await downloadNgcReviewDraftDocx();
-    } catch (error) {
-      toast.error(
-        error instanceof Error ? error.message : "The NGC review draft could not be exported.",
-      );
-    } finally {
-      setExportingNgc(false);
-    }
-  }
-
   return (
     <>
       <PageHeader
         title="PSUR drafts"
-        description="PSURs being written for your own-brand products. Start one from the PSUR calendar."
+        description="Each draft is built for its selected product and reporting interval from that draft’s records and author-supplied evidence."
         actions={
-          <div className="flex flex-wrap gap-2">
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={exportingNgc}
-              onClick={exportNgcReviewDraft}
-            >
-              <Download className="size-4" />
-              {exportingNgc ? "Preparing…" : "NGC review draft (Word)"}
-            </Button>
-            <Button asChild size="sm" variant="outline">
-              <Link to="/psur-calendar">
-                <CalendarClock className="size-4" /> PSUR calendar
-              </Link>
-            </Button>
-          </div>
+          <Button asChild size="sm" variant="outline">
+            <Link to="/psur-calendar">
+              <CalendarClock className="size-4" /> PSUR calendar
+            </Link>
+          </Button>
         }
       />
       <div className="space-y-4 p-6">
         <div className="rounded-md border border-warning/40 bg-warning-soft px-4 py-3 text-sm">
-          The NGC Word draft is a source-based review example. It uses only the supplied NGC PSUR,
-          flags missing evidence, and is not independently verified or suitable for submission.
+          The NGC report informs the section and appendix layout only. Its product facts and
+          conclusions are never copied into another product’s PSUR. Missing evidence is flagged for
+          the author to supply or verify.
         </div>
         {query.error ? (
           <div className="flex gap-2 rounded-md border border-warning/40 bg-warning-soft px-4 py-3 text-sm">

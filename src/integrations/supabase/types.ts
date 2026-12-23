@@ -8,6 +8,69 @@ export type Database = {
   };
   public: {
     Tables: {
+      // Tables from 20261215090000_global_safety_monitoring.sql.
+      pv_external_evidence: {
+        Row: {
+          id: string; organization_id: string; product_id: string | null; source_id: string | null;
+          source_name: string; source_type: string; evidence_class: string; evidence_category: string;
+          source_record_id: string | null; original_url: string | null; canonical_url: string | null;
+          title: string; authors: Json; publisher: string | null; abstract: string | null; content: string | null;
+          doi: string | null; pmid: string | null; pmcid: string | null; jurisdiction: string;
+          publication_date: string | null; regulatory_issue_date: string | null; reported_event_date: string | null;
+          last_source_update: string | null; retrieved_at: string; search_query: string | null; retrieval_method: string | null;
+          full_text_available: boolean; extraction_status: string; duplicate_fingerprint: string;
+          product_match_evidence: Json; ai_relevance: string | null; ai_rationale: string | null;
+          ai_extraction: Json | null; supporting_excerpts: Json; screening_status: string;
+          psur_inclusion_status: string; signal_status: string; reviewer: string | null; reviewed_at: string | null;
+          exclusion_reason: string | null; is_demo: boolean; data: Json; created_at: string; updated_at: string;
+        };
+        Insert: never; Update: never; Relationships: [];
+      };
+      pv_psur_evidence_snapshots: {
+        Row: {
+          id: string; organization_id: string; psur_draft_id: string; product_id: string | null;
+          report_type: string; reporting_period: Json; data_lock_point: string | null; jurisdiction: string | null;
+          template_version: string; evidence_selection: Json; search_runs: Json; exclusions: Json; approvals: Json;
+          generated_by: string | null; generated_at: string; document_version: string; immutable_hash: string;
+          data: Json; created_at: string;
+        };
+        Insert: {
+          id: string; organization_id: string; psur_draft_id: string; product_id?: string | null;
+          report_type: string; reporting_period?: Json; data_lock_point?: string | null; jurisdiction?: string | null;
+          template_version: string; evidence_selection?: Json; search_runs?: Json; exclusions?: Json; approvals?: Json;
+          generated_by?: string | null; generated_at?: string; document_version: string; immutable_hash: string;
+          data?: Json; created_at?: string;
+        };
+        Update: never; Relationships: [];
+      };
+      pv_product_document_field_proposals: {
+        Row: {
+          id: string
+          organization_id: string
+          product_id: string
+          extraction_id: string
+          document_id: string
+          document_version_id: string
+          target_key: string
+          source_field: string
+          proposed_value: Json
+          source_quote: string | null
+          source_reference: string | null
+          page_number: number | null
+          period_start: string | null
+          period_end: string | null
+          review_status: string
+          applied_value: Json | null
+          reviewer_id: string | null
+          reviewed_at: string | null
+          reason: string | null
+          created_at: string
+        }
+        Insert: never
+        Update: never
+        Relationships: []
+      }
+
       pv_audit_events: {
         Row: {
           data: Json;
@@ -53,6 +116,33 @@ export type Database = {
         };
         Relationships: [];
       };
+      pv_literature_runs: {
+        Row: {
+          created_at: string;
+          data: Json;
+          id: string;
+          organization_id: string;
+          product_id: string;
+          updated_at: string;
+        };
+        Insert: {
+          created_at?: string;
+          data: Json;
+          id: string;
+          organization_id?: string;
+          product_id: string;
+          updated_at?: string;
+        };
+        Update: {
+          created_at?: string;
+          data?: Json;
+          id?: string;
+          organization_id?: string;
+          product_id?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
       pv_products: {
         Row: {
           created_at: string;
@@ -74,6 +164,174 @@ export type Database = {
           id?: string;
           organization_id?: string;
           updated_at?: string;
+        };
+        Relationships: [];
+      };
+      pv_product_search_profiles: {
+        Row: {
+          created_at: string;
+          created_by: string | null;
+          id: string;
+          missing_required_information: string[];
+          organization_id: string;
+          product_id: string;
+          product_type: string;
+          profile: Json;
+          status: string;
+          updated_at: string;
+          version: number;
+        };
+        Insert: {
+          created_at?: string;
+          created_by?: string | null;
+          id: string;
+          missing_required_information?: string[];
+          organization_id: string;
+          product_id: string;
+          product_type?: string;
+          profile?: Json;
+          status?: string;
+          updated_at?: string;
+          version?: number;
+        };
+        Update: {
+          created_at?: string;
+          created_by?: string | null;
+          id?: string;
+          missing_required_information?: string[];
+          organization_id?: string;
+          product_id?: string;
+          product_type?: string;
+          profile?: Json;
+          status?: string;
+          updated_at?: string;
+          version?: number;
+        };
+        Relationships: [];
+      };
+      pv_product_identifiers: {
+        Row: {
+          active: boolean;
+          added_by: string | null;
+          created_at: string;
+          id: string;
+          identifier_type: string;
+          jurisdiction: string | null;
+          organization_id: string;
+          product_id: string;
+          source: string | null;
+          updated_at: string;
+          value: string;
+          verification_status: string;
+          verified_at: string | null;
+          verified_by: string | null;
+        };
+        Insert: {
+          active?: boolean;
+          added_by?: string | null;
+          created_at?: string;
+          id: string;
+          identifier_type: string;
+          jurisdiction?: string | null;
+          organization_id: string;
+          product_id: string;
+          source?: string | null;
+          updated_at?: string;
+          value: string;
+          verification_status?: string;
+          verified_at?: string | null;
+          verified_by?: string | null;
+        };
+        Update: {
+          active?: boolean;
+          added_by?: string | null;
+          created_at?: string;
+          id?: string;
+          identifier_type?: string;
+          jurisdiction?: string | null;
+          organization_id?: string;
+          product_id?: string;
+          source?: string | null;
+          updated_at?: string;
+          value?: string;
+          verification_status?: string;
+          verified_at?: string | null;
+          verified_by?: string | null;
+        };
+        Relationships: [];
+      };
+      pv_product_profile_versions: {
+        Row: {
+          created_at: string;
+          created_by: string | null;
+          id: string;
+          organization_id: string;
+          product_id: string;
+          profile_version: number;
+          reason: string | null;
+          snapshot: Json;
+        };
+        Insert: {
+          created_at?: string;
+          created_by?: string | null;
+          id: string;
+          organization_id: string;
+          product_id: string;
+          profile_version: number;
+          reason?: string | null;
+          snapshot: Json;
+        };
+        Update: {
+          created_at?: string;
+          created_by?: string | null;
+          id?: string;
+          organization_id?: string;
+          product_id?: string;
+          profile_version?: number;
+          reason?: string | null;
+          snapshot?: Json;
+        };
+        Relationships: [];
+      };
+      pv_product_profile_field_audit: {
+        Row: {
+          action: string;
+          actor: string | null;
+          created_at: string;
+          field_name: string;
+          id: string;
+          identifier_id: string | null;
+          new_value: Json | null;
+          organization_id: string;
+          previous_value: Json | null;
+          product_id: string;
+          profile_version: number | null;
+        };
+        Insert: {
+          action: string;
+          actor?: string | null;
+          created_at?: string;
+          field_name: string;
+          id: string;
+          identifier_id?: string | null;
+          new_value?: Json | null;
+          organization_id: string;
+          previous_value?: Json | null;
+          product_id: string;
+          profile_version?: number | null;
+        };
+        Update: {
+          action?: string;
+          actor?: string | null;
+          created_at?: string;
+          field_name?: string;
+          id?: string;
+          identifier_id?: string | null;
+          new_value?: Json | null;
+          organization_id?: string;
+          previous_value?: Json | null;
+          product_id?: string;
+          profile_version?: number | null;
         };
         Relationships: [];
       };
@@ -691,6 +949,283 @@ export type Database = {
         };
         Relationships: [];
       };
+      pv_product_documents: {
+        Row: {
+          id: string;
+          organization_id: string;
+          product_id: string;
+          title: string;
+          category: string;
+          description: string | null;
+          current_version_id: string | null;
+          created_by: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id: string;
+          organization_id: string;
+          product_id: string;
+          title: string;
+          category: string;
+          description?: string | null;
+          current_version_id?: string | null;
+          created_by?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          organization_id?: string;
+          product_id?: string;
+          title?: string;
+          category?: string;
+          description?: string | null;
+          current_version_id?: string | null;
+          created_by?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      pv_product_document_versions: {
+        Row: {
+          id: string;
+          organization_id: string;
+          document_id: string;
+          version_number: number;
+          original_filename: string;
+          storage_path: string;
+          mime_type: string;
+          file_extension: string;
+          file_size_bytes: number;
+          sha256_hash: string | null;
+          upload_status: string;
+          uploaded_by: string | null;
+          created_at: string;
+          completed_at: string | null;
+        };
+        Insert: {
+          id: string;
+          organization_id: string;
+          document_id: string;
+          version_number: number;
+          original_filename: string;
+          storage_path: string;
+          mime_type: string;
+          file_extension: string;
+          file_size_bytes: number;
+          sha256_hash?: string | null;
+          upload_status?: string;
+          uploaded_by?: string | null;
+          created_at?: string;
+          completed_at?: string | null;
+        };
+        Update: {
+          id?: string;
+          organization_id?: string;
+          document_id?: string;
+          version_number?: number;
+          original_filename?: string;
+          storage_path?: string;
+          mime_type?: string;
+          file_extension?: string;
+          file_size_bytes?: number;
+          sha256_hash?: string | null;
+          upload_status?: string;
+          uploaded_by?: string | null;
+          created_at?: string;
+          completed_at?: string | null;
+        };
+        Relationships: [];
+      };
+      pv_product_document_jobs: {
+        Row: {
+          id: string;
+          organization_id: string;
+          product_id: string;
+          document_id: string;
+          document_version_id: string;
+          status: string;
+          job_type: string;
+          idempotency_key: string;
+          attempt_count: number;
+          worker_id: string | null;
+          started_at: string | null;
+          completed_at: string | null;
+          error_code: string | null;
+          error_message: string | null;
+          processing_version: string;
+          data: Json;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id: string;
+          organization_id: string;
+          product_id: string;
+          document_id: string;
+          document_version_id: string;
+          status?: string;
+          job_type?: string;
+          idempotency_key: string;
+          attempt_count?: number;
+          worker_id?: string | null;
+          started_at?: string | null;
+          completed_at?: string | null;
+          error_code?: string | null;
+          error_message?: string | null;
+          processing_version?: string;
+          data?: Json;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          status?: string;
+          worker_id?: string | null;
+          attempt_count?: number;
+          started_at?: string | null;
+          completed_at?: string | null;
+          error_code?: string | null;
+          error_message?: string | null;
+          data?: Json;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      pv_product_document_extractions: {
+        Row: {
+          id: string;
+          organization_id: string;
+          product_id: string;
+          document_id: string;
+          document_version_id: string;
+          category: string;
+          extracted_fields: Json;
+          conflicts: Json;
+          extracted_text: string | null;
+          extraction_status: string;
+          source_page_count: number | null;
+          extracted_page_count: number | null;
+          ai_model: string | null;
+          prompt_version: string | null;
+          confidence: number | null;
+          content_hash: string | null;
+          review_status: string;
+          reviewer_id: string | null;
+          reviewed_at: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id: string;
+          organization_id: string;
+          product_id: string;
+          document_id: string;
+          document_version_id: string;
+          category: string;
+          extracted_fields?: Json;
+          conflicts?: Json;
+          extracted_text?: string | null;
+          extraction_status?: string;
+          source_page_count?: number | null;
+          extracted_page_count?: number | null;
+          ai_model?: string | null;
+          prompt_version?: string | null;
+          confidence?: number | null;
+          content_hash?: string | null;
+          review_status?: string;
+          reviewer_id?: string | null;
+          reviewed_at?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          extracted_fields?: Json;
+          conflicts?: Json;
+          extracted_text?: string | null;
+          extraction_status?: string;
+          source_page_count?: number | null;
+          extracted_page_count?: number | null;
+          ai_model?: string | null;
+          prompt_version?: string | null;
+          confidence?: number | null;
+          review_status?: string;
+          reviewer_id?: string | null;
+          reviewed_at?: string | null;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      pv_safety_candidates: {
+        Row: {
+          id: string;
+          organization_id: string;
+          product_id: string | null;
+          document_id: string | null;
+          document_version_id: string | null;
+          chunk_id: string | null;
+          source_type: string;
+          finding: string;
+          source_excerpt: string | null;
+          page_number: number | null;
+          section_reference: string | null;
+          candidate_status: string;
+          priority: string | null;
+          reviewer_id: string | null;
+          assigned_reviewer_id: string | null;
+          reviewer_note: string | null;
+          reviewed_at: string | null;
+          confidence: number | null;
+          ai_model: string | null;
+          deduplication_hash: string | null;
+          source_reference: Json;
+          existing_signal_id: string | null;
+          data: Json;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id: string;
+          organization_id: string;
+          product_id?: string | null;
+          document_id?: string | null;
+          document_version_id?: string | null;
+          chunk_id?: string | null;
+          source_type?: string;
+          finding: string;
+          source_excerpt?: string | null;
+          page_number?: number | null;
+          section_reference?: string | null;
+          candidate_status?: string;
+          priority?: string | null;
+          reviewer_id?: string | null;
+          assigned_reviewer_id?: string | null;
+          reviewer_note?: string | null;
+          reviewed_at?: string | null;
+          confidence?: number | null;
+          ai_model?: string | null;
+          deduplication_hash?: string | null;
+          source_reference?: Json;
+          existing_signal_id?: string | null;
+          data?: Json;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          candidate_status?: string;
+          priority?: string | null;
+          assigned_reviewer_id?: string | null;
+          reviewer_id?: string | null;
+          reviewer_note?: string | null;
+          reviewed_at?: string | null;
+          existing_signal_id?: string | null;
+          source_reference?: Json;
+          data?: Json;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
       pv_psur_drafts: {
         Row: {
           created_at: string;
@@ -798,6 +1333,44 @@ export type Database = {
       [_ in never]: never;
     };
     Functions: {
+      issue_organization_invite: { Args: { p_email: string; p_role: string }; Returns: string };
+      revoke_organization_invites: { Args: { p_email: string }; Returns: number };
+      public_reporting_organization: { Args: { p_slug: string }; Returns: Json };
+      public_reporting_products: { Args: { p_slug: string }; Returns: Json };
+      public_reporting_submit: { Args: { p_slug: string; p_detail: Json }; Returns: string };
+      apply_product_document_proposals: { Args: { p_items: Json; p_reason?: string | null }; Returns: Json }
+
+      apply_product_document_proposal: {
+        Args: { p_proposal_id: string; p_action: string; p_expected_current_value: Json; p_edited_value?: Json | null; p_reason?: string | null; p_period_start?: string | null; p_period_end?: string | null }
+        Returns: Json
+      }
+
+      review_product_document_field: {
+        Args: {
+          p_extraction_id: string;
+          p_field_key: string;
+          p_action: string;
+          p_approved_value?: Json;
+          p_reason?: string;
+        };
+        Returns: undefined;
+      };
+      sync_pv_psur_schedule: {
+        Args: { p_product_id: string };
+        Returns: undefined;
+      };
+      enqueue_product_document_processing: {
+        Args: { p_document_id: string; p_version_id: string };
+        Returns: undefined;
+      };
+      complete_product_document_version: {
+        Args: { p_document_id: string; p_version_id: string };
+        Returns: undefined;
+      };
+      cancel_product_document_upload: {
+        Args: { p_document_id: string; p_version_id: string };
+        Returns: undefined;
+      };
       pv_create_case: { Args: { p_data: Json }; Returns: string };
       pv_find_drug_terms: {
         Args: { p_name: string };

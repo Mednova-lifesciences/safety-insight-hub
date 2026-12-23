@@ -1,5 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
-import { apiRequest } from "./client";
+import { apiRequest, isApiConfigured } from "./client";
 import { newId, recordAudit, toJson } from "./db";
 import { ai } from "./ai";
 import type { CodingHistoryEntry, CodingSuggestion } from "@/types/pv";
@@ -115,11 +115,7 @@ interface MeddraMatch {
  */
 async function bestMeddraMatch(verbatim: string): Promise<MeddraMatch | undefined> {
   const lookup = async (q: string) => {
-    try {
-      return (await coding.searchDictionary("MedDRA", q)).filter((r) => r.source === "dictionary");
-    } catch {
-      return [];
-    }
+    return (await coding.searchDictionary("MedDRA", q)).filter((r) => r.source === "dictionary");
   };
   const wanted = verbatim.trim().toLowerCase();
   const direct = await lookup(verbatim);
@@ -199,7 +195,7 @@ export const coding = {
               ...row,
               dictionary: "WHODrug" as const,
               kind: "DRUG" as const,
-            })),
+            })).filter((row) => !/^DEMO-/i.test(row.dictionary_version)),
             sourceText,
           ).map((hit) => ({ ...hit, sourceText }));
         }),
@@ -311,11 +307,8 @@ export const coding = {
     return suggestions;
   },
 
-  /** Real dictionary matches (source "dictionary") come straight from
-   *  pv_dictionary_terms, same as always. When the query text is non-empty,
-   *  AI candidates (source "ai") are appended for terms the small demo
-   *  dictionary doesn't have — never a real code, never mixed in
-   *  indistinguishably (see aiCandidates' doc comment). */
+  /** Dictionary search stays deterministic and does not wait for AI.
+   *  AI names are offered only by the separate Generate action. */
   searchDictionary: async (
     dictionary: "MedDRA" | "WHODrug",
     query: string,
@@ -351,9 +344,10 @@ export const coding = {
           synonyms: result.preferredTerm !== result.term ? [result.preferredTerm] : [],
           source: "dictionary" as const,
         }));
-      } catch {
-        // Keep the existing Supabase dictionary fallback when the licensed
-        // MedDRA service is not connected in a local/demo environment.
+      } catch (error) {
+        // A connected production service failure must stay a failure. Falling
+        // back to demo rows or AI would turn an outage into a false "no match".
+        if (isApiConfigured()) throw error;
       }
     }
     let request = supabase.from("pv_dictionary_terms").select("*").eq("dictionary", dictionary);
@@ -361,7 +355,7 @@ export const coding = {
     if (q) request = request.ilike("term", `%${q}%`);
     const { data, error } = await request.limit(20);
     if (error) throw new Error(error.message);
-    const dictionaryResults = (data ?? []).map((r) => {
+    const dictionaryResults = (data ?? []).filter((r) => !/^DEMO-/i.test(r.dictionary_version)).map((r) => {
       const row = r as unknown as DictionaryTermRow;
       return {
         term: row.term,
@@ -373,19 +367,7 @@ export const coding = {
       };
     });
 
-    if (!q) return dictionaryResults;
-    const candidates = await aiCandidates(dictionary, q);
-    const aiResults = candidates
-      .filter((c) => !dictionaryResults.some((d) => d.term.toLowerCase() === c.term.toLowerCase()))
-      .map((c) => ({
-        term: c.term,
-        code: AI_SUGGESTED_CODE,
-        dictionary,
-        dictionaryVersion: AI_SUGGESTED_VERSION,
-        synonyms: [],
-        source: "ai" as const,
-      }));
-    return [...dictionaryResults, ...aiResults];
+    return dictionaryResults;
   },
 
   /** Adds a dictionary/AI search result as a pending coding candidate for a

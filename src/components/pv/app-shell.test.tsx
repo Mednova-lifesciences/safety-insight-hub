@@ -130,7 +130,12 @@ describe("the Processing pages", () => {
 });
 
 describe("the PV Manager sidebar", () => {
-  it.each(["/icsr/new", "/whatsapp-intake", "/literature"])(
+  it("provides the Manager and Coordinator access to central literature monitoring", () => {
+    const item = navItems.find(i => i.to === "/literature")!;
+    expect(canSee("PV_MANAGER", item)).toBe(true);
+    expect(canSee("PV_COORDINATOR", item)).toBe(true);
+  });
+  it.each(["/icsr/new", "/intake", "/whatsapp-intake"])(
     "hides %s from the Manager without hiding it from Coordinators",
     (path) => {
       const item = navItems.find((i) => i.to === path);
@@ -139,4 +144,16 @@ describe("the PV Manager sidebar", () => {
       expect(canSee("PV_COORDINATOR", item!)).toBe(true);
     },
   );
+});
+
+describe("the Field Associate sidebar", () => {
+  it("shows Branches but hides Quality control", () => {
+    const branches = navItems.find((item) => item.to === "/branches");
+    const qualityControl = navItems.find((item) => item.to === "/quality-control");
+
+    expect(branches).toBeDefined();
+    expect(canSee("FIELD_ASSOCIATE", branches!)).toBe(true);
+    expect(qualityControl).toBeDefined();
+    expect(canSee("FIELD_ASSOCIATE", qualityControl!)).toBe(false);
+  });
 });

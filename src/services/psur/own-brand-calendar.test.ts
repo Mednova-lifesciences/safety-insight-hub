@@ -72,7 +72,7 @@ describe("calendarEntry", () => {
     expect(e.status).toBe("DUE_SOON");
   });
 
-  it("uses the explicitly entered five-year period when the IBD is unavailable", () => {
+  it("uses a five-year manual period when the source records no IBD", () => {
     const e = calendarEntry(
       drug({
         intervalMonths: 60,
@@ -94,8 +94,8 @@ describe("calendarEntry", () => {
     });
   });
 
-  it("does not accept a manual initial period without its basis or matching interval", () => {
-    const incomplete = drug({
+  it("rejects manual periods without an IBD basis or matching interval", () => {
+    const missingBasis = drug({
       intervalMonths: 60,
       manualPeriod: {
         startDate: "2019-01-31",
@@ -103,9 +103,9 @@ describe("calendarEntry", () => {
         rationale: "Manual dates.",
       },
     });
-    expect(calendarEntry(incomplete, "2024-02-01").status).toBe("NOT_SET_UP");
+    expect(calendarEntry(missingBasis, "2024-02-01").status).toBe("NOT_SET_UP");
 
-    const mismatched = drug({
+    const mismatchedPeriod = drug({
       intervalMonths: 60,
       ibdUnavailableReason: "The supplied report records the IBD as NIL.",
       manualPeriod: {
@@ -114,7 +114,7 @@ describe("calendarEntry", () => {
         rationale: "Manual dates.",
       },
     });
-    expect(calendarEntry(mismatched, "2024-02-01").status).toBe("NOT_SET_UP");
+    expect(calendarEntry(mismatchedPeriod, "2024-02-01").status).toBe("NOT_SET_UP");
   });
 });
 
@@ -148,7 +148,7 @@ const kase = (id: string, receivedDate: string, extra: Partial<CaseSummary> = {}
 });
 
 describe("casesInPeriod", () => {
-  it("takes the product's cases received after the period start up to the DLP", () => {
+  it("takes only closed product cases received after the period start up to the DLP", () => {
     const rows = [
       kase("1", "2026-06-30"),
       kase("2", "2026-07-01"),

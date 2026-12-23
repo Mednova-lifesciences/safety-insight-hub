@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { MoreHorizontal } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -39,6 +39,7 @@ export function LineListDecisionControl({
   row: number;
   onChanged: () => void;
 }) {
+  const controlId = useId();
   const current = decisionFor(job.decisions, row);
   const [busy, setBusy] = useState(false);
   const [dropOpen, setDropOpen] = useState(false);
@@ -72,7 +73,7 @@ export function LineListDecisionControl({
           reason,
           ...(note.trim() ? { note: note.trim() } : {}),
         }),
-      "Case dropped — it will not be in the XML.",
+      "Case dropped, it will not be in the XML.",
     );
     if (ok) {
       setDropOpen(false);
@@ -120,7 +121,7 @@ export function LineListDecisionControl({
               onSelect={() =>
                 void run(
                   () => linelistApi.decideCase(job.id, { row, decision: "STEP_DOWN" }),
-                  "Case held for later — out of the XML and the fixed file until you keep it.",
+                  "Case held for later, out of the XML and the fixed file until you keep it.",
                 )
               }
             >
@@ -142,17 +143,17 @@ export function LineListDecisionControl({
           <RadioGroup value={reason} onValueChange={(v) => setReason(v as DropReason)}>
             {(Object.keys(DROP_REASON_LABELS) as DropReason[]).map((r) => (
               <div key={r} className="flex items-center gap-2">
-                <RadioGroupItem value={r} id={`drop-${row}-${r}`} />
-                <Label htmlFor={`drop-${row}-${r}`}>{DROP_REASON_LABELS[r]}</Label>
+                <RadioGroupItem value={r} id={`drop-${controlId}-${r}`} />
+                <Label htmlFor={`drop-${controlId}-${r}`}>{DROP_REASON_LABELS[r]}</Label>
               </div>
             ))}
           </RadioGroup>
           <div className="space-y-1.5">
-            <Label htmlFor={`drop-note-${row}`}>
+            <Label htmlFor={`drop-note-${controlId}`}>
               Note{reason === "OTHER" ? " (required)" : " (optional)"}
             </Label>
             <Textarea
-              id={`drop-note-${row}`}
+              id={`drop-note-${controlId}`}
               value={note}
               onChange={(e) => setNote(e.target.value)}
               placeholder={reason === "DUPLICATE" ? "e.g. duplicate of file row 14" : ""}

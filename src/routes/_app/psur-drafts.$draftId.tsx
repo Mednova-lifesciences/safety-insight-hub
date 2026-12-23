@@ -14,8 +14,14 @@ import { Textarea } from "@/components/ui/textarea";
 import { useCurrentUser, usePermission } from "@/lib/auth";
 import { currentActor } from "@/services/api/db";
 import { cases as casesApi } from "@/services/api/cases";
+import { literatureRuns } from "@/services/api/literature-runs";
+import { productDocuments } from "@/services/api/product-documents";
 import { psurDrafts, type PsurDraft } from "@/services/psur/draft/drafts";
+import { PsurEvidencePreparation } from "@/components/pv/psur-evidence-preparation";
 import { refreshDraftFacts } from "@/services/psur/draft/refresh";
+import { evidenceForSection, isCentralApproval, isScreenableEvidence } from "@/services/psur/draft/literature-selection";
+import { hasCompleteStrengthsAndForms } from "@/services/psur/draft/strengths-and-forms";
+import { DraftDocumentReviewNotice } from "@/components/pv/draft-document-review-notice";
 import { isProductCase } from "@/services/psur/draft/facts";
 import {
   INPUTS,
@@ -37,7 +43,6 @@ import {
 import { recordAudit } from "@/services/api/db";
 import { ClipboardCheck, Download } from "lucide-react";
 import { monitoring, type EvidenceRecord } from "@/services/api/monitoring";
-import { Checkbox } from "@/components/ui/checkbox";
 import type { ApprovedExternalEvidence } from "@/services/psur/draft/drafts";
 import { WORKFLOW_LABELS } from "@/types/pv";
 
@@ -51,6 +56,131 @@ const CHECK_LABEL: Record<CheckResult, string> = {
   ACTION: "Action needed",
   MANUAL: "Confirm by hand",
 };
+
+function FirstPsurReadinessPanel({ draft }: { draft: PsurDraft }) {
+  const [loading, setLoading] = useState(true);
+  const [documentCount, setDocumentCount] = useState(0);
+  const [completedDocumentCount, setCompletedDocumentCount] = useState(0);
+  const [literatureCount, setLiteratureCount] = useState(0);
+  const [approvedLiteratureCount, setApprovedLiteratureCount] = useState(0);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    Promise.all([
+      productDocuments.list(draft.productId),
+      literatureRuns.evidenceForProduct(draft.productId),
+    ])
+      .then(([documents, literature]) => {
+        if (!active) return;
+        setDocumentCount(documents.length);
+        setCompletedDocumentCount(
+          documents.filter((document) =>
+            document.versions.some((version) => version.uploadStatus === "UPLOADED"),
+          ).length,
+        );
+        setLiteratureCount(literature.filter(isScreenableEvidence).length);
+        setApprovedLiteratureCount(
+          literature.filter(record => isScreenableEvidence(record) && isCentralApproval(record)).length,
+        );
+        setError(null);
+      })
+      .catch((caught: unknown) => {
+        if (active) {
+          setError(
+            caught instanceof Error ? caught.message : "Evidence readiness could not be checked.",
+          );
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [draft.productId]);
+
+  const items = [
+    {
+      label: "Product document library",
+      value: documentCount,
+      detail:
+        documentCount === 0
+          ? "No supporting documents uploaded."
+          : `${completedDocumentCount} of ${documentCount} logical documents has a completed version.`,
+    },
+    {
+      label: "Literature evidence",
+      value: literatureCount,
+      detail:
+        literatureCount === 0
+          ? "No literature evidence retrieved for this product."
+          : `${approvedLiteratureCount} record(s) marked for PSUR inclusion or context.`,
+    },
+    {
+      label: "Interval case evidence",
+      value: draft.facts?.interval.total ?? 0,
+      detail: draft.facts
+        ? `${draft.facts.interval.total} ICSR(s) in the reporting interval.`
+        : "Refresh data from records before relying on case counts.",
+    },
+    {
+      label: "Exposure evidence",
+      value:
+        draft.inputs.exposureNigeriaInterval ||
+        draft.inputs.exposureNigeriaCumulative ||
+        draft.inputs.exposureGlobal
+          ? 1
+          : 0,
+      detail:
+        draft.inputs.exposureNigeriaInterval ||
+        draft.inputs.exposureNigeriaCumulative ||
+        draft.inputs.exposureGlobal
+          ? "At least one exposure field is recorded."
+          : "Patient or population exposure has not been recorded.",
+    },
+    {
+      label: "Evidence snapshot",
+      value: draft.evidenceSnapshot ? 1 : 0,
+      detail: draft.evidenceSnapshot
+        ? `Frozen ${draft.evidenceSnapshot.takenAt}; hash ${draft.evidenceSnapshot.immutableHash.slice(0, 12)}`
+        : "No immutable evidence snapshot has been saved.",
+    },
+  ];
+
+  return (
+    <Section
+      title="First-PSUR evidence readiness"
+      description="This readiness summary identifies missing evidence. It does not approve or generate regulatory claims."
+    >
+      {loading ? (
+        <p className="text-sm text-muted-foreground">Checking evidence sources…</p>
+      ) : error ? (
+        <p className="rounded-md border border-destructive/30 p-3 text-sm text-destructive">
+          {error}
+        </p>
+      ) : (
+        <ul className="space-y-2">
+          {items.map((item) => (
+            <li
+              key={item.label}
+              className="grid gap-1 rounded-md border border-border p-3 sm:grid-cols-[14rem_1fr]"
+            >
+              <div className="flex items-center gap-2">
+                <StatusPill tone={item.value > 0 ? "success" : "warning"}>
+                  {item.value > 0 ? "Available" : "Missing"}
+                </StatusPill>
+                <span className="text-sm font-medium">{item.label}</span>
+              </div>
+              <span className="text-sm text-muted-foreground">{item.detail}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Section>
+  );
+}
 
 function PresubmissionPanel({ draft }: { draft: PsurDraft }) {
   const items = presubmissionCheck(draft);
@@ -117,16 +247,35 @@ function ApprovedEvidenceSelector({
   draft,
   sectionId,
   onChange,
+  canEdit,
 }: {
   draft: PsurDraft;
   sectionId: DraftSectionId;
+  canEdit: boolean;
   onChange: (draft: PsurDraft) => void;
 }) {
   const [evidence, setEvidence] = useState<EvidenceRecord[]>([]);
   const [busy, setBusy] = useState(false);
+  const [loadingSaved, setLoadingSaved] = useState(false);
   const [searched, setSearched] = useState(false);
 
-  if (!(["S11", "S14", "S15"] as DraftSectionId[]).includes(sectionId)) return null;
+  const { productId, periodStart, dlp } = draft;
+  useEffect(() => {
+    if (sectionId !== "S11" && sectionId !== "S14") return;
+    let active = true;
+    setLoadingSaved(true);
+    literatureRuns.evidenceForProduct(productId)
+      .then(records => { if (active) { setEvidence(evidenceForSection(records, { periodStart, dlp }, sectionId)); setSearched(true); } })
+      .catch(error => { if (active) toast.error(error instanceof Error ? error.message : "Saved evidence could not be loaded."); })
+      .finally(() => { if (active) setLoadingSaved(false); });
+    return () => { active = false; };
+  }, [productId, periodStart, dlp, sectionId]);
+  if (sectionId === "S15" || sectionId === "S16") return (
+    <Section title="Signal records" description="Product-linked candidates and reviewer assessments are synchronized from Signal Review when this draft opens or records are refreshed.">
+      <Button asChild variant="outline" size="sm"><Link to="/signals" search={{ product: draft.productId, productName: draft.productName }}>Open signal review</Link></Button>
+    </Section>
+  );
+  if (sectionId !== "S11" && sectionId !== "S14") return null;
 
   async function search() {
     setBusy(true);
@@ -134,15 +283,55 @@ function ApprovedEvidenceSelector({
       const result = await monitoring.sync({
         product_id: draft.productId,
         product: draft.productName,
-        sources: ["pubmed", "europepmc", "openfda_drug", "openfda_device", "clinicaltrials", "fda_recalls", "nafdac"],
+        from_date: sectionId === "S14" ? new Date(Date.parse(draft.dlp) + 86400000).toISOString().slice(0, 10) : intervalFrom(draft),
+        to_date: sectionId === "S14" ? new Date().toISOString().slice(0, 10) : draft.dlp,
+        sources: [
+          "pubmed",
+          "europepmc",
+          "openfda_drug",
+          "openfda_device",
+          "clinicaltrials",
+          "fda_recalls",
+          "nafdac",
+          "ema",
+          "mhra",
+          "tga",
+          "health_canada",
+        ],
       });
-      setEvidence(result.evidence);
+      setEvidence(evidenceForSection(result.evidence, draft, sectionId));
       setSearched(true);
-      toast.success(`${result.evidence.length} external evidence record(s) returned.`);
+      try {
+        const saved = await literatureRuns.save(draft.productId, draft.productName, result);
+        setEvidence(evidenceForSection(await literatureRuns.evidenceForProduct(draft.productId), draft, sectionId));
+        toast.success(`${result.evidence.length} external evidence record(s) retrieved and saved.`);
+      } catch (err) {
+        toast.error(
+          `Evidence was retrieved, but could not be saved for your organisation: ${
+            err instanceof Error ? err.message : "unknown error"
+          }`,
+        );
+      }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not search external evidence.");
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function loadSavedEvidence() {
+    setLoadingSaved(true);
+    try {
+      const saved = await literatureRuns.evidenceForProduct(draft.productId);
+      setEvidence(evidenceForSection(saved, draft, sectionId));
+      setSearched(true);
+      toast.success(`${saved.length} saved evidence record(s) loaded for ${draft.productName}.`);
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Saved external evidence could not be loaded.",
+      );
+    } finally {
+      setLoadingSaved(false);
     }
   }
 
@@ -155,40 +344,64 @@ function ApprovedEvidenceSelector({
     if (checked) {
       const found = existing.find((item) => item.internalId === record.internal_id);
       if (found) {
-        next = existing.map((item) => item.internalId === record.internal_id
-          ? { ...item, psurSections: [...new Set([...item.psurSections, sectionId])] }
-          : item);
+        next = existing.map((item) =>
+          item.internalId === record.internal_id
+            ? { ...item, psurSections: [...new Set([...item.psurSections, sectionId])] }
+            : item,
+        );
       } else {
-        next = [...existing, {
-          internalId: record.internal_id,
-          title: record.title,
-          sourceName: record.source_name,
-          sourceType: record.source_type,
-          evidenceClass: record.evidence_class,
-          jurisdiction: record.jurisdiction,
-          publicationDate: record.publication_date,
-          retrievedAt: record.retrieved_at,
-          originalUrl: record.original_url,
-          doi: record.doi,
-          pmid: record.pmid,
-          abstract: record.abstract,
-          psurSections: [sectionId],
-          signalStatus: record.signal_status,
-          reviewer: actor.name,
-          approvedAt: now,
-        }];
+        next = [
+          ...existing,
+          {
+            internalId: record.internal_id,
+            title: record.title,
+            sourceName: record.source_name,
+            sourceType: record.source_type,
+            evidenceClass: record.evidence_class,
+            jurisdiction: record.jurisdiction,
+            ...(record.publication_date !== undefined
+              ? { publicationDate: record.publication_date }
+              : {}),
+            retrievedAt: record.retrieved_at,
+            originalUrl: record.original_url,
+            ...(record.doi !== undefined ? { doi: record.doi } : {}),
+            ...(record.pmid !== undefined ? { pmid: record.pmid } : {}),
+            ...(record.abstract !== undefined ? { abstract: record.abstract } : {}),
+            psurSections: [sectionId],
+            signalStatus: record.signal_status,
+            reviewer: actor.name,
+            approvedAt: now,
+          },
+        ];
       }
     } else {
       next = existing
-        .map((item) => item.internalId === record.internal_id
-          ? { ...item, psurSections: item.psurSections.filter((id) => id !== sectionId) }
-          : item)
+        .map((item) =>
+          item.internalId === record.internal_id
+            ? { ...item, psurSections: item.psurSections.filter((id) => id !== sectionId) }
+            : item,
+        )
         .filter((item) => item.psurSections.length > 0);
     }
 
     try {
-      onChange(await psurDrafts.update(draft, { approvedExternalEvidence: next }, `External evidence selection updated for ${sectionHeading(SECTION_BY_ID[sectionId])}`));
-      toast.success(checked ? "External evidence approved for this PSUR section." : "Evidence removed from this PSUR section.");
+      onChange(
+        await psurDrafts.update(
+          draft,
+          { approvedExternalEvidence: next, evidenceSnapshot: undefined, sections: {
+            ...draft.sections,
+            [sectionId]: { ...draft.sections[sectionId], reviewed: undefined },
+            S20: { ...draft.sections.S20, reviewed: undefined },
+            S21: { ...draft.sections.S21, reviewed: undefined },
+          } },
+          `External evidence selection updated for ${sectionHeading(SECTION_BY_ID[sectionId])}`,
+        ),
+      );
+      toast.success(
+        checked
+          ? "External evidence approved for this PSUR section."
+          : "Evidence removed from this PSUR section.",
+      );
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not save evidence selection.");
     }
@@ -199,33 +412,72 @@ function ApprovedEvidenceSelector({
   return (
     <Section
       title="Reviewer-approved external evidence"
-      description="Search live scientific and public-safety sources, then select the records to include in this PSUR section. Multiple selections are allowed."
-      actions={<Button size="sm" variant="outline" disabled={busy} onClick={search}>{busy ? "Searching…" : "Search external sources"}</Button>}
+      description="Approved literature from central monitoring loads automatically for this reporting period. Review additional evidence only if needed; separate searches are optional."
+      actions={
+        <div className="flex flex-wrap gap-2">
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={busy || loadingSaved}
+            onClick={loadSavedEvidence}
+          >
+            {loadingSaved ? "Loading…" : "Load saved Literature results"}
+          </Button>
+          <Button size="sm" variant="outline" disabled={busy || loadingSaved} onClick={search}>
+            {busy ? "Searching…" : "Search external sources"}
+          </Button>
+        </div>
+      }
     >
       {!searched ? (
-        <p className="text-sm text-muted-foreground">No live search has been run for this section yet.</p>
+        <p className="text-sm text-muted-foreground">
+          Loading saved monitoring evidence…
+        </p>
       ) : evidence.length === 0 ? (
-        <p className="text-sm text-muted-foreground">No evidence was returned. The source-health results remain visible on the Literature & Global Safety Monitoring page.</p>
+        <p className="text-sm text-muted-foreground">
+          No relevant saved evidence is available for this section. The source-health results remain visible on the Literature &
+          Global Safety Monitoring page.
+        </p>
       ) : (
         <div className="max-h-96 space-y-2 overflow-y-auto">
           {evidence.map((record) => {
-            const isApproved = approved.some((item) => item.internalId === record.internal_id && item.psurSections.includes(sectionId));
+            const isApproved = approved.some(
+              (item) =>
+                item.internalId === record.internal_id && item.psurSections.includes(sectionId),
+            );
+            const centrallySelected = approved.some(item => item.internalId === record.internal_id &&
+              item.psurSections.includes(sectionId) && item.selectionOrigin === "LITERATURE_MONITORING");
             return (
-              <label key={record.internal_id} className="flex cursor-pointer items-start gap-3 rounded-md border border-border p-3">
+              <label
+                key={record.internal_id}
+                className="flex cursor-pointer items-start gap-3 rounded-md border border-border p-3"
+              >
                 <Checkbox
                   checked={isApproved}
+                  disabled={!canEdit || centrallySelected}
                   onCheckedChange={(checked) => void toggle(record, checked === true)}
                   aria-label={`Approve ${record.title}`}
                 />
                 <span className="min-w-0 flex-1">
                   <span className="block text-sm font-medium">{record.title}</span>
                   <span className="mono-num block text-xs text-muted-foreground">
-                    {record.source_name} · {record.jurisdiction} · {record.publication_date ?? "Date not reported"}
+                    {record.source_name} · {record.jurisdiction} ·{" "} 
+                    {record.publication_date ?? "Date not reported"}
                   </span>
+                  {centrallySelected ? <span className="block text-xs text-primary">Approved via Literature Monitoring — change the decision there.</span> : null}
                   {record.evidence_class === "PASSIVE_SURVEILLANCE" ? (
-                    <span className="mt-1 block text-xs text-warning">Suspected association; not proof of causality or incidence.</span>
+                    <span className="mt-1 block text-xs text-warning">
+                      Suspected association; not proof of causality or incidence.
+                    </span>
                   ) : null}
-                  <a className="mt-1 block text-xs text-primary underline" href={record.original_url} target="_blank" rel="noreferrer">Open original source</a>
+                  <a
+                    className="mt-1 block text-xs text-primary underline"
+                    href={record.original_url}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    Open original source
+                  </a>
                 </span>
               </label>
             );
@@ -242,32 +494,43 @@ function SectionEditor({
   canEdit,
   status,
   onChange,
+  onDirtyChange,
 }: {
   draft: PsurDraft;
   id: DraftSectionId;
   canEdit: boolean;
   status: SectionStatus;
   onChange: (d: PsurDraft) => void;
+  onDirtyChange: (dirty: boolean) => void;
 }) {
   const s = SECTION_BY_ID[id];
   const [values, setValues] = useState<Partial<Record<InputKey, string>>>({});
   const [naReason, setNaReason] = useState("");
   const [busy, setBusy] = useState(false);
+  const [narrative, setNarrative] = useState("");
+  const [narrativeDirty, setNarrativeDirty] = useState(false);
 
   useEffect(() => {
     setValues(Object.fromEntries(s.inputs.map((k) => [k, draft.inputs[k] ?? ""])));
     setNaReason(draft.sections[id]?.notApplicable?.reason ?? "");
+    setNarrative(draft.sectionNarratives?.[id] ?? "");
+    setNarrativeDirty(false);
     // Reset only when switching section, not on every save of this one.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
 
   const dirty = s.inputs.some((k) => (values[k] ?? "") !== (draft.inputs[k] ?? ""));
+  useEffect(() => {
+    onDirtyChange(dirty || narrativeDirty);
+    return () => onDirtyChange(false);
+  }, [dirty, narrativeDirty, onDirtyChange]);
   const isNa = status === "NOT_APPLICABLE";
 
-  async function run(fn: () => Promise<PsurDraft>, ok: string) {
+  async function run(fn: () => Promise<PsurDraft>, ok: string, afterSave?: () => void) {
     setBusy(true);
     try {
       onChange(await fn());
+      afterSave?.();
       toast.success(ok);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not save.");
@@ -278,7 +541,7 @@ function SectionEditor({
 
   return (
     <div className="space-y-4">
-      <ApprovedEvidenceSelector draft={draft} sectionId={id} onChange={onChange} />
+      <ApprovedEvidenceSelector draft={draft} sectionId={id} onChange={onChange} canEdit={canEdit} />
       <Section
         title={sectionHeading(s)}
         description={s.guidance}
@@ -296,7 +559,7 @@ function SectionEditor({
       {s.inputs.length > 0 && !isNa ? (
         <Section
           title="Author input"
-          description="Only what you write here is printed as your text. Empty required fields print as a highlighted placeholder."
+          description="Manager-approved document values are prefilled here. Review or edit them before submission. Empty required fields print as a highlighted placeholder."
         >
           <div className="space-y-3">
             {s.inputs.map((k) => {
@@ -326,17 +589,71 @@ function SectionEditor({
                     />
                   )}
                   <p className="text-xs text-muted-foreground">{def.hint}</p>
+                  {k === "strengthsAndForms" &&
+                  values[k]?.trim() &&
+                  !hasCompleteStrengthsAndForms(values[k]) ? (
+                    <p className="text-sm text-amber-700">
+                      Incomplete: include the ingredient strengths and dosage form, with the
+                      explicit dose basis for liquids. Load a complete approved document proposal or
+                      correct this value using the source.
+                    </p>
+                  ) : null}
                 </div>
               );
             })}
             {canEdit ? (
-              <Button
-                size="sm"
-                disabled={busy || !dirty}
-                onClick={() => run(() => psurDrafts.saveInputs(draft, values), "Saved.")}
-              >
-                {busy ? "Saving…" : "Save"}
-              </Button>
+              <div className="flex gap-2">
+                <Button size="sm" disabled={busy || !dirty} onClick={() => run(() => psurDrafts.saveInputs(draft, values), "Saved.")}>{busy ? "Saving…" : "Save"}</Button>
+                <Button size="sm" variant="ghost" disabled={busy || !dirty} onClick={() => setValues(Object.fromEntries(s.inputs.map(k => [k,draft.inputs[k] ?? ""])))}>Discard unsaved input changes</Button>
+              </div>
+            ) : null}
+          </div>
+        </Section>
+      ) : null}
+
+      {!isNa ? (
+        <Section
+          title="Report-specific section narrative"
+          description="This saved text is authoritative for this PSUR and is used in the Word export. It does not change the source case, catalog or signal records."
+        >
+          <div className="space-y-2">
+            <Textarea
+              rows={8}
+              disabled={!canEdit}
+              value={narrative}
+              onChange={(e) => {
+                setNarrative(e.target.value);
+                setNarrativeDirty(true);
+              }}
+              placeholder="Write or revise the complete narrative for this report section."
+            />
+            {canEdit ? (
+              <div className="flex gap-2">
+                <Button
+                  size="sm"
+                  disabled={busy || !narrativeDirty}
+                  onClick={() =>
+                    run(
+                      () => psurDrafts.saveSectionNarrative(draft, id, narrative),
+                      "Section narrative saved.",
+                      () => setNarrativeDirty(false),
+                    )
+                  }
+                >
+                  {busy ? "Saving…" : "Save narrative"}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  disabled={busy || !narrativeDirty}
+                  onClick={() => {
+                    setNarrative(draft.sectionNarratives?.[id] ?? "");
+                    setNarrativeDirty(false);
+                  }}
+                >
+                  Cancel changes
+                </Button>
+              </div>
             ) : null}
           </div>
         </Section>
@@ -431,7 +748,7 @@ function SectionEditor({
           ) : (
             <Button
               size="sm"
-              disabled={busy || status !== "READY_TO_REVIEW" || dirty}
+              disabled={busy || status !== "READY_TO_REVIEW" || dirty || narrativeDirty}
               onClick={() =>
                 run(
                   () =>
@@ -475,7 +792,7 @@ function CaseInclusionPanel({
   draft: PsurDraft;
   onSaved: (draft: PsurDraft) => void;
 }) {
-  const canManage = usePermission("catalog.manage");
+  const canManage = usePermission("catalog.manage") && draft.status === "DRAFT";
   const [selectedIds, setSelectedIds] = useState<string[]>(draft.manualCaseIds ?? []);
   const [search, setSearch] = useState("");
   const [reason, setReason] = useState(draft.manualCaseReason ?? "");
@@ -642,9 +959,24 @@ function DraftWorkspace() {
   const user = useCurrentUser();
   const canEdit = usePermission("case.assign");
   const queryClient = useQueryClient();
+  const [syncError, setSyncError] = useState<string | null>(null);
   const query = useQuery({
     queryKey: ["psur-draft", draftId],
-    queryFn: () => psurDrafts.get(draftId),
+    queryFn: async () => {
+      const saved = await psurDrafts.get(draftId);
+      if (!canEdit || saved.status !== "DRAFT") return saved;
+      try {
+        const refreshed = await refreshDraftFacts(saved, user?.organisation ?? "The holder", true);
+        setSyncError(null);
+        return refreshed;
+      } catch (error) {
+        setSyncError(error instanceof Error ? error.message : "Records could not be synchronized.");
+        return saved;
+      }
+    },
+    refetchOnMount: "always",
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
   });
   const [selected, setSelected] = useState<DraftSectionId | "CHECK">("TITLE_PAGE");
   const contentRef = useRef<HTMLDivElement>(null);
@@ -656,13 +988,22 @@ function DraftWorkspace() {
   }, [selected]);
   const [exporting, setExporting] = useState<DraftVersion | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const [loadingDocumentFields, setLoadingDocumentFields] = useState(false);
+  const [sectionDirty, setSectionDirty] = useState(false);
+  const [preparingEvidence, setPreparingEvidence] = useState(false);
+  const [documentLoadRevision, setDocumentLoadRevision] = useState(0);
+
+  const chooseSection = (id: DraftSectionId | "CHECK") => {
+    if (sectionDirty && id !== selected) { toast.warning("Save or discard the current section edits before switching sections."); return; }
+    setSelected(id);
+  };
 
   const setDraft = (d: PsurDraft) => {
     queryClient.setQueryData(["psur-draft", draftId], d);
     queryClient.invalidateQueries({ queryKey: ["psur-drafts"] });
   };
 
-  if (query.isPending) return <p className="p-6 text-sm text-muted-foreground">Loading draft…</p>;
+  if (query.isPending || query.isFetching) return <p className="p-6 text-sm text-muted-foreground">Loading and synchronizing draft…</p>;
   if (query.error || !query.data)
     return <p className="p-6 text-sm text-destructive">{query.error?.message ?? "Not found."}</p>;
 
@@ -671,14 +1012,27 @@ function DraftWorkspace() {
 
   async function exportDocx(version: DraftVersion) {
     setExporting(version);
+    toast.message(
+      version === "clean" ? "Preparing clean PSUR draft…" : "Preparing working PSUR draft…",
+    );
     try {
-      await downloadDraftDocx(draft, version);
+      if (sectionDirty) throw new Error("Save your section edits before exporting.");
+      const current = canEdit && draft.status === "DRAFT"
+        ? await refreshDraftFacts(draft, user?.organisation ?? "The holder", true)
+        : draft;
+      if (current !== draft) setDraft(current);
+      if (version === "clean" && !draftReadiness(current).cleanAllowed)
+        throw new Error("Records changed. Review the affected sections before exporting a clean draft.");
+      await downloadDraftDocx(current, version);
       await recordAudit({
         action: version === "clean" ? "PSUR_DRAFT_EXPORTED_CLEAN" : "PSUR_DRAFT_EXPORTED_WORKING",
         entity: "PsurDraft",
         entityId: draft.id,
         newValue: `${draft.productName}, DLP ${draft.dlp}`,
       });
+      toast.success(
+        version === "clean" ? "Clean PSUR draft downloaded." : "Working PSUR draft downloaded.",
+      );
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "The draft could not be exported.");
     } finally {
@@ -689,12 +1043,44 @@ function DraftWorkspace() {
   async function refresh() {
     setRefreshing(true);
     try {
-      setDraft(await refreshDraftFacts(draft, user?.organisation ?? "The holder"));
+      if (draft.status !== "DRAFT") throw new Error("Only editable drafts can be refreshed.");
+      setDraft(await refreshDraftFacts(draft, user?.organisation ?? "The holder", true));
+      setSyncError(null);
       toast.success("Data refreshed from the records.");
     } catch (err) {
+      setSyncError(err instanceof Error ? err.message : "Could not read the records.");
       toast.error(err instanceof Error ? err.message : "Could not read the records.");
     } finally {
       setRefreshing(false);
+    }
+  }
+
+  async function loadDocumentFields() {
+    setLoadingDocumentFields(true);
+    try {
+      const result = await psurDrafts.loadApprovedInputs(draft.id);
+      setDraft(result.draft);
+      setDocumentLoadRevision((revision) => revision + 1);
+      toast.success(`Loaded ${result.changed.length} approved document field(s).`);
+      if (result.skipped.length)
+        toast.message(
+          `Kept authored values for: ${result.skipped.map((key) => INPUTS[key].label).join(", ")}. Review these against the document decisions.`,
+        );
+      try {
+        setDraft(await refreshDraftFacts(result.draft, user?.organisation ?? "The holder", true));
+        setSyncError(null);
+      } catch {
+        setSyncError("The document fields were saved but records could not be refreshed.");
+        toast.message(
+          "Document fields were saved. Refresh data from records to update the evidence snapshot.",
+        );
+      }
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : "Could not load approved document fields.",
+      );
+    } finally {
+      setLoadingDocumentFields(false);
     }
   }
 
@@ -702,7 +1088,7 @@ function DraftWorkspace() {
     <>
       <PageHeader
         title={`PSUR draft — ${draft.productName}`}
-        description={`Reporting interval ${longDate(intervalFrom(draft))} to ${longDate(draft.dlp)} · data lock point ${longDate(draft.dlp)}${draft.ibd ? ` · IBD ${longDate(draft.ibd)}` : ""}`}
+        description={`Reporting interval ${longDate(intervalFrom(draft))} to ${longDate(draft.dlp)} · data lock point ${longDate(draft.dlp)}${draft.ibd ? ` · IBD ${longDate(draft.ibd)}` : draft.ibdUnavailableReason ? " · IBD NIL (basis recorded)" : ""}`}
         meta={
           <div className="flex flex-wrap items-center gap-2">
             <StatusPill tone={readiness.cleanAllowed ? "success" : "neutral"}>
@@ -713,10 +1099,30 @@ function DraftWorkspace() {
                 ? `Records read ${draft.facts.takenAt.slice(0, 16).replace("T", " ")}`
                 : "Records not read yet"}
             </StatusPill>
+            <StatusPill tone="neutral">
+              {draft.documentEvidence?.length ?? 0} approved document fields loaded
+            </StatusPill>
           </div>
         }
         actions={
           <div className="flex flex-wrap gap-2">
+            {canEdit && draft.status === "DRAFT" ? (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={preparingEvidence || loadingDocumentFields || refreshing || !!exporting || sectionDirty}
+                title={
+                  sectionDirty
+                    ? "Save your section edits before loading document fields."
+                    : undefined
+                }
+                onClick={() => void loadDocumentFields()}
+              >
+                {loadingDocumentFields
+                  ? "Loading document fields..."
+                  : "Load approved document fields"}
+              </Button>
+            ) : null}
             <Button asChild size="sm" variant="ghost">
               <Link to="/psur-drafts">
                 <ArrowLeft className="size-4" /> All drafts
@@ -725,7 +1131,7 @@ function DraftWorkspace() {
             <Button
               size="sm"
               variant="outline"
-              disabled={!!exporting}
+              disabled={preparingEvidence || !!exporting || sectionDirty || refreshing || loadingDocumentFields}
               onClick={() => exportDocx("working")}
             >
               <Download className="size-4" />
@@ -733,7 +1139,7 @@ function DraftWorkspace() {
             </Button>
             <Button
               size="sm"
-              disabled={!!exporting || !readiness.cleanAllowed}
+              disabled={preparingEvidence || !!exporting || !readiness.cleanAllowed || !!syncError || sectionDirty || refreshing}
               title={
                 readiness.cleanAllowed
                   ? undefined
@@ -744,8 +1150,16 @@ function DraftWorkspace() {
               <Download className="size-4" />
               {exporting === "clean" ? "Preparing…" : "Clean draft (Word)"}
             </Button>
-            {canEdit ? (
-              <Button size="sm" variant="outline" disabled={refreshing} onClick={refresh}>
+            {canEdit && draft.status === "DRAFT" ? (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={preparingEvidence || refreshing || loadingDocumentFields || sectionDirty || !!exporting}
+                title={
+                  sectionDirty ? "Save your section edits before refreshing the draft." : undefined
+                }
+                onClick={refresh}
+              >
                 <RefreshCw className={cn("size-4", refreshing && "animate-spin")} />
                 {refreshing ? "Reading records…" : "Refresh data from records"}
               </Button>
@@ -753,13 +1167,22 @@ function DraftWorkspace() {
           </div>
         }
       />
+      {sectionDirty ? <p role="status" className="mx-6 mt-3 rounded-md border border-warning p-3 text-sm">Unsaved section changes. Save or discard them before switching sections or exporting.</p> : null}
+      {syncError ? <div role="alert" className="mx-6 mt-4 rounded-md border border-warning bg-warning-soft p-3 text-sm"><strong>Records could not be synchronized.</strong> The saved snapshot is displayed, but clean export is blocked until a successful refresh. {syncError}</div> : null}
+      <div className="px-6 pt-4">
+        <DraftDocumentReviewNotice productId={draft.productId} productName={draft.productName} />
+      </div>
+      {canEdit && draft.status === "DRAFT" ? <div className="px-6 pt-4"><PsurEvidencePreparation draft={draft} organisation={user?.organisation ?? "The holder"} disabled={sectionDirty || refreshing || loadingDocumentFields || !!exporting} onSaved={(updated)=>{setDraft(updated);setDocumentLoadRevision(r=>r+1);}} onBusy={setPreparingEvidence}/></div> : null}
+      <div className="px-6 pt-4">
+        <CaseInclusionPanel draft={draft} onSaved={setDraft} />
+      </div>
       <div className="grid gap-4 p-6 lg:grid-cols-[17rem_1fr]">
         <nav className="panel h-fit p-2 lg:sticky lg:top-16">
           <ul className="space-y-0.5">
             <li>
               <button
                 type="button"
-                onClick={() => setSelected("CHECK")}
+                onClick={() => chooseSection("CHECK")}
                 className={cn(
                   "flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-sm font-medium",
                   selected === "CHECK" ? "bg-accent" : "hover:bg-muted",
@@ -774,7 +1197,7 @@ function DraftWorkspace() {
                 <li key={s.id}>
                   <button
                     type="button"
-                    onClick={() => setSelected(s.id)}
+                    onClick={() => chooseSection(s.id)}
                     className={cn(
                       "flex w-full items-start justify-between gap-2 rounded px-2 py-1.5 text-left text-sm",
                       selected === s.id ? "bg-accent" : "hover:bg-muted",
@@ -802,17 +1225,18 @@ function DraftWorkspace() {
         <div ref={contentRef} className="min-w-0 scroll-mt-20">
           {selected === "CHECK" ? (
             <div className="space-y-4">
-              <CaseInclusionPanel draft={draft} onSaved={setDraft} />
+              <FirstPsurReadinessPanel draft={draft} />
               <PresubmissionPanel draft={draft} />
             </div>
           ) : (
             <SectionEditor
-              key={selected}
+              key={`${selected}-${documentLoadRevision}`}
               draft={draft}
               id={selected}
-              canEdit={canEdit}
+              canEdit={canEdit && draft.status === "DRAFT" && !loadingDocumentFields && !refreshing}
               status={readiness.statuses[selected]}
               onChange={setDraft}
+              onDirtyChange={setSectionDirty}
             />
           )}
         </div>

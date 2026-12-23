@@ -3,26 +3,32 @@ import { INPUTS, SECTIONS, SECTION_BY_ID, type InputKey } from "./template";
 import { buildDraftFacts, codedReactionCodes, type CaseRecord } from "./facts";
 import { draftReadiness, missingInputs, sectionStatus } from "./status";
 import { placeholderText, printsIn, sectionBlocks } from "./content";
-import type { PsurDraft } from "./drafts";
+import { migrateDraftFormat, type PsurDraft } from "./drafts";
 import type { CatalogDrug } from "@/services/api/products";
 import type { Signal } from "@/types/pv";
 
 describe("template", () => {
-  it("follows the NAFDAC Full Template: front matter, then Sections 1–21 in order", () => {
+  it("uses Sections 1–20 with unnumbered appendices and keeps previous queries separate", () => {
     expect(SECTIONS.slice(0, 3).map((s) => s.id)).toEqual([
       "COVER_LETTER",
       "TITLE_PAGE",
       "EXEC_SUMMARY",
     ]);
-    expect(SECTIONS.slice(3).map((s) => s.number)).toEqual(
-      Array.from({ length: 21 }, (_, i) => String(i + 1)),
+    expect(SECTIONS.filter((s) => s.number).map((s) => s.number)).toEqual(
+      Array.from({ length: 20 }, (_, i) => String(i + 1)),
     );
-    expect(SECTION_BY_ID.S20.title).toMatch(/Previous NAFDAC Queries/);
+    expect(SECTION_BY_ID.QUERY_RESPONSE.title).toMatch(
+      /Previous NAFDAC Queries/,
+    );
+    expect(SECTION_BY_ID.S20.title).toBe("References");
+    expect(SECTION_BY_ID.S21.title).toBe("Appendices");
   });
   it("uses every author input in exactly one section", () => {
     const used = SECTIONS.flatMap((s) => s.inputs);
     expect(new Set(used).size).toBe(used.length);
-    expect([...used].sort()).toEqual((Object.keys(INPUTS) as InputKey[]).sort());
+    expect([...used].sort()).toEqual(
+      (Object.keys(INPUTS) as InputKey[]).sort(),
+    );
   });
   it("only lets the sections ICH allows to be empty be marked not applicable", () => {
     expect(SECTIONS.filter((s) => s.naAllowed).map((s) => s.id)).toEqual([
@@ -36,7 +42,12 @@ describe("template", () => {
   });
 });
 
-const drug: CatalogDrug = { id: "d1", name: "Paracetamol", ownBrand: true, holder: "Demo Org" };
+const drug: CatalogDrug = {
+  id: "d1",
+  name: "Paracetamol",
+  ownBrand: true,
+  holder: "Demo Org",
+};
 
 const kase = (id: string, extra: Partial<CaseRecord> = {}): CaseRecord => ({
   id,
@@ -88,7 +99,11 @@ describe("buildDraftFacts", () => {
     kase("BOUNDARY", { receivedDate: "2025-08-31" }),
     kase("LATE", { receivedDate: "2026-09-10", seriousness: "SERIOUS" }),
     kase("OTHER", { product: "Ibuprofen", receivedDate: "2026-01-01" }),
-    kase("BYID", { product: "Renamed", productId: "d1", receivedDate: "2026-02-01" }),
+    kase("BYID", {
+      product: "Renamed",
+      productId: "d1",
+      receivedDate: "2026-02-01",
+    }),
   ];
   const signals: Signal[] = [
     {
@@ -164,8 +179,13 @@ describe("buildDraftFacts", () => {
       organisation: "Demo Org",
     });
 
-    expect(scoped.lineListing.map((row) => row.caseId)).toEqual(["CLOSED", "MANUAL"]);
-    expect(scoped.source).toContain("1 closed and 1 manually included non-closed");
+    expect(scoped.lineListing.map((row) => row.caseId)).toEqual([
+      "CLOSED",
+      "MANUAL",
+    ]);
+    expect(scoped.source).toContain(
+      "1 closed and 1 manually included non-closed",
+    );
   });
   it("lists cases received after the DLP as late-breaking", () => {
     expect(f.lateBreaking.map((r) => r.caseId)).toEqual(["LATE"]);
@@ -179,7 +199,11 @@ describe("buildDraftFacts", () => {
       intervalSerious: 1,
       cumulativeSerious: 1,
     });
-    expect(reported).toMatchObject({ cumulative: 3, interval: 1, intervalSerious: 0 });
+    expect(reported).toMatchObject({
+      cumulative: 3,
+      interval: 1,
+      intervalSerious: 0,
+    });
     expect(f.uncodedInInterval).toBe(2);
   });
   it("tabulates by preferred term and primary SOC when the dictionary resolves the code", () => {
@@ -192,7 +216,13 @@ describe("buildDraftFacts", () => {
       registrations: [],
       organisation: "Demo Org",
       meddra: new Map([
-        ["10037844", { preferredTerm: "Rash", soc: "Skin and subcutaneous tissue disorders" }],
+        [
+          "10037844",
+          {
+            preferredTerm: "Rash",
+            soc: "Skin and subcutaneous tissue disorders",
+          },
+        ],
       ]),
     });
     expect(codedReactionCodes(cases)).toEqual(["10037844"]);
@@ -200,7 +230,9 @@ describe("buildDraftFacts", () => {
       term: "Rash",
       soc: "Skin and subcutaneous tissue disorders",
     });
-    const table = sectionBlocks(draft({ facts: withSoc }), "S6").find((b) => b.kind === "table");
+    const table = sectionBlocks(draft({ facts: withSoc }), "S6").find(
+      (b) => b.kind === "table",
+    );
     expect(table).toMatchObject({
       headers: [
         "System organ class",
@@ -252,11 +284,21 @@ describe("section status", () => {
   it("needs the author until every required input is filled", () => {
     expect(sectionStatus(draft(), SECTION_BY_ID.S2)).toBe("NEEDS_AUTHOR");
     expect(
-      sectionStatus(draft({ inputs: { worldwideStatus: "Nigeria only" } }), SECTION_BY_ID.S2),
+      sectionStatus(
+        draft({ inputs: { worldwideStatus: "Nigeria only" } }),
+        SECTION_BY_ID.S2,
+      ),
     ).toBe("READY_TO_REVIEW");
-    expect(missingInputs(draft({ inputs: { rsiTypeVersion: "  " } }), SECTION_BY_ID.S4)).toEqual([
+    expect(
+      missingInputs(
+        draft({ inputs: { rsiTypeVersion: "  " } }),
+        SECTION_BY_ID.S4,
+      ),
+    ).toEqual([
       "rsiTypeVersion",
       "rsiChanges",
+      "rsiSummaryRows",
+      "rsiFullText",
     ]);
   });
   it("needs a data refresh for records-based sections", () => {
@@ -265,7 +307,9 @@ describe("section status", () => {
   it("accepts not applicable only with a reason, and only where allowed", () => {
     expect(
       sectionStatus(
-        draft({ sections: { S7: { notApplicable: { reason: "No trials." } } } }),
+        draft({
+          sections: { S7: { notApplicable: { reason: "No trials." } } },
+        }),
         SECTION_BY_ID.S7,
       ),
     ).toBe("NOT_APPLICABLE");
@@ -285,8 +329,37 @@ describe("section status", () => {
   it("allows the clean draft only when every section is reviewed or not applicable", () => {
     const r = draftReadiness(draft());
     expect(r.cleanAllowed).toBe(false);
-    expect(r.total).toBe(24);
+    expect(r.total).toBe(23);
     expect(r.blocking).toContain("TITLE_PAGE");
+  });
+  it("uses a saved report-specific narrative for a section with no structured inputs", () => {
+    const d = draft({
+      sectionNarratives: {
+        EXEC_SUMMARY:
+          "The benefit-risk balance remains favourable for the approved indication.",
+      },
+    });
+    expect(sectionStatus(d, SECTION_BY_ID.EXEC_SUMMARY)).not.toBe(
+      "NEEDS_AUTHOR",
+    );
+  });
+});
+
+describe("draft structure migration", () => {
+  it("moves prior query review state and requires review of the restructured appendices", () => {
+    const migrated = migrateDraftFormat(
+      draft({
+        sections: {
+          S20: { reviewed: { by: "PV Manager", at: "2026-01-01T00:00:00Z" } },
+          S21: { reviewed: { by: "PV Manager", at: "2026-01-01T00:00:00Z" } },
+        },
+      }),
+    );
+
+    expect(migrated.formatVersion).toBe(2);
+    expect(migrated.sections.QUERY_RESPONSE?.reviewed?.by).toBe("PV Manager");
+    expect(migrated.sections.S20).toBeUndefined();
+    expect(migrated.sections.S21?.reviewed).toBeUndefined();
   });
 });
 
@@ -299,7 +372,11 @@ describe("content — nothing is invented", () => {
       kase("A", {
         receivedDate: "2025-10-01",
         seriousness: "SERIOUS",
-        reporter: { name: "R", qualification: "Pharmacist", country: "Nigeria" },
+        reporter: {
+          name: "R",
+          qualification: "Pharmacist",
+          country: "Nigeria",
+        },
       }),
       kase("B", { receivedDate: "2026-01-01" }),
     ],
@@ -332,8 +409,33 @@ describe("content — nothing is invented", () => {
       inputs: { worldwideStatus: "  Marketed in Nigeria only since 2019.  " },
     });
     expect(sectionBlocks(d, "S2")).toEqual([
-      { kind: "para", text: "Marketed in Nigeria only since 2019.", origin: "AUTHOR" },
+      {
+        kind: "para",
+        text: "Marketed in Nigeria only since 2019.",
+        origin: "AUTHOR",
+      },
     ]);
+  });
+
+  it("prints NIL only when the author recorded why the IBD is unavailable", () => {
+    const unavailable = draft({
+      ibdUnavailableReason: "The source report records IBD as NIL.",
+    });
+    expect(sectionBlocks(unavailable, "TITLE_PAGE")).toContainEqual({
+      kind: "field",
+      label: "International birth date (IBD)",
+      value: "NIL",
+      origin: "AUTHOR",
+    });
+    expect(sectionBlocks(unavailable, "TITLE_PAGE")).toContainEqual({
+      kind: "field",
+      label: "Basis for IBD unavailable",
+      value: "The source report records IBD as NIL.",
+      origin: "AUTHOR",
+    });
+    expect(sectionBlocks(draft(), "TITLE_PAGE")).toContainEqual(
+      expect.objectContaining({ origin: "PLACEHOLDER" }),
+    );
   });
 
   it("states the counts from the facts, with the interval from the day after the last DLP", () => {
@@ -354,9 +456,13 @@ describe("content — nothing is invented", () => {
       registrations: [],
       organisation: "O",
     });
-    expect(JSON.stringify(sectionBlocks(draft({ facts: empty }), "S21"))).toContain(
-      "Nil statement",
+    const appendix = JSON.stringify(
+      sectionBlocks(draft({ facts: empty }), "S21"),
     );
+    expect(appendix).toContain("Appendix III");
+    expect(appendix).toContain("Appendix V");
+    expect(appendix).toContain("No matching cases are present");
+    expect(appendix).toContain("does not confirm that no signals exist");
     expect(sectionBlocks(draft(), "S6")[0]!.origin).toBe("PLACEHOLDER");
   });
 
@@ -368,15 +474,23 @@ describe("content — nothing is invented", () => {
     expect(sectionBlocks(d, "S7")).toEqual([
       { kind: "para", text: "No trials sponsored.", origin: "NA" },
     ]);
-    expect(sectionBlocks(draft({ facts }), "S7")[0]!.origin).toBe("PLACEHOLDER");
+    expect(sectionBlocks(draft({ facts }), "S7")[0]!.origin).toBe(
+      "PLACEHOLDER",
+    );
   });
 
   it("keeps author aids out of the clean draft", () => {
-    expect(printsIn({ kind: "para", text: "x", origin: "AID" }, "clean")).toBe(false);
-    expect(printsIn({ kind: "para", text: "x", origin: "AID" }, "working")).toBe(true);
+    expect(printsIn({ kind: "para", text: "x", origin: "AID" }, "clean")).toBe(
+      false,
+    );
+    expect(
+      printsIn({ kind: "para", text: "x", origin: "AID" }, "working"),
+    ).toBe(true);
   });
 
   it("marks the executive summary incomplete while a borrowed input is empty", () => {
-    expect(sectionStatus(draft({ facts }), SECTION_BY_ID.EXEC_SUMMARY)).toBe("NEEDS_AUTHOR");
+    expect(sectionStatus(draft({ facts }), SECTION_BY_ID.EXEC_SUMMARY)).toBe(
+      "NEEDS_AUTHOR",
+    );
   });
 });

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   ADMIN_ROLES,
   ADMIN_SIGN_IN_PATH,
+  DEFAULT_STAFF_ROLE,
   DEMO_CREDENTIALS,
   STAFF_ROLES,
   STAFF_SIGN_IN_PATH,
@@ -51,9 +52,18 @@ describe("auth-portal — administrators come in by their own door", () => {
 
   it("keeps a demo account for every role, including the one that moved", () => {
     for (const role of ALL_ROLES) {
-      expect(DEMO_CREDENTIALS[role].email).toMatch(/@demo\./);
+      expect(DEMO_CREDENTIALS[role].email).toMatch(/@(?:elbe-demo\.local|(?:pharma-demo|demo)\.)/);
       expect(DEMO_CREDENTIALS[role].password).toBeTruthy();
     }
+  });
+
+  it("keeps all staff presentation accounts in the Elbe workspace", () => {
+    expect(DEFAULT_STAFF_ROLE).toBe("PV_MANAGER");
+    expect(DEMO_CREDENTIALS[DEFAULT_STAFF_ROLE].email).toBe("manager@elbe-demo.local");
+    expect(DEMO_CREDENTIALS.FIELD_ASSOCIATE.email).toBe("field@elbe-demo.local");
+    expect(DEMO_CREDENTIALS.PV_COORDINATOR.email).toBe("coordinator@elbe-demo.local");
+    for (const role of STAFF_ROLES)
+      expect(DEMO_CREDENTIALS[role].email).toMatch(/@elbe-demo\.local$/);
   });
 
   it("every administrator role keeps the processing tools", () => {

@@ -2,6 +2,25 @@ import { supabase } from "@/integrations/supabase/client";
 import { currentActor, newId, recordAudit, toJson } from "./db";
 import { normalizeLiteratureSourceUrl } from "@/services/literature/screener";
 import type { Signal } from "@/types/pv";
+import type { CatalogDrug } from "./products";
+
+export interface DocumentSafetyCandidate {
+  id: string;
+  productId: string | null;
+  documentId: string | null;
+  documentVersionId: string | null;
+  chunkId: string | null;
+  finding: string;
+  sourceExcerpt: string | null;
+  pageNumber: number | null;
+  sectionReference: string | null;
+  candidateStatus: "CANDIDATE" | "FLAGGED" | "DISMISSED" | "UNDER_ASSESSMENT";
+  priority: string | null;
+  assignedReviewerId: string | null;
+  reviewerNote: string | null;
+  existingSignalId: string | null;
+  createdAt: string;
+}
 
 const norm = (s: string) => s.trim().toLowerCase();
 
@@ -102,12 +121,17 @@ async function readSignal(signalId: string): Promise<Signal> {
   return data.data as unknown as Signal;
 }
 
-async function saveSignal(signal: Signal): Promise<Signal> {
-  const { error } = await supabase
+async function saveSignal(signal: Signal, previous: Signal): Promise<Signal> {
+  // Compare the complete previous JSON record; stale reviewers must reload rather
+  // than silently overwrite one another's decisions or closure rationale.
+  const { data, error } = await supabase
     .from("pv_signals")
     .update({ data: toJson(signal) })
-    .eq("id", signal.id);
+    .eq("id", signal.id)
+    .eq("data", JSON.stringify(previous))
+    .select("id").maybeSingle();
   if (error) throw new Error(error.message);
+  if (!data) throw new Error("The signal changed or is not editable. Reload Signal Review and try again.");
   return signal;
 }
 
@@ -129,7 +153,77 @@ export const signals = {
     return status ? rows.filter((s) => s.status === status) : rows;
   },
 
+  /** PSUR includes every recorded decision, including administrator line-list screening. */
+  listForPsur: async (): Promise<Signal[]> => {
+    const { data, error } = await supabase.from("pv_signals").select("data");
+    if (error) throw new Error(error.message);
+    return (data ?? []).map(r => r.data as unknown as Signal);
+  },
+
   get: (signalId: string) => readSignal(signalId),
+
+  update: async (
+    signalId: string,
+    changes: {
+      product?: string;
+      reaction?: string;
+      detectionMethod?: string;
+      detectionPeriod?: string;
+      rationale?: string;
+    },
+  ): Promise<Signal> => {
+    const signal = await readSignal(signalId);
+    const next: Signal = {
+      ...signal,
+      ...(changes.product?.trim() ? { product: changes.product.trim() } : {}),
+      ...(changes.product?.trim() && changes.product.trim() !== signal.product.trim()
+        ? { productId: undefined }
+        : {}),
+      ...(changes.reaction?.trim() ? { reaction: changes.reaction.trim() } : {}),
+      ...(changes.detectionMethod?.trim()
+        ? { detectionMethod: changes.detectionMethod.trim() }
+        : {}),
+      ...(changes.detectionPeriod?.trim()
+        ? { detectionPeriod: changes.detectionPeriod.trim() }
+        : {}),
+      ...(changes.rationale !== undefined ? { rationale: changes.rationale.trim() || null } : {}),
+    };
+    await saveSignal(next, signal);
+    await recordAudit({
+      action: "SIGNAL_EDITED",
+      entity: "Signal",
+      entityId: signalId,
+      previousValue: `${signal.product} / ${signal.reaction}`,
+      newValue: `${next.product} / ${next.reaction}`,
+      reason: "Authorized signal record edit",
+    });
+    return next;
+  },
+
+  dismiss: async (signalId: string, rationale: string): Promise<Signal> => {
+    const signal = await readSignal(signalId);
+    if (rationale.trim().length < 10)
+      throw new Error("A documented monitoring rationale is required.");
+    if (signal.status !== "POTENTIAL" && signal.status !== "UNDER_REVIEW")
+      throw new Error("Only unresolved candidates can move to monitoring.");
+    const next: Signal = {
+      ...signal,
+      status: "MONITOR",
+      reviewer: currentActor().name,
+      rationale: rationale.trim(),
+      decidedAt: new Date().toISOString(),
+    };
+    await saveSignal(next, signal);
+    await recordAudit({
+      action: "SIGNAL_DISMISSED",
+      entity: "Signal",
+      entityId: signalId,
+      previousValue: signal.status,
+      newValue: "MONITOR",
+      reason: rationale.trim(),
+    });
+    return next;
+  },
 
   setLiteratureSourceUrl: async (signalId: string, value: string): Promise<Signal> => {
     const sourceUrl = normalizeLiteratureSourceUrl(value);
@@ -142,7 +236,7 @@ export const signals = {
       ...signal,
       literature: { ...signal.literature, sourceUrl },
     };
-    await saveSignal(next);
+    await saveSignal(next, signal);
     await recordAudit({
       action: "SIGNAL_SOURCE_LINK_UPDATED",
       entity: "Signal",
@@ -155,14 +249,14 @@ export const signals = {
 
   startReview: async (signalId: string): Promise<Signal> => {
     const signal = await readSignal(signalId);
-    if (signal.status !== "POTENTIAL") return signal;
+    if (signal.status !== "POTENTIAL" && signal.status !== "MONITOR") throw new Error("This signal is not awaiting review.");
     const next: Signal = { ...signal, status: "UNDER_REVIEW", reviewer: currentActor().name };
-    await saveSignal(next);
+    await saveSignal(next, signal);
     await recordAudit({
       action: "SIGNAL_REVIEW_STARTED",
       entity: "Signal",
       entityId: signalId,
-      previousValue: "POTENTIAL",
+      previousValue: signal.status,
       newValue: "UNDER_REVIEW",
     });
     return next;
@@ -174,15 +268,18 @@ export const signals = {
     rationale: string,
   ): Promise<Signal> => {
     const signal = await readSignal(signalId);
+    if (rationale.trim().length < 10) throw new Error("A documented rationale is required before recording a decision.");
+    if (signal.status !== "POTENTIAL" && signal.status !== "UNDER_REVIEW" && signal.status !== "MONITOR")
+      throw new Error("This signal has already been decided.");
     const actor = currentActor();
     const next: Signal = {
       ...signal,
       status: decision,
       reviewer: actor.name,
-      rationale,
+      rationale: rationale.trim(),
       decidedAt: new Date().toISOString(),
     };
-    await saveSignal(next);
+    await saveSignal(next, signal);
     await recordAudit({
       action: "SIGNAL_DECIDED",
       entity: "Signal",
@@ -192,6 +289,187 @@ export const signals = {
       reason: rationale,
     });
     return next;
+  },
+
+  close: async (signalId: string, rationale: string): Promise<Signal> => {
+    const signal = await readSignal(signalId);
+    if (signal.status !== "CONFIRMED" || signal.closedAt) throw new Error("Only an open confirmed signal can be closed.");
+    if (rationale.trim().length < 10) throw new Error("Document completed evaluation, actions or justification before closure.");
+    const next: Signal = { ...signal, closedAt: new Date().toISOString(), closedBy: currentActor().name, closureRationale: rationale.trim() };
+    await saveSignal(next, signal);
+    await recordAudit({ action: "SIGNAL_CLOSED", entity: "Signal", entityId: signalId, previousValue: "CONFIRMED_OPEN", newValue: "CONFIRMED_CLOSED", reason: rationale.trim() });
+    return next;
+  },
+
+  documentCandidate: async (payload: {
+    productId: string;
+    documentId: string;
+    documentVersionId: string;
+    chunkId?: string;
+    finding: string;
+    sourceExcerpt?: string;
+    pageNumber?: number;
+    sectionReference?: string;
+  }): Promise<string> => {
+    const deduplicationText = `${payload.productId}|${payload.documentId}|${payload.documentVersionId}|${payload.finding.trim().toLowerCase()}`;
+    const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(deduplicationText));
+    const deduplicationHash = Array.from(new Uint8Array(hash))
+      .map((byte) => byte.toString(16).padStart(2, "0"))
+      .join("");
+    const { data: product } = await supabase
+      .from("pv_products")
+      .select("organization_id")
+      .eq("id", payload.productId)
+      .maybeSingle();
+    if (!product?.organization_id) {
+      throw new Error("The product organisation could not be determined.");
+    }
+    const { data: existing } = await supabase
+      .from("pv_safety_candidates")
+      .select("id,source_reference,data")
+      .eq("organization_id", product.organization_id)
+      .eq("deduplication_hash", deduplicationHash)
+      .maybeSingle();
+    const id = existing?.id ? String(existing.id) : newId("sfc");
+    const existingReferences =
+      existing?.data && typeof existing.data === "object"
+        ? (existing.data as Record<string, unknown>)["supportingReferences"]
+        : undefined;
+    const references = Array.isArray(existingReferences) ? existingReferences : [];
+    const reference = {
+      documentId: payload.documentId,
+      documentVersionId: payload.documentVersionId,
+      chunkId: payload.chunkId ?? null,
+      pageNumber: payload.pageNumber ?? null,
+      sectionReference: payload.sectionReference ?? null,
+    };
+    const uniqueReferences = [...references, reference].filter(
+      (item, index, all) =>
+        all.findIndex((candidate) => JSON.stringify(candidate) === JSON.stringify(item)) === index,
+    );
+    const row = {
+      organization_id: product.organization_id,
+      product_id: payload.productId,
+      document_id: payload.documentId,
+      document_version_id: payload.documentVersionId,
+      chunk_id: payload.chunkId ?? null,
+      source_type: "DOCUMENT",
+      finding: payload.finding,
+      source_excerpt: payload.sourceExcerpt ?? null,
+      page_number: payload.pageNumber ?? null,
+      section_reference: payload.sectionReference ?? null,
+      candidate_status: "CANDIDATE",
+      deduplication_hash: deduplicationHash,
+      source_reference: reference,
+      data: {
+        source: "DOCUMENT",
+        supportingReferences: uniqueReferences,
+      },
+    };
+    const { error } = existing?.id
+      ? await supabase
+          .from("pv_safety_candidates")
+          .update({ source_reference: toJson(reference), data: toJson({ source: "DOCUMENT", supportingReferences: uniqueReferences }), updated_at: new Date().toISOString() })
+          .eq("id", id)
+          .eq("organization_id", product.organization_id)
+      : await supabase.from("pv_safety_candidates").insert({ id, ...row, data: toJson(row.data) });
+    if (error) throw new Error(error.message);
+    await recordAudit({
+      action: "DOCUMENT_SAFETY_CANDIDATE_CREATED",
+      entity: "SafetyCandidate",
+      entityId: id,
+      newValue: payload.finding,
+      reason: "AI-assisted document finding requires human assessment",
+    });
+    return id;
+  },
+
+  documentCandidates: async (): Promise<DocumentSafetyCandidate[]> => {
+    const { data, error } = await supabase
+      .from("pv_safety_candidates")
+      .select(
+        "id,product_id,document_id,document_version_id,chunk_id,finding,source_excerpt,page_number,section_reference,candidate_status,priority,assigned_reviewer_id,reviewer_note,existing_signal_id,created_at",
+      )
+      .order("created_at", { ascending: false });
+    if (error) throw new Error(error.message);
+    return (data ?? []).map((row) => ({
+      id: String(row.id),
+      productId: row.product_id ? String(row.product_id) : null,
+      documentId: row.document_id ? String(row.document_id) : null,
+      documentVersionId: row.document_version_id ? String(row.document_version_id) : null,
+      chunkId: row.chunk_id ? String(row.chunk_id) : null,
+      finding: String(row.finding),
+      sourceExcerpt: row.source_excerpt ? String(row.source_excerpt) : null,
+      pageNumber: typeof row.page_number === "number" ? row.page_number : null,
+      sectionReference: row.section_reference ? String(row.section_reference) : null,
+      candidateStatus: row.candidate_status as DocumentSafetyCandidate["candidateStatus"],
+      priority: row.priority ? String(row.priority) : null,
+      assignedReviewerId: row.assigned_reviewer_id ? String(row.assigned_reviewer_id) : null,
+      reviewerNote: row.reviewer_note ? String(row.reviewer_note) : null,
+      existingSignalId: row.existing_signal_id ? String(row.existing_signal_id) : null,
+      createdAt: String(row.created_at),
+    }));
+  },
+
+  reviewDocumentCandidate: async (input: {
+    candidateId: string;
+    status: "FLAGGED" | "DISMISSED" | "UNDER_ASSESSMENT";
+    note: string;
+    priority?: string;
+    existingSignalId?: string;
+  }): Promise<void> => {
+    if (!input.note.trim()) throw new Error("A documented review note is required.");
+    const { error } = await supabase
+      .from("pv_safety_candidates")
+      .update({
+        candidate_status: input.status,
+        reviewer_note: input.note.trim(),
+        priority: input.priority ?? null,
+        ...(input.existingSignalId ? { existing_signal_id: input.existingSignalId } : {}),
+        reviewer_id: currentActor().name,
+        reviewed_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", input.candidateId);
+    if (error) throw new Error(error.message);
+    await recordAudit({
+      action: "DOCUMENT_SAFETY_CANDIDATE_REVIEWED",
+      entity: "SafetyCandidate",
+      entityId: input.candidateId,
+      newValue: input.status,
+      reason: input.note.trim(),
+    });
+  },
+
+  /** A reviewer explicitly promotes a document finding; AI suggestions alone never create signals. */
+  promoteDocumentCandidate: async (candidateId: string, note: string): Promise<Signal> => {
+    if (note.trim().length < 10) throw new Error("Document the reviewed evidence and reason for raising a candidate.");
+    const candidate = (await signals.documentCandidates()).find(c => c.id === candidateId);
+    if (!candidate?.productId || !candidate.documentId || !candidate.documentVersionId || candidate.candidateStatus === "DISMISSED")
+      throw new Error("A non-dismissed product-linked document finding with source provenance is required.");
+    const existing = (await signals.list()).find(s => s.id === candidate.existingSignalId || s.documentEvidence?.candidateId === candidateId);
+    if (existing) {
+      if (!candidate.existingSignalId) await signals.reviewDocumentCandidate({ candidateId, status:"UNDER_ASSESSMENT", note, existingSignalId:existing.id });
+      return existing;
+    }
+    const {data: product, error: productError} = await supabase.from("pv_products").select("data").eq("id",candidate.productId).maybeSingle();
+    if (productError) throw new Error(productError.message);
+    const drug = product?.data as unknown as CatalogDrug | undefined;
+    if (!drug?.name) throw new Error("The linked catalog product is not available.");
+    const now = new Date().toISOString();
+    const row: Signal = {
+      id:newId("sig"), reference:`SIG-${now.slice(0,4)}-${Math.floor(1000+Math.random()*9000)}`,
+      productId:candidate.productId, product:drug.name, reaction:candidate.finding,
+      source:"DOCUMENT", detectedAt:now, createdAt:now, detectionMethod:"Reviewer-promoted document finding",
+      detectionPeriod:`Screened ${now.slice(0,10)}`, caseCount:0, statistic:[], supportingCaseIds:[], status:"POTENTIAL",
+      documentEvidence:{candidateId, documentId:candidate.documentId, documentVersionId:candidate.documentVersionId,
+        pageNumber:candidate.pageNumber ?? undefined, sectionReference:candidate.sectionReference ?? undefined, reviewerNote:note.trim()},
+    };
+    const {error} = await supabase.from("pv_signals").insert({id:row.id,data:toJson(row)});
+    if (error) throw new Error(error.message);
+    await recordAudit({action:"DOCUMENT_SAFETY_SIGNAL_CREATED",entity:"Signal",entityId:row.id,newValue:row.reference,reason:note.trim()});
+    await signals.reviewDocumentCandidate({candidateId,status:"UNDER_ASSESSMENT",note,existingSignalId:row.id});
+    return row;
   },
 
   /**
@@ -204,16 +482,29 @@ export const signals = {
    */
   createLiteratureSignal: async (payload: {
     product: string;
+    productId?: string;
     reaction: string;
     literature: NonNullable<Signal["literature"]>;
   }): Promise<Signal> => {
+    if (!payload.productId || !payload.product.trim() || payload.product === "Unspecified product")
+      throw new Error("Select the registered product before creating a safety candidate.");
+    if (!payload.reaction.trim() || payload.reaction.trim().toLowerCase() === "unspecified reaction")
+      throw new Error("Document the suspected safety concern before creating a candidate.");
+    const previous = (await signals.list()).find(s => s.productId === payload.productId && s.literature?.articleId === payload.literature.articleId);
+    if (previous) {
+      if (norm(previous.reaction) !== norm(payload.reaction)) throw new Error(`Source already linked to ${previous.reference}. Review the existing candidate before creating another concern.`);
+      return previous;
+    }
     const today = new Date().toISOString();
     const row: Signal = {
       id: newId("sig"),
       reference: `SIG-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`,
       product: payload.product,
-      reaction: payload.reaction,
-      detectionMethod: "Local literature screening (keyword match)",
+      ...(payload.productId ? { productId: payload.productId } : {}),
+      detectedAt: today,
+      createdAt: today,
+      reaction: payload.reaction.trim(),
+      detectionMethod: "Literature monitoring — reviewer-identified concern",
       detectionPeriod: `Screened ${today.slice(0, 10)}`,
       caseCount: 0,
       statistic: [{ name: "Risk level", value: payload.literature.riskLevel }],
@@ -263,7 +554,7 @@ export const signals = {
     const candidates = computeCandidates(caseRows);
     const existing = await signals.list();
     const existingByKey = new Map(
-      existing.map((s) => [`${norm(s.product)}|${norm(s.reaction)}`, s]),
+      existing.filter(s => !s.literature && !s.documentEvidence).map((s) => [`${norm(s.product)}|${norm(s.reaction)}`, s]),
     );
 
     let created = 0;
@@ -284,8 +575,8 @@ export const signals = {
           supportingCaseIds: cand.caseIds,
           statistic,
           detectionMethod: "Disproportionality (PRR, Evans criteria)",
-          detectionPeriod: `Recomputed ${today}`,
-        });
+          detectedAt: existingSignal.detectedAt ?? existingSignal.detectionPeriod?.match(/\b\d{4}-\d{2}-\d{2}\b/)?.[0],
+        }, existingSignal);
         refreshed++;
       } else {
         const row: Signal = {
@@ -295,6 +586,8 @@ export const signals = {
           reaction: cand.reaction,
           detectionMethod: "Disproportionality (PRR, Evans criteria)",
           detectionPeriod: `Computed ${today}`,
+          detectedAt: new Date().toISOString(),
+          createdAt: new Date().toISOString(),
           caseCount: cand.caseIds.length,
           statistic,
           supportingCaseIds: cand.caseIds,

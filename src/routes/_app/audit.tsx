@@ -53,7 +53,7 @@ function AuditPage() {
     <>
       <PageHeader
         title="Audit trail"
-        description="Every meaningful regulated action writes an immutable audit event server-side."
+        description="Database-verified state changes and authenticated activity reports are recorded separately."
         meta={query.data ? <SourceTag source={query.data.source} /> : null}
       />
       <div className="space-y-4 p-6">

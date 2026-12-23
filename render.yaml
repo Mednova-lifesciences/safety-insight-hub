@@ -9,3 +9,17 @@ services:
     envVars:
       - key: CORS_ORIGINS
         sync: false
+      - key: PRODUCT_DOCUMENT_WORKER_SECRET
+        sync: false
+  - type: cron
+    name: safety-product-document-worker
+    runtime: python
+    rootDir: .
+    schedule: "*/5 * * * *"
+    buildCommand: pip install -r requirements.txt
+    startCommand: curl -fsS -X POST -H "X-Worker-Secret: $PRODUCT_DOCUMENT_WORKER_SECRET" "$SAFETY_CORE_API_URL/api/ai/product-documents/worker/process-next"
+    envVars:
+      - key: PRODUCT_DOCUMENT_WORKER_SECRET
+        sync: false
+      - key: SAFETY_CORE_API_URL
+        sync: false

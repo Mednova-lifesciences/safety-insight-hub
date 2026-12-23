@@ -3,7 +3,15 @@ import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { psurDrafts, type PsurDraft } from "@/services/psur/draft/drafts";
 import { toast } from "sonner";
-import { CalendarClock, CheckCircle2, Download, FilePen, FileText, Settings2 } from "lucide-react";
+import {
+  CalendarClock,
+  CheckCircle2,
+  Download,
+  FilePen,
+  FileText,
+  RefreshCw,
+  Settings2,
+} from "lucide-react";
 import { PermissionGate } from "@/components/pv/permission-gate";
 import { PageHeader, Paged, QueryBoundary, Section, StatusPill } from "@/components/pv/primitives";
 import { Button } from "@/components/ui/button";
@@ -26,10 +34,12 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { usePvQuery } from "@/lib/data-source";
-import { usePermission } from "@/lib/auth";
+import { usePermission, useCurrentUser } from "@/lib/auth";
+import { refreshDraftFacts } from "@/services/psur/draft/refresh";
 import { products as productsApi, type CatalogDrug } from "@/services/api/products";
 import { cases as casesApi } from "@/services/api/cases";
 import { demoCases, demoProducts } from "@/services/demo/dataset";
+import { oxusCalendarCatalog } from "@/services/demo/oxus-regulatory-presentation";
 import { addDaysIso, todayIso } from "@/services/api/regulatory-clock";
 import {
   PSUR_INTERVALS,
@@ -41,6 +51,8 @@ import {
   type CalendarStatus,
 } from "@/services/psur/own-brand-calendar";
 import type { CaseSummary } from "@/types/pv";
+import { ProductDocumentsButton } from "@/components/pv/product-documents-dialog";
+import { supabase } from "@/integrations/supabase/client";
 
 export const Route = createFileRoute("/_app/psur-calendar")({
   head: () => ({
@@ -134,7 +146,9 @@ function ScheduleDialog({ drug, onSaved }: { drug: CatalogDrug; onSaved: () => v
         ? {
             startDate: manualStartDate,
             dlp: manualDlp,
-            rationale: "Manually anchored because no IBD or previous DLP is available.",
+            rationale:
+              drug.psur?.manualPeriod?.rationale ??
+              "Manually anchored because no IBD or previous DLP is available.",
           }
         : undefined,
     };
@@ -149,6 +163,10 @@ function ScheduleDialog({ drug, onSaved }: { drug: CatalogDrug; onSaved: () => v
           reason: `PSUR schedule for ${drug.name} set`,
         },
       );
+      const { error: syncError } = await supabase.rpc("sync_pv_psur_schedule", {
+        p_product_id: drug.id,
+      });
+      if (syncError) throw new Error(syncError.message);
       toast.success(`Schedule saved for ${drug.name}.`);
       setOpen(false);
       onSaved();
@@ -296,14 +314,7 @@ function RecordSubmissionDialog({
     try {
       await productsApi.update(
         drug.id,
-        {
-          psur: {
-            ...drug.psur,
-            lastDlp: nextDlp,
-            lastSubmittedOn: submittedOn,
-            manualPeriod: undefined,
-          },
-        },
+        { psur: { ...drug.psur, lastDlp: nextDlp, lastSubmittedOn: submittedOn } },
         {
           action: "PSUR_SUBMISSION_RECORDED",
           previousValue: `last DLP ${drug.psur?.lastDlp ?? "—"}`,
@@ -358,6 +369,7 @@ function RecordSubmissionDialog({
 }
 
 function DraftButton({ entry, drafts }: { entry: CalendarEntry; drafts: PsurDraft[] | undefined }) {
+  const user = useCurrentUser();
   const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
   const { drug, periodStart, nextDlp } = entry;
@@ -379,10 +391,6 @@ function DraftButton({ entry, drafts }: { entry: CalendarEntry; drafts: PsurDraf
       onClick={async () => {
         setBusy(true);
         try {
-          // Prefilled only from the catalog entry; the author checks them.
-          const prefill: Partial<Record<"mahName" | "activeSubstance", string>> = {};
-          if (drug.holder) prefill.mahName = drug.holder;
-          if (drug.activeIngredient) prefill.activeSubstance = drug.activeIngredient;
           const d = await psurDrafts.create({
             productId: drug.id,
             productName: drug.name,
@@ -391,8 +399,10 @@ function DraftButton({ entry, drafts }: { entry: CalendarEntry; drafts: PsurDraf
             intervalMonths: drug.psur?.intervalMonths ?? 12,
             ibd: drug.psur?.ibd,
             ibdUnavailableReason: drug.psur?.ibdUnavailableReason,
-            inputs: prefill,
+
           });
+          try { await refreshDraftFacts(d, user?.organisation ?? drug.holder ?? "Organization"); }
+          catch (error) { toast.error(`Draft created; safety-record refresh is still needed: ${error instanceof Error ? error.message : "source unavailable"}`); }
           navigate({ to: "/psur-drafts/$draftId", params: { draftId: d.id } });
         } catch (err) {
           toast.error(err instanceof Error ? err.message : "The draft could not be started.");
@@ -408,20 +418,17 @@ function DraftButton({ entry, drafts }: { entry: CalendarEntry; drafts: PsurDraf
 function CalendarTable({
   entries,
   cases,
+  drafts,
   onSaved,
 }: {
   entries: CalendarEntry[];
   cases: CaseSummary[];
+  drafts: PsurDraft[];
   onSaved: () => void;
 }) {
   const canManage = usePermission("catalog.manage");
   const canRecord = usePermission("psur.review");
   const canDraft = usePermission("case.assign");
-  const draftsQuery = useQuery({
-    queryKey: ["psur-drafts"],
-    queryFn: () => psurDrafts.list(),
-    retry: false,
-  });
   const today = todayIso();
 
   return (
@@ -457,6 +464,16 @@ function CalendarTable({
                   <tr key={e.drug.id} className="border-b border-border last:border-0">
                     <td className="px-3 py-2">
                       <p className="font-medium">{e.drug.name}</p>
+                      {e.drug.psurScheduleSource === "ILLUSTRATIVE" ? (
+                        <p className="text-xs font-medium text-warning-foreground">
+                          Illustrative demo schedule — verify before use
+                        </p>
+                      ) : null}
+                      {e.drug.psurScheduleSource === "EXISTING_DRAFT" ? (
+                        <p className="text-xs text-muted-foreground">
+                          Anchored to saved PSUR draft
+                        </p>
+                      ) : null}
                       {e.drug.psur?.lastSubmittedOn ? (
                         <p className="text-xs text-muted-foreground">
                           Last submitted {e.drug.psur.lastSubmittedOn}
@@ -467,7 +484,8 @@ function CalendarTable({
                       {e.drug.psur?.intervalMonths ? `${e.drug.psur.intervalMonths} months` : "—"}
                     </td>
                     <td className="mono-num px-3 py-2 whitespace-nowrap">
-                      {e.periodStart && e.nextDlp ? `${e.periodStart} → ${e.nextDlp}` : "—"}
+                      {e.periodStart && e.nextDlp ? `${addDaysIso(e.periodStart, 1)} → ${e.nextDlp}` : "—"}
+                      {e.periodStart && e.nextDlp ? <span className="block text-xs text-muted-foreground">Both dates inclusive</span> : null}
                     </td>
                     <td className="mono-num px-3 py-2 whitespace-nowrap">
                       {e.nextDlp ?? "—"}
@@ -476,7 +494,7 @@ function CalendarTable({
                       ) : null}
                       {e.fromManualPeriod ? (
                         <span className="block text-xs text-muted-foreground">
-                          manual initial period; IBD unavailable
+                          manual initial period; confirm basis
                         </span>
                       ) : null}
                     </td>
@@ -514,8 +532,8 @@ function CalendarTable({
                             onSaved={onSaved}
                           />
                         ) : null}
-                        {canDraft ? <DraftButton entry={e} drafts={draftsQuery.data} /> : null}
-                        {canManage ? <ScheduleDialog drug={e.drug} onSaved={onSaved} /> : null}
+                        {canDraft ? <DraftButton entry={e} drafts={drafts} /> : null}
+                        {canManage ? <><ScheduleDialog drug={e.drug} onSaved={onSaved} /><ProductDocumentsButton product={e.drug} /></> : null}
                       </div>
                     </td>
                   </tr>
@@ -541,7 +559,40 @@ function PsurCalendarPage() {
     () => casesApi.list(),
     () => demoCases,
   );
+  const draftsQuery = useQuery({
+    queryKey: ["psur-drafts"],
+    queryFn: () => psurDrafts.list(),
+    retry: false,
+  });
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["products"] });
+  async function refreshCalendar() {
+    const [result, draftResult] = await Promise.all([
+      productsQuery.refetch(),
+      draftsQuery.refetch(),
+    ]);
+    if (result.isError) {
+      toast.error(`Could not refresh the PSUR calendar: ${result.error.message}`);
+      return;
+    }
+    if (draftResult.isError) {
+      toast.error(`Could not refresh saved PSUR drafts: ${draftResult.error.message}`);
+      return;
+    }
+    const products = oxusCalendarCatalog(
+      result.data?.data ?? [],
+      draftResult.data ?? [],
+      todayIso(),
+    );
+    const ownBrandProducts = products.filter((product) => product.ownBrand);
+    const scheduledProducts = ownBrandProducts.filter(
+      (product) =>
+        product.psur?.intervalMonths &&
+        (product.psur.ibd || product.psur.lastDlp || product.psur.manualPeriod),
+    );
+    toast.success(
+      `Calendar refreshed — ${ownBrandProducts.length} own-brand product(s), ${scheduledProducts.length} with a schedule.`,
+    );
+  }
 
   return (
     <>
@@ -549,17 +600,38 @@ function PsurCalendarPage() {
         title="PSUR calendar"
         description="Data lock points and NAFDAC submission deadlines for the products you hold the registration for."
         actions={
-          <Button asChild size="sm" variant="outline">
-            <Link to="/psur">
-              <FileText className="size-4" /> Draft & review PSURs
-            </Link>
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={productsQuery.isFetching || draftsQuery.isFetching}
+              onClick={() => void refreshCalendar()}
+            >
+              <RefreshCw
+                className={`size-4 ${productsQuery.isFetching || draftsQuery.isFetching ? "animate-spin" : ""}`}
+              />
+              {productsQuery.isFetching || draftsQuery.isFetching ? "Refreshing…" : "Refresh"}
+            </Button>
+            <Button asChild size="sm" variant="outline">
+              <Link to="/psur">
+                <FileText className="size-4" /> Draft & review PSURs
+              </Link>
+            </Button>
+          </div>
         }
       />
       <div className="space-y-4 p-6">
+        {draftsQuery.error ? (
+          <p className="rounded-md border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm">
+            Could not load saved PSUR drafts: {draftsQuery.error.message}. The Abacavir sample
+            schedule may be shown as illustrative instead.
+          </p>
+        ) : null}
         <QueryBoundary query={productsQuery} loadingLabel="Loading products">
           {(catalog) => {
-            const entries = buildCalendar(catalog, todayIso());
+            const today = todayIso();
+            const presentedCatalog = oxusCalendarCatalog(catalog, draftsQuery.data ?? [], today);
+            const entries = buildCalendar(presentedCatalog, today);
             if (entries.length === 0) {
               return (
                 <Section title="No own-brand products yet">
@@ -582,12 +654,20 @@ function PsurCalendarPage() {
                 <CalendarTable
                   entries={entries}
                   cases={casesQuery.data?.data ?? []}
+                  drafts={draftsQuery.data ?? []}
                   onSaved={refresh}
                 />
+                {entries.some((entry) => entry.drug.psurScheduleSource === "ILLUSTRATIVE") ? (
+                  <p className="rounded-md border border-warning/40 bg-warning-soft px-4 py-3 text-sm text-warning-foreground">
+                    Illustrative demo schedules are shown for presentation only. Confirm each
+                    product&apos;s IBD, interval, and prior DLP before using these dates for
+                    regulatory work.
+                  </p>
+                ) : null}
                 <p className="text-xs text-muted-foreground">
                   Deadline = data lock point + 70 days for intervals up to 12 months, + 90 days for
-                  longer ones. Case counts and line listings include cases at Closed status only. A
-                  PV Manager can manually include other cases within an individual PSUR draft.
+                  longer ones. The line listing holds this organisation&apos;s cases for the product
+                  received in the reporting period.
                 </p>
               </>
             );

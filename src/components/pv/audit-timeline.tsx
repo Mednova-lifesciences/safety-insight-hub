@@ -53,6 +53,11 @@ export function AuditTimeline({
             <p className="mt-1 text-sm text-foreground">
               {e.user} <span className="text-muted-foreground">({roleLabel(e.role)})</span>
             </p>
+            {e.provenance ? (
+              <p className="mt-1 text-xs text-muted-foreground">
+                {e.provenance === "DATABASE_VERIFIED" ? "Database-verified change" : "Authenticated activity report"}
+              </p>
+            ) : null}
             {e.previousValue || e.newValue ? (
               <p className="mt-1 text-xs text-muted-foreground">
                 {e.previousValue ? (

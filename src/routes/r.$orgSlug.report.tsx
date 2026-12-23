@@ -54,7 +54,7 @@ function PublicReportPage() {
 
   const drugsQuery = useQuery({
     queryKey: ["public-products", orgQuery.data?.id],
-    queryFn: () => productsApi.listPublic(orgQuery.data!.id),
+    queryFn: () => productsApi.listPublic(orgSlug),
     enabled: !!orgQuery.data,
   });
 
@@ -101,7 +101,7 @@ function PublicReportPage() {
         lockedProduct={unlisted ? undefined : drug}
         unlistedProduct={unlisted}
         onChangeDrug={backToPicker}
-        submitOverride={(payload) => createPublicCase(org.id, payload)}
+        submitOverride={(payload) => createPublicCase(orgSlug, payload)}
         fixedIntake={
           branch ? { intakeChannel: "BRANCH", branch } : { intakeChannel: "REPORTING_LINK" }
         }

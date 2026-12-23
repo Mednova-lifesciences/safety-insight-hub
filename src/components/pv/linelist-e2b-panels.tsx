@@ -280,13 +280,13 @@ export function ParsingOptionsPanel({ job, onSaved }: { job: LineListJob; onSave
           <p className="text-xs text-muted-foreground">
             {changingForm
               ? "Reading this file again…"
-              : "Whether this file's reaction column holds local codes a legend defines, or reactions written out in words. Changing it re-reads the rows already uploaded — no new upload — and any C.1.7 decision on a case whose data changes is superseded."}
+              : "Whether this file's reaction column holds local codes a legend defines, or reactions written out in words. Changing it re-reads the rows already uploaded, no new upload, and any C.1.7 decision on a case whose data changes is superseded."}
           </p>
         </div>
         {patientIdHeader ? (
           <div className="space-y-1.5 border-t border-border pt-3">
             <p className="font-medium">
-              Patient record number — which record is &ldquo;{patientIdHeader}&rdquo;?
+              Patient record number, which record is &ldquo;{patientIdHeader}&rdquo;?
             </p>
             <Select
               value={recordSource ?? RECORD_SOURCE_UNDECIDED}
@@ -298,7 +298,7 @@ export function ParsingOptionsPanel({ job, onSaved }: { job: LineListJob; onSave
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value={RECORD_SOURCE_UNDECIDED}>
-                  Not decided — do not export a record number
+                  Not decided, do not export a record number
                 </SelectItem>
                 {(Object.keys(RECORD_SOURCE_LABELS) as PatientRecordNumberSource[]).map((key) => (
                   <SelectItem key={key} value={key}>
@@ -329,7 +329,7 @@ export function ParsingOptionsPanel({ job, onSaved }: { job: LineListJob; onSave
                 <>
                   &ldquo;{patientIdHeader}&rdquo; does not say whose record the number is, and
                   E2B(R3) has a separate element for each kind. Until you choose, the number is kept
-                  but not exported — it is never guessed.
+                  but not exported, it is never guessed.
                 </>
               )}
             </p>
@@ -516,7 +516,7 @@ export function ReactionTermsPanel({
     <Section
       id="reaction-terms"
       title={`Reaction terms to code (${terms.length})`}
-      description="Reactions VigiFlow cannot accept because they are not MedDRA terms — typos or local phrasing. Choose the right term once; it is remembered for every line list."
+      description="Reactions VigiFlow cannot accept because they are not MedDRA terms, typos or local phrasing. Choose the right term once; it is remembered for every line list."
     >
       <ul className="max-h-[28rem] space-y-2 overflow-y-auto pr-1">
         {terms.map(({ key, term, rows }) => {
@@ -536,7 +536,7 @@ export function ReactionTermsPanel({
                 </span>
                 {coded[key] ? (
                   <StatusPill tone="success">
-                    Coded as {coded[key].term} ({coded[key].code}) — updating the line list…
+                    Coded as {coded[key].term} ({coded[key].code}), updating the line list…
                   </StatusPill>
                 ) : null}
                 {coded[key] ? null : suggestion ? (
@@ -607,7 +607,7 @@ export function ReactionTermsPanel({
                   </div>
                   <p className="text-xs text-muted-foreground" data-e2e-meddra-search-state>
                     {searchState.kind === "idle"
-                      ? "Type a medical word — e.g. fever, crying, rash — and press Search."
+                      ? "Type a medical word, e.g. fever, crying, rash, and press Search."
                       : searchState.kind === "searching"
                         ? "Searching MedDRA…"
                         : searchState.kind === "found"
@@ -615,7 +615,7 @@ export function ReactionTermsPanel({
                             ? `Nothing matched "${searchState.query}" as a whole, so these were found by its words (${searchState.byWords.join(", ")}). Choose one, or search again.`
                             : `${results.length} MedDRA term${results.length === 1 ? "" : "s"} for "${searchState.query}". Choose the one that fits.`
                           : searchState.kind === "none"
-                            ? `No MedDRA term matches "${searchState.query}". Try one medical word — e.g. fever, crying, rash — or ask the AI.`
+                            ? `No MedDRA term matches "${searchState.query}". Try one medical word, e.g. fever, crying, rash, or ask the AI.`
                             : `The search could not be run: ${searchState.message}`}
                   </p>
                   {results.length > 0 ? (

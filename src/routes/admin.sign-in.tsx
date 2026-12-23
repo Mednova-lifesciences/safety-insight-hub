@@ -53,9 +53,8 @@ export const Route = createFileRoute("/admin/sign-in")({
   component: AdminSignInPage,
 });
 
-/** Defaults to the first step of the assessment, which is the one a demo
- *  most often wants to start from. */
-const DEFAULT_ADMIN_ROLE: Role = "REVIEW_OFFICER";
+/** Evaluator-first entry for the line-list testing workflow. */
+const DEFAULT_ADMIN_ROLE: Role = "EVALUATOR";
 
 function AdminSignInPage() {
   const { signIn, signOut } = useAuth();
@@ -196,9 +195,7 @@ function AdminSignInPage() {
       </p>
 
       <p className="mt-2 text-xs text-muted-foreground">
-        {isApiConfigured()
-          ? "Backend connected."
-          : "Backend not connected — screens will show pending-integration states or the seeded demo dataset."}
+        Secure access for authorised regulatory reviewers.
       </p>
     </AuthLayout>
   );

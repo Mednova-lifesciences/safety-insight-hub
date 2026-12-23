@@ -61,7 +61,7 @@ function SuggestionRow({
     } catch (err) {
       toast.error(
         isNotConfigured(err)
-          ? "Backend not connected — no coding decision was saved."
+          ? "Service temporarily unavailable — no coding decision was saved."
           : err instanceof Error
             ? err.message
             : "The coding decision could not be saved.",
@@ -86,11 +86,6 @@ function SuggestionRow({
         </span>
         <StatusPill tone={matchTone[s.matchType]}>
           {s.matchType.replaceAll("_", " ").toLowerCase()}
-        </StatusPill>
-        <StatusPill
-          tone={s.confidence >= 0.9 ? "success" : s.confidence >= 0.7 ? "info" : "warning"}
-        >
-          confidence {(s.confidence * 100).toFixed(0)}%
         </StatusPill>
         {s.status !== "PENDING" ? (
           <StatusPill tone={s.status === "ACCEPTED" ? "success" : "critical"}>
@@ -211,7 +206,7 @@ export function CodingWorkspace({ caseDetail }: { caseDetail: CaseDetail }) {
     } catch (err) {
       toast.error(
         isNotConfigured(err)
-          ? "Backend not connected — nothing was saved."
+          ? "Service temporarily unavailable — nothing was saved."
           : "Could not save that term.",
       );
     } finally {
@@ -222,9 +217,11 @@ export function CodingWorkspace({ caseDetail }: { caseDetail: CaseDetail }) {
   async function runSearch(dictionary: "MedDRA" | "WHODrug", query: string) {
     if (!query.trim()) return;
     setDictSearching(true);
+    setDictResults(null);
     try {
       setDictResults(await codingApi.searchDictionary(dictionary, query));
     } catch (err) {
+      setDictResults(null);
       toast.error(
         isNotConfigured(err)
           ? "Dictionary search requires the backend dictionary service."
@@ -257,7 +254,7 @@ export function CodingWorkspace({ caseDetail }: { caseDetail: CaseDetail }) {
     <div className="space-y-4">
       <Section
         title="Coding assist"
-        description="Reactions are matched against MedDRA 29.1. Products are matched against a short sample product list, not a licensed WHODrug dictionary, so product codes are placeholders until a WHODrug licence is connected. Where nothing matches, the AI may suggest a term name — always labelled, never given a code. Accept, reject, or choose another term; every decision is recorded."
+        description="Reactions are matched against the installed MedDRA 29.1 terms. Product dictionary coding is unavailable until a verified WHODrug dictionary is configured. AI may suggest a name, always labelled without a code. Text matches are suggestions for human review, not clinical accuracy scores. Every decision is recorded."
         actions={
           <div className="flex items-center gap-2">
             <AssistLabel>Recommendations — confirmation required</AssistLabel>
@@ -291,7 +288,7 @@ export function CodingWorkspace({ caseDetail }: { caseDetail: CaseDetail }) {
                         } catch (err) {
                           toast.error(
                             isNotConfigured(err)
-                              ? "Backend not connected — no candidates were generated."
+                              ? "Service temporarily unavailable — no candidates were generated."
                               : "Could not generate coding candidates.",
                           );
                         } finally {
@@ -308,9 +305,7 @@ export function CodingWorkspace({ caseDetail }: { caseDetail: CaseDetail }) {
             return (
               <div className="space-y-5">
                 <div>
-                  <p className="label-caps mb-1">
-                    Drug / product coding (sample list, not WHODrug)
-                  </p>
+                  <p className="label-caps mb-1">Drug / product coding (WHODrug not configured)</p>
                   <ul className="divide-y divide-border rounded-md border border-border">
                     {drugs.length ? (
                       drugs.map((s) => (
@@ -323,7 +318,8 @@ export function CodingWorkspace({ caseDetail }: { caseDetail: CaseDetail }) {
                       ))
                     ) : (
                       <li className="px-3 py-4 text-sm text-muted-foreground">
-                        No product candidates.
+                        No verified product dictionary candidates. AI names, if available, still
+                        require dictionary verification.
                       </li>
                     )}
                   </ul>
@@ -424,7 +420,7 @@ export function CodingWorkspace({ caseDetail }: { caseDetail: CaseDetail }) {
             }}
           >
             <option value="MedDRA">MedDRA (reactions)</option>
-            <option value="WHODrug">Products (sample list)</option>
+            <option value="WHODrug">Products (WHODrug unavailable)</option>
           </select>
           <Button type="submit" variant="outline" size="sm" disabled={dictSearching}>
             <Search className="size-4" /> {dictSearching ? "Searching…" : "Search"}
@@ -434,8 +430,9 @@ export function CodingWorkspace({ caseDetail }: { caseDetail: CaseDetail }) {
         {dictResults ? (
           dictResults.length === 0 ? (
             <p className="mt-3 text-sm text-muted-foreground">
-              No dictionary terms matched “{dictQuery}”. Try one medical word — e.g. fever, rash,
-              vomiting — or the product's active ingredient.
+              {dictDictionary === "WHODrug"
+                ? "No verified WHODrug dictionary is configured. Product coding must wait for a licensed dictionary."
+                : `No MedDRA terms matched “${dictQuery}”. Try one medical word, such as fever, rash, or vomiting.`}
             </p>
           ) : (
             <ul className="mt-3 divide-y divide-border rounded-md border border-border">

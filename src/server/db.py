@@ -23,7 +23,7 @@ class SupabaseClient:
     
     async def query(self, table: str, method: str = "GET", 
                    filters: Optional[dict] = None, 
-                   data: Optional[dict] = None,
+                   data: Optional[dict | list[dict]] = None,
                    select: Optional[str] = None) -> list:
         """Generic query builder for Supabase REST API"""
         

@@ -181,7 +181,7 @@ async def request_intake_information(
     await get_supabase_client().query(
         "pv_intake_conversations",
         method="PATCH",
-        filters={"id": conversation_id, "organization_id": user.organization_id},
+        filters={"id": conversation_id},
         data={"data": data, "updated_at": now},
     )
     await _record_pv_audit_event(
@@ -263,14 +263,18 @@ async def convert_intake_conversation(
         },
     }
 
-    # pv_cases.id is a single global primary key. Generate a random-looking
-    # in-range suffix instead of using a global or organization-wide count,
-    # then retry on a unique-violation. This remains migration-free and
-    # makes concurrent conversions independent of any count read.
+    # `existing` is a global count against a table with no organization
+    # filter here (this client uses the service-role key), while
+    # pv_cases.id is a single global primary key — two organizations
+    # converting their first conversation in the same request window would
+    # otherwise compute the identical id and collide on insert. Retry with
+    # a random jitter on a unique-violation instead of failing, matching
+    # the same fix already applied to the frontend's cases.create().
     case_id = None
     for attempt in range(5):
-        suffix = random.randint(900000, 999999)
-        candidate_id = f"MN-{datetime.now(timezone.utc).year}-{suffix}"
+        existing = await db.query("pv_cases", select="id")
+        jitter = 0 if attempt == 0 else random.randint(1, 900)
+        candidate_id = f"MN-{datetime.now(timezone.utc).year}-{900000 + len(existing) + 1 + jitter}"
         case_detail["id"] = candidate_id
         try:
             await db.query(
@@ -294,7 +298,7 @@ async def convert_intake_conversation(
     await db.query(
         "pv_intake_conversations",
         method="PATCH",
-        filters={"id": conversation_id, "organization_id": user.organization_id},
+        filters={"id": conversation_id},
         data={"data": data, "updated_at": datetime.now(timezone.utc).isoformat()},
     )
     await _record_pv_audit_event(
