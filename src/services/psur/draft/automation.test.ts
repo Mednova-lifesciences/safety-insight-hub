@@ -30,7 +30,7 @@ describe("product-independent PSUR preparation",()=>{
  });
  it("counts each unique MedDRA reaction once per case and excludes same-name unrelated ID",()=>{
   const case1={id:"c",productId:"p",product:"Independent tablet",receivedDate:"2024-01-05",workflowStep:"CLOSED",seriousness:"SERIOUS",outcome:"RECOVERED",reaction:"Rash",reactions:[{reportedTerm:"rash",outcome:"RECOVERED",codedTerm:{term:"Rash",code:"1",dictionary:"MedDRA",dictionaryVersion:"27"}},{reportedTerm:"rash again",outcome:"RECOVERED",codedTerm:{term:"Rash",code:"1",dictionary:"MedDRA",dictionaryVersion:"27"}},{reportedTerm:"nausea",outcome:"RECOVERED"}]} as CaseRecord;
-  const facts=buildDraftFacts({drug:{id:"p",name:draft.productName,ownBrand:true},periodStart:draft.periodStart,dlp:draft.dlp,cases:[case1,{...case1,id:"other",productId:"unrelated"}],signals:[],registrations:[],organisation:"Test"});
+  const facts=buildDraftFacts({drug:{id:"p",name:draft.productName,ownBrand:true},periodStart:draft.periodStart,dlp:draft.dlp,cases:[{...case1,patientIdentifier:"P",reporter:{name:"Synthetic reporter",qualification:"Pharmacist",country:"Nigeria"}},{...case1,id:"other",productId:"unrelated"}],signals:[],registrations:[],organisation:"Test"});
   expect(facts.interval.total).toBe(1);
   expect(facts.reactions.map(r=>[r.term,r.interval])).toEqual([["nausea",1],["Rash",1]]);
   expect(facts.uncodedInInterval).toBe(1);

@@ -122,6 +122,14 @@ def classify_product_match(search_profile: dict, evidence: dict) -> dict:
             return result("IRRELEVANT", 0.15, "Chemical name only in a non-medicinal technical context.", hits[0])
         if scientific and not clinical:
             return result("UNCERTAIN", 0.5, "Ingredient found without a clear clinical or toxicological context.", hits[0])
+        if scientific and re.search(r"\b(veterinary|equine|horse|horses|colt|foal|feline|bovine|cattle)\b", title):
+            return result("UNCERTAIN", 0.4, "Veterinary report; relevance to this human medicinal product has not been established.", hits[0])
+        route = str(profile.get("route") or catalog.get("route") or "").lower()
+        oral_product = "oral" in route or (not route and re.search(r"\bsyrup\b", str(catalog.get("name") or "").lower()))
+        if scientific and oral_product and re.search(r"\b(topical|percutaneous|dermal|transdermal|ophthalmic|skin accumulation)\b", title):
+            return result("RELATED_PRODUCT", 0.6, "Ingredient matched in a different administration route; contextual evidence, not direct evidence for this oral product.", hits[0])
+        if scientific and re.search(r"\b(rats|mice|murine|beagle|porcine|slice cultures|in[ -]vitro)\b", title):
+            return result("RELATED_PRODUCT", 0.6, "Nonclinical ingredient evidence; assess applicability before drawing conclusions about human product risk.", hits[0])
         return result("STRONG_POTENTIAL", 0.82, f"Active substance matched: {', '.join(hits)}. Requires clinical review.", hits[0])
     manufacturer = str(profile.get("manufacturer") or catalog.get("holder") or "").strip()
     if manufacturer and _identity_hit(manufacturer, text):

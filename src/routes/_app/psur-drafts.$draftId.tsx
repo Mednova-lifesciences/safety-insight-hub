@@ -23,6 +23,7 @@ import { evidenceForSection, isCentralApproval, isScreenableEvidence } from "@/s
 import { hasCompleteStrengthsAndForms } from "@/services/psur/draft/strengths-and-forms";
 import { DraftDocumentReviewNotice } from "@/components/pv/draft-document-review-notice";
 import { isProductCase } from "@/services/psur/draft/facts";
+import { caseScopeIssues, hasLegacyCaseScope } from "@/services/psur/draft/case-scope";
 import {
   INPUTS,
   SECTIONS,
@@ -793,9 +794,9 @@ function CaseInclusionPanel({
   onSaved: (draft: PsurDraft) => void;
 }) {
   const canManage = usePermission("catalog.manage") && draft.status === "DRAFT";
-  const [selectedIds, setSelectedIds] = useState<string[]>(draft.manualCaseIds ?? []);
+  const [selectedIds, setSelectedIds] = useState<string[]>(draft.excludedCaseIds ?? []);
   const [search, setSearch] = useState("");
-  const [reason, setReason] = useState(draft.manualCaseReason ?? "");
+  const [reason, setReason] = useState(draft.caseExclusionReason ?? "");
   const [saving, setSaving] = useState(false);
   const query = useQuery({
     queryKey: ["psur-case-inclusion", draft.productId],
@@ -807,10 +808,10 @@ function CaseInclusionPanel({
     return (
       <Section title="Case inclusion">
         <p className="text-sm text-muted-foreground">
-          Cases at Closed status are included automatically. A PV Manager or Administrator can
-          manually include other cases for this draft.
-          {(draft.manualCaseIds?.length ?? 0) > 0
-            ? ` ${draft.manualCaseIds!.length} non-closed case(s) have been selected.`
+          Valid suspected reports are included regardless of workflow status. A PV Manager can
+          document exclusions for duplicates or nonqualifying records.
+          {(draft.excludedCaseIds?.length ?? 0) > 0
+            ? ` ${draft.excludedCaseIds!.length} record(s) have a documented exclusion.`
             : ""}
         </p>
       </Section>
@@ -820,27 +821,27 @@ function CaseInclusionPanel({
   const matchingCases = (query.data ?? [])
     .filter((c) => isProductCase(c, { id: draft.productId, name: draft.productName }))
     .sort((a, b) => a.receivedDate.localeCompare(b.receivedDate) || a.id.localeCompare(b.id));
-  const closedCount = matchingCases.filter((c) => c.workflowStep === "CLOSED").length;
-  const candidates = matchingCases.filter((c) => c.workflowStep !== "CLOSED");
+  const validCount = matchingCases.filter((c) => caseScopeIssues(c).length === 0).length;
+  const candidates = matchingCases;
   const selected = new Set(selectedIds);
-  const selectedManualCount = candidates.filter((c) => selected.has(c.id)).length;
+  const selectedExcludedCount = candidates.filter((c) => selected.has(c.id)).length;
   const filteredCandidates = candidates.filter((c) =>
     `${c.id} ${c.product} ${c.reaction}`.toLowerCase().includes(search.trim().toLowerCase()),
   );
   const hasChanges =
-    [...selectedIds].sort().join("\n") !== [...(draft.manualCaseIds ?? [])].sort().join("\n") ||
-    reason.trim() !== (draft.manualCaseReason ?? "");
+    [...selectedIds].sort().join("\n") !== [...(draft.excludedCaseIds ?? [])].sort().join("\n") ||
+    reason.trim() !== (draft.caseExclusionReason ?? "");
 
   async function saveSelection() {
     if (selectedIds.length > 0 && !reason.trim()) {
-      toast.error("Record why these non-closed cases belong in this PSUR.");
+      toast.error("Record why these reports are excluded from this PSUR.");
       return;
     }
     setSaving(true);
     try {
       const currentCandidates = new Set(candidates.map((c) => c.id));
       const ids = selectedIds.filter((id) => currentCandidates.has(id));
-      onSaved(await psurDrafts.setManualCaseIds(draft, ids, reason));
+      onSaved(await psurDrafts.setExcludedCaseIds(draft, ids, reason));
       setSelectedIds(ids);
       toast.success(
         "Case inclusion saved. Refresh the records before reviewing the updated draft.",
@@ -855,14 +856,25 @@ function CaseInclusionPanel({
   return (
     <Section
       title="Case inclusion"
-      description="Closed cases are included automatically. A PV Manager can explicitly include other matching cases for this draft."
+      description="Valid suspected reports contribute before closure. Select a record only to exclude it, with a documented reason."
     >
       <div className="space-y-3">
         <p className="text-sm text-muted-foreground">
-          {closedCount} closed case(s) will be included automatically; {selectedManualCount} of{" "}
-          {candidates.length} non-closed case(s) are selected manually. Included cases received
-          after the data lock point appear as late-breaking information.
+          {validCount} record(s) meet the minimum ICSR criteria; {selectedExcludedCount} of{" "}
+          {candidates.length} matching record(s) are selected for exclusion. Reports received after
+          the data lock point appear separately as late-breaking information. An included report
+          does not establish a confirmed signal or change the benefit-risk conclusion.
         </p>
+        {hasLegacyCaseScope(draft.facts) ? (
+          <p role="alert" className="text-sm text-destructive">
+            Refresh records to replace the previous case scope before reviewing or exporting a clean draft.
+          </p>
+        ) : null}
+        {draft.facts?.excludedCases?.some(c => !c.reviewed) ? (
+          <p role="alert" className="text-sm text-destructive">
+            Resolve incomplete intake records or document their disposition before exporting a clean draft.
+          </p>
+        ) : null}
         {query.isPending ? (
           <p role="status" className="text-sm text-muted-foreground">
             Loading matching cases…
@@ -876,7 +888,7 @@ function CaseInclusionPanel({
         {query.data ? (
           <>
             <Input
-              aria-label="Search cases for manual inclusion"
+              aria-label="Search cases for reviewed exclusion"
               placeholder="Search by case ID, product, or reaction"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
@@ -889,6 +901,7 @@ function CaseInclusionPanel({
                       <li key={c.id}>
                         <label className="flex items-start gap-3 rounded-md border p-3 text-sm">
                           <Checkbox
+                            aria-label={`Exclude ${c.id} from this draft`}
                             checked={selected.has(c.id)}
                             onCheckedChange={(checked) =>
                               setSelectedIds((ids) =>
@@ -904,6 +917,7 @@ function CaseInclusionPanel({
                               Received {c.receivedDate} · {WORKFLOW_LABELS[c.workflowStep]} ·{" "}
                               {c.reaction}
                               {c.receivedDate > draft.dlp ? " · after DLP" : ""}
+                              {caseScopeIssues(c).length ? ` · Needs follow-up: ${caseScopeIssues(c).join("; ")}` : ""}
                             </span>
                           </span>
                         </label>
@@ -914,20 +928,20 @@ function CaseInclusionPanel({
               </Paged>
             ) : (
               <p className="text-sm text-muted-foreground">
-                No non-closed matching cases are available for manual inclusion.
+                No matching cases are available for review.
               </p>
             )}
           </>
         ) : null}
         {selectedIds.length > 0 ? (
           <div className="space-y-1.5">
-            <Label htmlFor="manual-case-reason">Reason for including non-closed cases</Label>
+            <Label htmlFor="manual-case-reason">Reason for excluding these reports</Label>
             <Textarea
               id="manual-case-reason"
               rows={2}
               value={reason}
               onChange={(e) => setReason(e.target.value)}
-              placeholder="Explain why these cases are suitable for this PSUR before closure."
+              placeholder="For duplicates, identify the retained case; for nonqualifying records, document the follow-up and disposition."
             />
           </div>
         ) : null}

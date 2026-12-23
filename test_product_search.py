@@ -85,3 +85,19 @@ def test_modified_ammonium_compound_and_incidental_ingredient():
     assert classify("Quaternary triethanol ammonium chloride anionite", "Drug removal from water") == "IRRELEVANT"
     assert classify("Metoclopramide-associated acute torticollis", "Patients were treated with diphenhydramine") == "UNCERTAIN"
     assert classify("Severe toxicity in single-xenobiotic overdose", "Diphenhydramine overdose cases") == "STRONG_POTENTIAL"
+
+
+def test_live_sygen_search_distinguishes_veterinary_route_and_nonclinical_context():
+    profile = {"catalog": {"name": "NGC Expectorant", "route": "Oral", "activeIngredient": "Diphenhydramine hydrochloride; Ammonium chloride"}}
+    def classify(title, abstract=""):
+        return classify_product_match(profile, {"title": title, "abstract": abstract, "source_type": "SCIENTIFIC_LITERATURE"})
+    horse = classify("Zuclopenthixol decanoate toxicity in an 8-month-old colt", "Diphenhydramine was used as treatment")
+    assert horse["matchClass"] == "UNCERTAIN"
+    topical = classify("Topical antihistaminic activity of diphenhydramine", "Clinical skin treatment")
+    assert topical["matchClass"] == "RELATED_PRODUCT"
+    assert "different administration route" in topical["reason"]
+    nonclinical = classify("Ammonium chloride reduces excitatory transmission in mouse slice cultures", "Pharmacological safety investigation")
+    assert nonclinical["matchClass"] == "RELATED_PRODUCT"
+    assert classify("Diphenhydramine overdose in patients")["matchClass"] == "STRONG_POTENTIAL"
+    topical_product = {"catalog": {**profile["catalog"], "route": "Topical"}}
+    assert classify_product_match(topical_product, {"title": "Topical diphenhydramine safety in patients", "source_type": "SCIENTIFIC_LITERATURE"})["matchClass"] == "STRONG_POTENTIAL"

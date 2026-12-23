@@ -18,6 +18,7 @@ import {
 import { psurDrafts, type PsurDraft } from "./drafts";
 import { literatureRuns } from "@/services/api/literature-runs";
 import { centralEvidenceForDraft } from "./literature-selection";
+import { caseScopeIssues } from "./case-scope";
 
 /** Re-reads the records and stores a fresh facts snapshot on the draft. */
 export async function refreshDraftFacts(
@@ -41,7 +42,7 @@ export async function refreshDraftFacts(
   const includedCases = (allCases as CaseRecord[]).filter(
     (c) =>
       isProductCase(c, drug) &&
-      (c.workflowStep === "CLOSED" || draft.manualCaseIds?.includes(c.id)),
+      caseScopeIssues(c).length === 0 && !draft.excludedCaseIds?.includes(c.id),
   );
   const meddra = await meddraLookup(codedReactionCodes(includedCases));
   const facts = buildDraftFacts({
@@ -50,6 +51,7 @@ export async function refreshDraftFacts(
     dlp: draft.dlp,
     cases: allCases as CaseRecord[],
     manualCaseIds: draft.manualCaseIds ?? [],
+    excludedCaseIds: draft.excludedCaseIds ?? [],
     signals: signalList,
     registrations: regs,
     organisation,

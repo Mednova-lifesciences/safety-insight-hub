@@ -250,6 +250,14 @@ describe("Word export", () => {
     expect(draftReadiness(d).blocking).not.toContain("COVER_LETTER");
     expect(draftReadiness(d).blocking).not.toContain("QUERY_RESPONSE");
   });
+  it("blocks clean export while excluded intake records have no reviewed disposition", () => {
+    const d = complete();
+    d.facts = { ...facts, excludedCases: [{ caseId: "INCOMPLETE", reasons: ["Identifiable reporter missing"], reviewed: false }] };
+    expect(draftReadiness(d).cleanAllowed).toBe(false);
+    expect(() => buildDraftDocx(d, "clean")).toThrow();
+    d.facts.excludedCases![0]!.reviewed = true;
+    expect(draftReadiness(d).cleanAllowed).toBe(true);
+  });
 
   it("uses the chosen product, interval and database snapshot rather than NGC example facts", async () => {
     const otherFacts = buildDraftFacts({
@@ -297,6 +305,7 @@ describe("pre-submission check", () => {
       "NIGERIAN_CASES",
       "NIGERIAN_RECONCILIATION",
       "BENEFIT_RISK_STATED",
+      "CASE_SCOPE_RECONCILIATION",
       "DATA_FATAL_NOT_SERIOUS",
       "DATA_CODED",
       "DATA_SOC",
@@ -371,6 +380,7 @@ describe("found in the live test", () => {
     cases: [
       {
         id: "MN-1",
+        reporter: { name: "Synthetic reporter", qualification: "Pharmacist", country: "Not stated" },
         patientIdentifier: "P",
         product: "paracetamol",
         reaction: "rashes",
@@ -386,6 +396,7 @@ describe("found in the live test", () => {
       },
       {
         id: "MN-12",
+        reporter: { name: "Synthetic reporter", qualification: "Pharmacist", country: "Not stated" },
         patientIdentifier: "P",
         product: "Paracetamol",
         reaction: "RASHES",

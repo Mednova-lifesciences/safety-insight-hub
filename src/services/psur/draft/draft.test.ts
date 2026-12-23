@@ -63,6 +63,7 @@ const kase = (id: string, extra: Partial<CaseRecord> = {}): CaseRecord => ({
   priority: "LOW",
   flags: [],
   source: "MANUAL",
+  reporter: { name: "Synthetic reporter", qualification: "Pharmacist", country: "Not stated" },
   ...extra,
 });
 
@@ -163,7 +164,7 @@ describe("buildDraftFacts", () => {
     });
     expect(f.cumulative.total).toBe(5);
   });
-  it("includes closed cases automatically and only manually selected non-closed cases", () => {
+  it("includes valid suspected reports independently of workflow closure or manual selection", () => {
     const scoped = buildDraftFacts({
       drug,
       periodStart: "2025-08-31",
@@ -182,9 +183,10 @@ describe("buildDraftFacts", () => {
     expect(scoped.lineListing.map((row) => row.caseId)).toEqual([
       "CLOSED",
       "MANUAL",
+      "OPEN",
     ]);
     expect(scoped.source).toContain(
-      "1 closed and 1 manually included non-closed",
+      "1 closed and 2 open valid suspected case(s)",
     );
   });
   it("lists cases received after the DLP as late-breaking", () => {
