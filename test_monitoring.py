@@ -11,9 +11,9 @@ from src.server.routes.monitoring import (
     _ema_search,
     _healthcanada_search,
     _mhra_search,
-    _safe_public_url,
     _tga_search,
 )
+from src.server.public_article_http import UnsafeArticleURL, resolve_public_destination
 
 
 def evidence(internal_id: str, doi: str | None = None, pmid: str | None = None) -> EvidenceRecord:
@@ -54,9 +54,8 @@ def test_deduplicate_prefers_one_record_and_reports_duplicates():
     ],
 )
 def test_ssrf_guard_rejects_local_or_unsupported_urls(url: str):
-    safe, message = _safe_public_url(url)
-    assert safe is False
-    assert message
+    with pytest.raises(UnsafeArticleURL):
+        resolve_public_destination(url)
 
 
 class FakeAsyncClient:
