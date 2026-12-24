@@ -51,6 +51,7 @@ def test_scheduled_literature_records_source_failure_for_retry(monkeypatch):
     }))
     request, organization_id = monitoring.await_args.args
     assert organization_id == "sygen"
+    assert monitoring.await_args.kwargs == {"background": True}
     assert (request.from_date, request.to_date) == ("2026-12-07", "2026-12-20")
     payload = rest.await_args.kwargs["json_body"]
     assert payload["p_success"] is False

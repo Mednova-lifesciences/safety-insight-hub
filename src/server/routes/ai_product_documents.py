@@ -549,7 +549,7 @@ async def _process_scheduled_literature(job: dict) -> None:
     )
     started = datetime.now(timezone.utc).isoformat()
     try:
-        response = await run_monitoring(request, job["organization_id"])
+        response = await run_monitoring(request, job["organization_id"], background=True)
         success = all(any(row.source == source and row.status == "OPERATIONAL"
                           for row in response.source_status) for source in ("PubMed", "Europe PMC"))
     except Exception:
