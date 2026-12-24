@@ -979,13 +979,15 @@ function DraftWorkspace() {
     queryFn: async () => {
       const saved = await psurDrafts.get(draftId);
       if (!canEdit || saved.status !== "DRAFT") return saved;
+      let current = saved;
       try {
-        const refreshed = await refreshDraftFacts(saved, user?.organisation ?? "The holder", true);
+        current = (await psurDrafts.loadApprovedInputs(saved.id)).draft;
+        const refreshed = await refreshDraftFacts(current, user?.organisation ?? "The holder", true);
         setSyncError(null);
         return refreshed;
       } catch (error) {
         setSyncError(error instanceof Error ? error.message : "Records could not be synchronized.");
-        return saved;
+        return current;
       }
     },
     refetchOnMount: "always",
@@ -1031,10 +1033,13 @@ function DraftWorkspace() {
     );
     try {
       if (sectionDirty) throw new Error("Save your section edits before exporting.");
-      const current = canEdit && draft.status === "DRAFT"
-        ? await refreshDraftFacts(draft, user?.organisation ?? "The holder", true)
-        : draft;
-      if (current !== draft) setDraft(current);
+      let current = draft;
+      if (canEdit && draft.status === "DRAFT") {
+        const loaded = (await psurDrafts.loadApprovedInputs(draft.id)).draft;
+        if (loaded.updatedAt !== draft.updatedAt) setDraft(loaded);
+        current = await refreshDraftFacts(loaded, user?.organisation ?? "The holder", true);
+        if (current !== loaded) setDraft(current);
+      }
       if (version === "clean" && !draftReadiness(current).cleanAllowed)
         throw new Error("Records changed. Review the affected sections before exporting a clean draft.");
       await downloadDraftDocx(current, version);
@@ -1057,8 +1062,11 @@ function DraftWorkspace() {
   async function refresh() {
     setRefreshing(true);
     try {
+      if (sectionDirty) throw new Error("Save your section edits before refreshing.");
       if (draft.status !== "DRAFT") throw new Error("Only editable drafts can be refreshed.");
-      setDraft(await refreshDraftFacts(draft, user?.organisation ?? "The holder", true));
+      const { draft: current } = await psurDrafts.loadApprovedInputs(draft.id);
+      setDraft(current);
+      setDraft(await refreshDraftFacts(current, user?.organisation ?? "The holder", true));
       setSyncError(null);
       toast.success("Data refreshed from the records.");
     } catch (err) {

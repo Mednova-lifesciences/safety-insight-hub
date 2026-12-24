@@ -8,7 +8,7 @@ import {
   windowDaysFor,
 } from "./own-brand-calendar";
 import type { CatalogDrug } from "@/services/api/products";
-import type { CaseSummary } from "@/types/pv";
+import type { CaseRecord } from "./draft/facts";
 
 const drug = (psur: CatalogDrug["psur"], extra: Partial<CatalogDrug> = {}): CatalogDrug => ({
   id: "d1",
@@ -130,9 +130,10 @@ describe("buildCalendar", () => {
   });
 });
 
-const kase = (id: string, receivedDate: string, extra: Partial<CaseSummary> = {}): CaseSummary => ({
+const kase = (id: string, receivedDate: string, extra: Partial<CaseRecord> = {}): CaseRecord => ({
   id,
   patientIdentifier: "P",
+  reporter: { name: "Test reporter", qualification: "Pharmacist", country: "Nigeria" },
   product: "Modia Paracetamol",
   reaction: "Rash, itchy",
   seriousness: "NON_SERIOUS",
@@ -148,7 +149,7 @@ const kase = (id: string, receivedDate: string, extra: Partial<CaseSummary> = {}
 });
 
 describe("casesInPeriod", () => {
-  it("takes only closed product cases received after the period start up to the DLP", () => {
+  it("includes valid open and closed product reports within the period", () => {
     const rows = [
       kase("1", "2026-06-30"),
       kase("2", "2026-07-01"),
@@ -158,9 +159,10 @@ describe("casesInPeriod", () => {
       kase("6", "2026-08-01", { product: "Renamed", productId: "d1" }),
       kase("7", "2026-08-01", { productId: "other-id" }),
       kase("8", "2026-08-01", { workflowStep: "REVIEW" }),
+      kase("9", "2026-08-01", { reporter: { name: "Unknown", qualification: "", country: "" } }),
     ];
     const got = casesInPeriod(rows, drug({}), "2026-06-30", "2026-12-30").map((c) => c.id);
-    expect(got).toEqual(["2", "6", "3"]);
+    expect(got).toEqual(["2", "6", "8", "3"]);
   });
 });
 

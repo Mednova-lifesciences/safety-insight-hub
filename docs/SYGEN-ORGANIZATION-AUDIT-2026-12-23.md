@@ -71,6 +71,14 @@ Private evidence is under ignored `e2e-out/sygen-audit/`: navigation inventories
 4. **Delivery and submission:** outbound email/WhatsApp delivery and actual regulator submission were not exercised. The anonymous reporting link itself was exercised successfully.
 5. **Platform hardening:** existing security advisories include the vector extension in the public schema and disabled leaked-password protection. Anonymous reporting RPCs and role-gated SECURITY DEFINER RPCs also produce advisory warnings; their intended public/staff access should not be indiscriminately revoked. These findings are separate from the new trigger and the verified tenant/role controls.
 
+## Automation follow-up completed 24 December 2026
+
+Document processing creates a first calendar schedule when current source excerpts establish the reporting interval and the required dates. An explicitly stated initial report period stays tied to those dates. A registration expiry date by itself leaves the schedule incomplete. The documents dialog displays the processing outcome, and existing calendar settings are protected.
+
+Sygen's Supabase job `sygen-create-due-psur-draft` checks every five minutes for a due schedule. It reuses an existing draft for the same product and period and records the run in the same transaction. Opening or refreshing an editable draft loads approved source fields and refreshes the safety records while preserving authored values. The existing PSUR format is preserved.
+
+The browser test used a labelled Sygen test product and followed an uploaded document through live extraction, calendar creation and draft creation. The rollback-only checks in `e2e/sygen-audit-schedules.cjs --deployed` replayed the saved NGC and DAGA evidence, tested schedule creation and submission rollover, and verified scheduled draft recovery. The original 18 unscheduled products still need sufficient product-specific evidence. The Render workspace currently has no deployed document cron for background processing retries, and scheduled literature retrieval was not configured.
+
 ## Basis for the case-inclusion rule
 
 [NAFDAC Good Pharmacovigilance Practice guidelines](https://www.nafdac.gov.ng/wp-content/uploads/Files/Resources/Guidelines/PVG_GUIDELINES/NAFDAC-Guidelines-on-Good-Pharmacovigilance-2021.pdf) describe minimum ICSR criteria and follow-up of incomplete reports. [EMA GVP Module VII](https://www.ema.europa.eu/en/documents/scientific-guideline/guideline-good-pharmacovigilance-practices-gvp-module-vii-periodic-safety-update-report_en.pdf) describes evaluation of available safety data, reporting intervals and aggregate benefit-risk assessment. Administrative case closure is not a substitute for those criteria or for scientific signal assessment. Product-specific conclusions and regulatory actions remain reviewer decisions.

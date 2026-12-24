@@ -312,9 +312,14 @@ function RecordSubmissionDialog({
     }
     setSaving(true);
     try {
+      const psur = { ...drug.psur, lastDlp: nextDlp, lastSubmittedOn: submittedOn };
+      if (entry.fromManualPeriod) {
+        delete psur.intervalMonths;
+        delete psur.manualPeriod;
+      }
       await productsApi.update(
         drug.id,
-        { psur: { ...drug.psur, lastDlp: nextDlp, lastSubmittedOn: submittedOn } },
+        { psur },
         {
           action: "PSUR_SUBMISSION_RECORDED",
           previousValue: `last DLP ${drug.psur?.lastDlp ?? "—"}`,
@@ -343,8 +348,10 @@ function RecordSubmissionDialog({
         <DialogHeader>
           <DialogTitle>Record PSUR submission — {drug.name}</DialogTitle>
           <DialogDescription>
-            Records the PSUR with data lock point {nextDlp} as submitted to NAFDAC. The calendar
-            then moves on to the next period.
+            Records the PSUR with data lock point {nextDlp} as submitted to NAFDAC.{" "}
+            {entry.fromManualPeriod
+              ? "Set a reporting interval for the next period once its schedule is known."
+              : "The calendar then moves on to the next period."}
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-1.5">
@@ -494,7 +501,7 @@ function CalendarTable({
                       ) : null}
                       {e.fromManualPeriod ? (
                         <span className="block text-xs text-muted-foreground">
-                          manual initial period; confirm basis
+                          initial reporting period
                         </span>
                       ) : null}
                     </td>
