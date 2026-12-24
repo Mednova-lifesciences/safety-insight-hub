@@ -265,7 +265,8 @@ async def _pubmed_search(product: str, synonyms: list[str], from_date: Optional[
         return [], SyncSourceStatus(source="PubMed", status="ERROR", records_retrieved=0, message="PubMed returned an unexpected or invalid response.")
 
 
-async def _europepmc_search(product: str, synonyms: list[str], from_date: Optional[str], to_date: Optional[str]) -> tuple[list[EvidenceRecord], SyncSourceStatus]:
+async def _europepmc_search(product: str, synonyms: list[str], from_date: Optional[str], to_date: Optional[str],
+                            *, timeout: httpx.Timeout = SOURCE_HTTP_TIMEOUT) -> tuple[list[EvidenceRecord], SyncSourceStatus]:
     term = _query_term(product, synonyms)
     query = term
     if from_date or to_date:
@@ -274,7 +275,7 @@ async def _europepmc_search(product: str, synonyms: list[str], from_date: Option
         query = f"({term}) AND FIRST_PDATE:[{first} TO {last}]"
     params = {"query": query, "format": "json", "pageSize": str(MAX_RESULTS), "resultType": "core"}
     try:
-        async with httpx.AsyncClient(timeout=SOURCE_HTTP_TIMEOUT, headers={"User-Agent": "SafetyCore/1.0 (global pharmacovigilance monitoring)"}) as client:
+        async with httpx.AsyncClient(timeout=timeout, headers={"User-Agent": "SafetyCore/1.0 (global pharmacovigilance monitoring)"}) as client:
             response = await client.get("https://www.ebi.ac.uk/europepmc/webservices/rest/search", params=params)
             response.raise_for_status()
             payload = response.json()
@@ -938,7 +939,9 @@ async def sync_monitoring(request: MonitorRequest, user: AuthenticatedUser = Dep
     return await run_monitoring(request, user.organization_id)
 
 
-async def run_monitoring(request: MonitorRequest, organization_id: str) -> MonitoringSyncResponse:
+async def run_monitoring(
+    request: MonitorRequest, organization_id: str, *, background: bool = False,
+) -> MonitoringSyncResponse:
     evidence: list[EvidenceRecord] = []
     statuses: list[SyncSourceStatus] = []
     started = datetime.now(timezone.utc).isoformat()
@@ -992,9 +995,10 @@ async def run_monitoring(request: MonitorRequest, organization_id: str) -> Monit
             return qualified_search_terms([*plan.get("primaryTerms", []), *plan.get("tier2", [])])
         return effective_synonyms
 
+    europe_pmc_timeout = httpx.Timeout(30.0, connect=8.0) if background else SOURCE_HTTP_TIMEOUT
     source_searches = [
         ("pubmed", "PubMed", lambda: _pubmed_search(effective_product, source_terms("pubmed"), request.from_date, request.to_date)),
-        ("europepmc", "Europe PMC", lambda: _europepmc_search(effective_product, source_terms("europepmc"), request.from_date, request.to_date)),
+        ("europepmc", "Europe PMC", lambda: _europepmc_search(effective_product, source_terms("europepmc"), request.from_date, request.to_date, timeout=europe_pmc_timeout)),
         ("openfda_drug", "FDA FAERS", lambda: _openfda_search(effective_product, source_terms("openfda_drug"), device=False, from_date=request.from_date, to_date=request.to_date)),
         ("openfda_device", "FDA MAUDE", lambda: _openfda_search(effective_product, source_terms("openfda_device"), device=True, from_date=request.from_date, to_date=request.to_date)),
         ("clinicaltrials", "ClinicalTrials.gov", lambda: _clinicaltrials_search(effective_product, source_terms("clinicaltrials"))),
@@ -1010,7 +1014,7 @@ async def run_monitoring(request: MonitorRequest, organization_id: str) -> Monit
             key,
             name,
             asyncio.create_task(
-                asyncio.wait_for(search(), timeout=SOURCE_SEARCH_TIMEOUT_SECONDS)
+                asyncio.wait_for(search(), timeout=35.0 if background and key == "europepmc" else SOURCE_SEARCH_TIMEOUT_SECONDS)
             ),
         )
         for key, name, search in source_searches
