@@ -1,8 +1,9 @@
 .pv-manager-shell { --manager-blue: #1a52d8; --manager-ink: #142743; --manager-muted: #526982; --manager-border: #e2eaf6; --manager-surface: #f4f7fc; }
 .pv-manager-shell .manager-sidebar { background: white; color: #385273; border-color: var(--manager-border); }
+.manager-sidebar .manager-nav-group > p { color: #385273; }
+.manager-sidebar .manager-sidebar-link { min-height: 36px; color: var(--manager-ink); }
 .manager-sidebar .manager-sidebar-link[aria-current="page"] { background: #e8f0ff; color: #1748b5; font-weight: 650; }
 .manager-sidebar .manager-sidebar-link:not([aria-current="page"]):hover { background: #f1f5fd; color: #1645a7; }
-.manager-sidebar .manager-sidebar-link { min-height: 36px; }
 .manager-sidebar[data-collapsed="true"] .manager-sidebar-link { justify-content: center; padding-inline: .25rem; }
 .manager-sidebar[data-collapsed="true"] .manager-nav-group { border-bottom: 1px solid #edf2fa; margin-bottom: .5rem; padding-bottom: .5rem; }
 .manager-sidebar .manager-brand-icon { background: var(--manager-blue); color: white; }
