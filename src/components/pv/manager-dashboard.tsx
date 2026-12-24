@@ -17,6 +17,13 @@ const longDate = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long
 const weekday = new Intl.DateTimeFormat("en-GB", { weekday: "short", timeZone: "UTC" });
 const dateAtUtc = (date: string) => new Date(date + "T00:00:00Z");
 
+const dashboardQueryOptions = {
+  staleTime: 15_000,
+  gcTime: 30 * 60_000,
+  refetchOnMount: "always",
+  refetchInterval: 60_000,
+} as const;
+
 type MetricProps = { label: string; count: number | undefined; note: string; icon: ReactNode };
 function Metric({ label, count, note, icon }: MetricProps) {
   return (
@@ -74,11 +81,12 @@ function DeadlineList({ items, today, date }: { items: ManagerDeadline[]; today:
 export function ManagerDashboard() {
   const { user } = useAuth();
   const organizationId = user?.organizationId ?? "";
-  const queryOptions = { enabled: !!organizationId, staleTime: 15_000 };
-  const cases = useQuery({ ...queryOptions, queryKey: ["cases", organizationId, "manager-dashboard"], queryFn: () => casesApi.list() });
-  const catalog = useQuery({ ...queryOptions, queryKey: ["products", organizationId, "manager-dashboard"], queryFn: productsApi.list });
-  const qc = useQuery({ ...queryOptions, queryKey: ["quality-control", organizationId], queryFn: () => qualityControl.list(organizationId) });
-  const register = useQuery({ ...queryOptions, queryKey: ["registrations", organizationId, "manager-dashboard"], queryFn: registrations.list, retry: false });
+  const queryOptions = { ...dashboardQueryOptions, enabled: !!organizationId && !!user?.id };
+  const scope = [organizationId, "manager-dashboard", user?.id] as const;
+  const cases = useQuery({ ...queryOptions, queryKey: ["cases", ...scope], queryFn: () => casesApi.list() });
+  const catalog = useQuery({ ...queryOptions, queryKey: ["products", ...scope], queryFn: productsApi.list });
+  const qc = useQuery({ ...queryOptions, queryKey: ["quality-control", ...scope], queryFn: () => qualityControl.list(organizationId) });
+  const register = useQuery({ ...queryOptions, queryKey: ["registrations", ...scope], queryFn: registrations.list, retry: false });
   const [today, setToday] = useState(todayIso);
   useEffect(() => {
     const updateDate = () => setToday(todayIso());
