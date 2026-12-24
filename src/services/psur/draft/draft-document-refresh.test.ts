@@ -40,6 +40,7 @@ beforeEach(() => {
   from.mockImplementation((table: string) => ({
     select: () => ({
       eq: () => ({
+        maybeSingle: async () => ({ error: null, data: { id: "draft", data: draft, updated_at: "database-timestamp" } }),
         single: async () => ({
           error: null,
           data:
@@ -63,6 +64,27 @@ beforeEach(() => {
   }));
 });
 describe("refreshing approved document fields in saved drafts", () => {
+  it("records reviewed case exclusions and invalidates the old snapshot and review marks", async () => {
+    draft["sections"] = { S6: { reviewed: { by: "Reviewer", at: "yesterday" } } };
+    const loaded = await psurDrafts.get("draft");
+    const next = await psurDrafts.setExcludedCaseIds(loaded, ["duplicate", "duplicate"], "Duplicate of retained case");
+    expect(next.excludedCaseIds).toEqual(["duplicate"]);
+    expect(next.caseExclusionReason).toBe("Duplicate of retained case");
+    expect(next.facts).toBeUndefined();
+    expect(next.evidenceSnapshot).toBeUndefined();
+    expect(next.sections.S6?.reviewed).toBeUndefined();
+    expect(audit).toHaveBeenCalledWith(expect.objectContaining({
+      action: "PSUR_DRAFT_CASE_SCOPE_UPDATED", newValue: "Excluded case IDs: duplicate",
+      reason: "Duplicate of retained case",
+    }));
+    expect(filters).toContainEqual(["updated_at", "database-timestamp"]);
+  });
+  it("refuses undocumented exclusions and changes to a draft already sent to QC", async () => {
+    const loaded = await psurDrafts.get("draft");
+    await expect(psurDrafts.setExcludedCaseIds(loaded, ["case"], "")).rejects.toThrow(/reason/);
+    await expect(psurDrafts.setExcludedCaseIds({ ...loaded, status: "SENT_TO_QC" }, [], "")).rejects.toThrow(/editable draft/);
+    expect(saved).toBeUndefined();
+  });
   it("saves imports with provenance, clears affected review marks and checks the database timestamp", async () => {
     const result = await psurDrafts.loadApprovedInputs("draft");
     expect(result.draft.inputs.indications).toBe(source.value);

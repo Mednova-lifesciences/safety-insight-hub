@@ -65,9 +65,12 @@ export interface PsurDraft {
   /** Report-specific authored overrides. Unlike catalog/record facts, these
    *  remain authoritative until the author deliberately replaces them. */
   sectionNarratives?: Partial<Record<DraftSectionId, string>> | undefined;
-  /** Non-closed cases explicitly added by a PV Manager to this draft. */
+  /** Legacy manual selections retained for compatibility; valid open reports now enter automatically. */
   manualCaseIds?: string[] | undefined;
   manualCaseReason?: string | undefined;
+  /** Reviewed duplicates or nonqualifying records, retained with an audit reason. */
+  excludedCaseIds?: string[] | undefined;
+  caseExclusionReason?: string | undefined;
   /** Facts from the safety database, as last refreshed. */
   facts?: DraftFacts | undefined;
   evidenceSnapshot?:
@@ -457,6 +460,28 @@ export const psurDrafts = {
       entityId: draft.id,
       newValue: `${facts.interval.total} case(s) in the interval, extracted ${facts.takenAt}`,
     });
+    return next;
+  },
+
+  setExcludedCaseIds: async (
+    draft: PsurDraft,
+    caseIds: string[],
+    reason: string,
+  ): Promise<PsurDraft> => {
+    if (draft.status !== "DRAFT") throw new Error("Only an editable draft can change its case scope.");
+    const excludedCaseIds = [...new Set(caseIds)].sort();
+    const caseExclusionReason = reason.trim();
+    if (excludedCaseIds.length && caseExclusionReason.length < 10) throw new Error("Record an exclusion reason of at least 10 characters.");
+    const next: PsurDraft = {
+      ...draft, excludedCaseIds,
+      caseExclusionReason: excludedCaseIds.length ? caseExclusionReason : undefined,
+      facts: undefined, evidenceSnapshot: undefined,
+      sections: clearDataReviewMarks(draft.sections), updatedAt: new Date().toISOString(),
+    };
+    await save(next, draft.updatedAt);
+    await recordAudit({ action: "PSUR_DRAFT_CASE_SCOPE_UPDATED", entity: "PsurDraft", entityId: draft.id,
+      newValue: `Excluded case IDs: ${excludedCaseIds.join(", ") || "none"}`,
+      reason: caseExclusionReason || "Removed reviewed case exclusions" });
     return next;
   },
 

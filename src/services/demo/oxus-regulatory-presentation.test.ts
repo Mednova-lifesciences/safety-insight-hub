@@ -72,7 +72,7 @@ describe("oxusCalendarCatalog", () => {
       "A4-101566",
       "C4-1704",
     ]);
-    expect(scheduled[0].psur?.manualPeriod?.rationale).toContain("Illustrative demo schedule");
+    expect(scheduled[0]?.psur?.manualPeriod?.rationale).toContain("Illustrative demo schedule");
     expect(buildCalendar(catalog, "2026-12-16")).toHaveLength(7);
   });
 
@@ -102,7 +102,7 @@ describe("oxusCalendarCatalog", () => {
 
   it("labels explicitly synthetic schedules for non-Oxus products as illustrative", () => {
     const elbeProduct = {
-      ...demoProducts[0],
+      ...demoProducts[0]!,
       id: "elbe-demo-product",
       nafdacRegistrationNumber: undefined,
       ownBrand: true,

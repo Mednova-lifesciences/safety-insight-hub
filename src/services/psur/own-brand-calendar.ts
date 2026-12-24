@@ -2,6 +2,8 @@ import type { CaseSummary } from "@/types/pv";
 import type { CatalogDrug, PsurSchedule } from "@/services/api/products";
 import { SUBMISSION_WINDOW_DAYS } from "./screening-checklist";
 import { addDaysIso, daysBetween } from "@/services/api/regulatory-clock";
+import { caseScopeIssues } from "./draft/case-scope";
+import { isProductCase } from "./draft/facts";
 import { describeIntake } from "@/services/api/intake-channel";
 
 /**
@@ -194,9 +196,7 @@ export function buildCalendar(catalog: CatalogDrug[], today: string): CalendarEn
     );
 }
 
-const norm = (s: string | undefined) => (s ?? "").trim().toLowerCase();
-
-/** Closed cases about this product received in the reporting period (start
+/** Valid suspected reports about this product received in the reporting period (start
  *  exclusive, DLP inclusive). */
 export function casesInPeriod(
   cases: CaseSummary[],
@@ -205,8 +205,8 @@ export function casesInPeriod(
   dlp: string,
 ): CaseSummary[] {
   return cases
-    .filter((c) => c.workflowStep === "CLOSED")
-    .filter((c) => c.productId === drug.id || (!c.productId && norm(c.product) === norm(drug.name)))
+    .filter((c) => caseScopeIssues(c).length === 0)
+    .filter((c) => isProductCase(c, drug))
     .filter((c) => c.receivedDate > periodStart && c.receivedDate <= dlp)
     .sort((a, b) => a.receivedDate.localeCompare(b.receivedDate) || a.id.localeCompare(b.id));
 }

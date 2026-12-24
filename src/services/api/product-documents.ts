@@ -52,6 +52,7 @@ export interface ProductDocumentProcessingStatus {
   documentVersionId: string;
   jobStatus: "QUEUED" | "RUNNING" | "COMPLETED" | "FAILED" | "CANCELLED";
   jobType?: string;
+  psurScheduleStatus?: "CREATED" | "EXISTING" | "CONFLICT" | "NEEDS_EVIDENCE" | "NOT_APPLICABLE";
   extractionStatus?:
     "QUEUED" | "PROCESSING" | "COMPLETED" | "PARTIAL" | "FAILED" | "SCANNED_TEXT_NOT_FOUND";
   errorMessage?: string;
@@ -511,7 +512,7 @@ export const productDocuments = {
     const organizationId = await readOrganizationId(productId);
     const { data: jobRows, error: jobError } = await supabase
       .from("pv_product_document_jobs")
-      .select("document_id,document_version_id,status,error_message,job_type")
+      .select("document_id,document_version_id,status,error_message,job_type,data")
       .eq("organization_id", organizationId)
       .eq("product_id", productId)
       .order("created_at", { ascending: false });
@@ -534,11 +535,14 @@ export const productDocuments = {
     return (jobRows ?? []).map((row) => {
       const extractionStatus = extractionByVersion.get(String(row.document_version_id)) as
         ProductDocumentProcessingStatus["extractionStatus"] | undefined;
+      const jobData = row.data as { psur_schedule_status?: ProductDocumentProcessingStatus["psurScheduleStatus"] } | null;
+      const psurScheduleStatus = jobData?.psur_schedule_status;
       return {
         documentId: String(row.document_id),
         documentVersionId: String(row.document_version_id),
         jobStatus: row.status as ProductDocumentProcessingStatus["jobStatus"],
         jobType: row.job_type ?? "EXTRACT_CHUNK_EMBED",
+        ...(psurScheduleStatus ? { psurScheduleStatus } : {}),
         ...(extractionStatus ? { extractionStatus } : {}),
         ...(row.error_message ? { errorMessage: String(row.error_message) } : {}),
       };

@@ -266,6 +266,17 @@ export function presubmissionCheck(draft: PsurDraft, today = todayIso()): Presub
     },
   );
   if (draft.facts) {
+    const excluded = draft.facts.excludedCases ?? [];
+    const unresolved = excluded.filter(c => !c.reviewed);
+    items.push({
+      key: "CASE_SCOPE_RECONCILIATION",
+      label: "Case scope reconciled independently of case closure and causality.",
+      result: unresolved.length ? "ACTION" : excluded.length ? "MANUAL" : "PASS",
+      detail: unresolved.length
+        ? `Follow up or document the disposition of these excluded intake records: ${unresolved.map(c => `${c.caseId} (${c.reasons.join("; ")})`).join(", ")}. Excluded records are not proof that no reports were received.`
+        : excluded.length ? `Confirm the documented exclusions, including duplicate reconciliation: ${excluded.map(c => c.caseId).join(", ")}.`
+        : "All matching reports meet the minimum ICSR criteria. Valid open reports contribute without establishing a confirmed signal.",
+    });
     const rows = [...draft.facts.lineListing, ...draft.facts.lateBreaking];
     const ids = (r: typeof rows) => r.map((x) => x.caseId).join(", ");
     const fatalNotSerious = rows.filter(

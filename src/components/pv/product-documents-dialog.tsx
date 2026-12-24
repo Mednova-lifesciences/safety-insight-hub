@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download, FolderOpen, LoaderCircle, Plus, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
@@ -34,6 +34,14 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+
+const SCHEDULE_STATUS_MESSAGES = {
+  CREATED: "PSUR schedule created from uploaded documents.",
+  EXISTING: "The existing PSUR schedule was retained.",
+  CONFLICT: "PSUR scheduling evidence conflicts. Review the extracted fields.",
+  NEEDS_EVIDENCE: "Review the extracted fields for missing PSUR scheduling information.",
+  NOT_APPLICABLE: null,
+};
 
 const ACCEPT = ".pdf,.doc,.docx,.xls,.xlsx,.png,.jpg,.jpeg";
 
@@ -73,6 +81,11 @@ export function ProductDocumentsButton({
     enabled: open,
     refetchInterval: open ? 4000 : false,
   });
+
+  const scheduleCreated = processingQuery.data?.some((job) => job.psurScheduleStatus === "CREATED");
+  useEffect(() => {
+    if (scheduleCreated && open) void queryClient.invalidateQueries({ queryKey: ["products"] });
+  }, [open, queryClient, scheduleCreated]);
 
   function invalidate() {
     void queryClient.invalidateQueries({ queryKey: ["product-documents", product.id] });
@@ -341,7 +354,7 @@ export function ProductDocumentsButton({
                   (version) => version.id === document.currentVersionId,
                 );
                 const processing = processingQuery.data?.find(
-                  (status) => status.documentId === document.id,
+                  (status) => status.documentVersionId === current?.id,
                 );
                 return (
                   <div key={document.id} className="rounded-md border border-border p-3">
@@ -357,6 +370,11 @@ export function ProductDocumentsButton({
                           <p className="mt-1 text-xs text-muted-foreground">
                             Version {current.versionNumber} · {current.originalFilename} ·{" "}
                             {formatFileSize(current.fileSizeBytes)}
+                          </p>
+                        ) : null}
+                        {processing?.psurScheduleStatus ? (
+                          <p className="mt-1 text-xs text-muted-foreground">
+                            {SCHEDULE_STATUS_MESSAGES[processing.psurScheduleStatus]}
                           </p>
                         ) : null}
                         {processing ? (

@@ -107,7 +107,7 @@ export const products = {
   ): Promise<CatalogDrug> => {
     const { data: existing, error: readError } = await supabase
       .from("pv_products")
-      .select("id,data")
+      .select("id,data,updated_at")
       .eq("id", id)
       .maybeSingle();
     if (readError) throw new Error(readError.message);
@@ -115,11 +115,15 @@ export const products = {
     const before = fromRow(existing);
     const { id: _id, ...beforeData } = before;
     const merged = { ...beforeData, ...input };
-    const { error } = await supabase
+    const { data: saved, error } = await supabase
       .from("pv_products")
-      .update({ data: toJson(merged) })
-      .eq("id", id);
+      .update({ data: toJson(merged), updated_at: new Date().toISOString() })
+      .eq("id", id)
+      .eq("updated_at", existing.updated_at)
+      .select("id")
+      .maybeSingle();
     if (error) throw new Error(error.message);
+    if (!saved) throw new Error("The product changed while you were editing. Reload it and retry.");
     await recordAudit({
       entity: "Product",
       entityId: id,

@@ -3,6 +3,7 @@ import type { CatalogDrug } from "@/services/api/products";
 import type { Registration } from "@/services/api/registrations";
 import { describeIntake } from "@/services/api/intake-channel";
 import { caseClusters } from "@/services/api/case-clusters";
+import { CASE_SCOPE_POLICY, caseScopeIssues } from "./case-scope";
 
 /**
  * Everything a PSUR draft takes from the safety database, computed here and
@@ -113,6 +114,8 @@ export interface ClusterFact {
 }
 
 export interface DraftFacts {
+  caseScopePolicy?: string;
+  excludedCases?: { caseId: string; reasons: string[]; reviewed: boolean }[];
   takenAt: string;
   /** Plain statement of where these facts come from, printed with them. */
   source: string;
@@ -222,6 +225,7 @@ export function buildDraftFacts(input: {
   dlp: string;
   cases: CaseRecord[];
   manualCaseIds?: string[];
+  excludedCaseIds?: string[];
   signals: Signal[];
   registrations: Registration[];
   organisation: string;
@@ -231,17 +235,22 @@ export function buildDraftFacts(input: {
 }): DraftFacts {
   const { drug, periodStart, dlp } = input;
   const now = input.now ?? new Date();
-  const manualCaseIds = new Set(input.manualCaseIds ?? []);
-  const mine = input.cases
-    .filter(
-      (c) => isProductCase(c, drug) && (c.workflowStep === "CLOSED" || manualCaseIds.has(c.id)),
-    )
-    .sort(byDate);
+  const reviewedExclusions = new Set(input.excludedCaseIds ?? []);
+  const matching = [...new Map(input.cases.filter(c => isProductCase(c, drug)).map(c => [c.id, c])).values()];
+  const excludedCases = matching.flatMap(c => {
+    const reviewed = reviewedExclusions.has(c.id);
+    const reasons = caseScopeIssues(c);
+    if (c.receivedDate > now.toISOString().slice(0, 10)) reasons.push("Receipt date is in the future");
+    if (reviewed) reasons.push("Excluded by the PV Manager with a recorded rationale");
+    return reasons.length ? [{ caseId: c.id, reasons, reviewed }] : [];
+  });
+  const excludedIds = new Set(excludedCases.map(c => c.caseId));
+  const mine = matching.filter(c => !excludedIds.has(c.id)).sort(byDate);
   const cumulativeCases = mine.filter((c) => c.receivedDate <= dlp);
   const intervalCases = cumulativeCases.filter((c) => c.receivedDate > periodStart);
   const late = mine.filter((c) => c.receivedDate > dlp);
   const closedCaseCount = mine.filter((c) => c.workflowStep === "CLOSED").length;
-  const manuallyIncludedCount = mine.filter((c) => c.workflowStep !== "CLOSED").length;
+  const openCaseCount = mine.filter((c) => c.workflowStep !== "CLOSED").length;
 
   const rows = new Map<string, ReactionRow>();
   for (const c of cumulativeCases) {
@@ -291,10 +300,14 @@ export function buildDraftFacts(input: {
   });
 
   return {
+    caseScopePolicy: CASE_SCOPE_POLICY,
+    excludedCases,
     takenAt: now.toISOString(),
     source:
       `${input.organisation} safety database (MedNova PV Assist): cases for ${drug.name}; ` +
-      `${closedCaseCount} closed and ${manuallyIncludedCount} manually included non-closed`,
+      `${closedCaseCount} closed and ${openCaseCount} open valid suspected case(s); ` +
+      `${excludedCases.length} excluded record(s), retained for reconciliation. ` +
+      "Case closure and confirmed causality are not prerequisites for inclusion; suspected reports do not establish a new risk.",
     product: {
       id: drug.id,
       name: drug.name,
