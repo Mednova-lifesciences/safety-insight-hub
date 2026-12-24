@@ -24,7 +24,9 @@ class SupabaseClient:
     async def query(self, table: str, method: str = "GET", 
                    filters: Optional[dict] = None, 
                    data: Optional[dict | list[dict]] = None,
-                   select: Optional[str] = None) -> list:
+                   select: Optional[str] = None,
+                   *,
+                   ignore_conflicts_on: Optional[str] = None) -> list:
         """Generic query builder for Supabase REST API"""
         
         endpoint = f"{self.url}/rest/v1/{table}"
@@ -52,7 +54,12 @@ class SupabaseClient:
             if method == "GET":
                 response = await client.get(endpoint, headers=self.headers, params=params)
             elif method == "POST":
-                response = await client.post(endpoint, headers=self.headers, json=data)
+                if ignore_conflicts_on:
+                    headers = {**self.headers, "Prefer": "return=representation,resolution=ignore-duplicates"}
+                    response = await client.post(endpoint, headers=headers, json=data,
+                                                 params={"on_conflict": ignore_conflicts_on})
+                else:
+                    response = await client.post(endpoint, headers=self.headers, json=data)
             elif method == "PATCH":
                 response = await client.patch(endpoint, headers=self.headers, json=data, params=params)
             elif method == "DELETE":

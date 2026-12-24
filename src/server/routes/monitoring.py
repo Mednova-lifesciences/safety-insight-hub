@@ -909,11 +909,23 @@ async def _persist_external_evidence(db, organization_id: str, product_id: Optio
             "data": record.model_dump(),
         })
     for offset in range(0, len(inserts), 100):
-        await db.query(
+        batch = inserts[offset : offset + 100]
+        saved = await db.query(
             "pv_external_evidence",
             method="POST",
-            data=inserts[offset : offset + 100],
+            data=batch,
+            ignore_conflicts_on="organization_id,duplicate_fingerprint",
         )
+        created = {row["duplicate_fingerprint"] for row in saved}
+        collisions = [row["duplicate_fingerprint"] for row in batch
+                      if row["duplicate_fingerprint"] not in created]
+        if collisions:
+            existing = await db.query(
+                "pv_external_evidence",
+                filters={"organization_id": organization_id, "duplicate_fingerprint": collisions},
+                select="id,duplicate_fingerprint",
+            )
+            persisted_by_fingerprint.update((row["duplicate_fingerprint"], row["id"]) for row in existing)
 
     return {
         record.internal_id: persisted_by_fingerprint[record.duplicate_fingerprint]
@@ -923,6 +935,10 @@ async def _persist_external_evidence(db, organization_id: str, product_id: Optio
 
 @router.post("/sync", response_model=MonitoringSyncResponse)
 async def sync_monitoring(request: MonitorRequest, user: AuthenticatedUser = Depends(get_current_user)):
+    return await run_monitoring(request, user.organization_id)
+
+
+async def run_monitoring(request: MonitorRequest, organization_id: str) -> MonitoringSyncResponse:
     evidence: list[EvidenceRecord] = []
     statuses: list[SyncSourceStatus] = []
     started = datetime.now(timezone.utc).isoformat()
@@ -933,7 +949,7 @@ async def sync_monitoring(request: MonitorRequest, user: AuthenticatedUser = Dep
     profile_version: int | None = None
 
     if request.product_id:
-        profile_snapshot = await load_product_search_profile(request.product_id, user.organization_id)
+        profile_snapshot = await load_product_search_profile(request.product_id, organization_id)
         profile_version = profile_snapshot.get("version")
         catalog = profile_snapshot.get("catalog") or {}
         profile = profile_snapshot.get("profile") or {}
@@ -1046,7 +1062,7 @@ async def sync_monitoring(request: MonitorRequest, user: AuthenticatedUser = Dep
         evidence = matched_evidence
 
     db = get_supabase_client()
-    persisted_evidence_ids = await _persist_external_evidence(db, user.organization_id, request.product_id, evidence)
+    persisted_evidence_ids = await _persist_external_evidence(db, organization_id, request.product_id, evidence)
 
     for status in statuses:
         status.duplicates = duplicate_count if status.source == "PubMed" else 0
@@ -1099,7 +1115,7 @@ async def sync_monitoring(request: MonitorRequest, user: AuthenticatedUser = Dep
 
             monitoring_run_rows.append({
                 "id": run_id,
-                "organization_id": user.organization_id,
+                "organization_id": organization_id,
                 "product_id": request.product_id,
                 "profile_version": profile_version or 1,
                 "profile_snapshot": profile_snapshot,
@@ -1124,7 +1140,7 @@ async def sync_monitoring(request: MonitorRequest, user: AuthenticatedUser = Dep
                 match = classify_product_match(profile_snapshot, record.model_dump())
                 evidence_match_rows.append({
                     "id": f"pem-{uuid.uuid4().hex[:12]}",
-                    "organization_id": user.organization_id,
+                    "organization_id": organization_id,
                     "product_id": request.product_id,
                     "monitoring_run_id": run_id,
                     "evidence_id": persisted_evidence_ids.get(record.internal_id, record.internal_id),

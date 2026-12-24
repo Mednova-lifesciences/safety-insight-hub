@@ -42,6 +42,7 @@ async function main() {
       for (const [procedure, migration] of [
         ["public.schedule_from_product_documents(uuid,text)", "20261224090237_automate_document_psur_schedule.sql"],
         ["public.create_due_psur_draft(uuid)", "20261224090952_atomic_scheduled_psur_drafts.sql"],
+        ["public.claim_scheduled_pv_work(uuid)", "20261224181633_scheduled_pv_processing.sql"],
       ]) {
         if (!(await query("select to_regprocedure($1) as installed", procedure)).rows[0].installed) {
           await query(readFileSync(resolve(__dirname, "../supabase/migrations", migration), "utf8"));
@@ -127,6 +128,7 @@ async function main() {
     );
     await addProposal("psur.intervalMonths", 12, interval);
     await addProposal("psur.lastDlp", "2026-01-30", anchor + "\n2026-01-31");
+    await addProposal("psur.ibdUnavailableReason", ibd, ibd);
     assert.equal(await run(ngc), "NEEDS_EVIDENCE");
     await query("update public.pv_product_document_field_proposals set proposed_value='\"2026-01-31\"' where extraction_id=$1 and target_key='psur.lastDlp'", source.id);
     await query("update public.pv_product_document_extractions set conflicts='[{}]' where id=$1", source.id);
@@ -136,6 +138,7 @@ async function main() {
     const recurring = await schedule(ngc);
     assert.equal(recurring.reporting_interval_months, 12);
     assert.equal(recurring.configuration_snapshot.lastDlp, "2026-01-31");
+    assert.equal(recurring.configuration_snapshot.ibdUnavailableReason, ibd);
     assert.equal((await query(
       "select data_lock_point::text dlp, submission_deadline::text deadline from public.pv_psur_schedules where organization_id=$1 and product_id=$2", org, ngc,
     )).rows[0].dlp, "2027-01-31");
@@ -147,6 +150,42 @@ async function main() {
     assert.equal((await query(
       "select data_lock_point::text dlp from public.pv_psur_schedules where organization_id=$1 and product_id=$2", org, ngc,
     )).rows[0].dlp, "2028-01-31");
+
+    await query("update public.pv_product_document_jobs set status='RUNNING', attempt_count=1, started_at=now()-interval '31 minutes' where id=$1", job.id);
+    const ticket = async (kind) => (await query(
+      "insert into pv_worker.tickets(organization_id,kind) values ($1,$2) returning id", org, kind,
+    )).rows[0].id;
+    const claim = async (id) => (await query(
+      "select public.claim_scheduled_pv_work($1) as work", id,
+    )).rows[0].work;
+    const documentTicket = await ticket("DOCUMENT");
+    const document = await claim(documentTicket);
+    assert.equal(document.job.id, job.id);
+    assert.equal(document.job.attempt_count, 2);
+    assert.equal(await claim(documentTicket), null, "A ticket can authorize one job only");
+
+    const week = "(date_trunc('week',now() at time zone 'Africa/Lagos')::date)";
+    await query("update pv_worker.literature_runs set available_at='infinity' where organization_id=$1 and product_id<>$2", org, ngc);
+    await query(`insert into pv_worker.literature_runs(organization_id,product_id,week_start)
+      values ($1,$2,${week}) on conflict (organization_id,product_id,week_start)
+      do update set attempts=0,status='QUEUED',available_at=now(),lease_id=null`, org, ngc);
+    const literature = await claim(await ticket("LITERATURE"));
+    assert.equal(literature.job.product_id, ngc);
+    const completed = await query(
+      "select public.finish_scheduled_literature($1,$2,true) as saved",
+      literature.job.lease_id, JSON.stringify({
+        productName: "Sygen rehearsal", response: { evidence: [] }, scheduled: true,
+      }),
+    );
+    assert.equal(completed.rows[0].saved, true);
+    const state = await query(
+      `select status from pv_worker.literature_runs where organization_id=$1 and product_id=$2 and week_start=${week}`, org, ngc,
+    );
+    assert.equal(state.rows[0].status, "COMPLETED");
+    const allowed = await query(
+      "select has_function_privilege('authenticated','public.claim_scheduled_pv_work(uuid)','execute') as allowed",
+    );
+    assert.equal(allowed.rows[0].allowed, false);
     console.log("Sygen schedule checks passed. Initial and recurring schedules, expiry-only source, conflicts, source dates, reruns, worker permissions, due draft recovery and submission rollover.");
   } finally {
     await query("rollback");
