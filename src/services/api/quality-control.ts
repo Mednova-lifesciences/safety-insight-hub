@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
 import type { Database, Json } from "@/integrations/supabase/types";
 import type { QcEntry, QcTask, QcReview, QcRegister } from "@/services/quality-control";
+import { fetchAllPages } from "./pagination";
 
 // Local schema extension until the generated Supabase types are refreshed.
 type QcTable<T> = {
@@ -25,23 +26,19 @@ type QcDatabase = Omit<Database, "public"> & {
 const db = supabase as unknown as SupabaseClient<QcDatabase>;
 export const qualityControl = {
   async list(organizationId: string): Promise<QcRegister> {
-    const responses = await Promise.all([
-      db.from("pv_qc_entries").select("*").order("created_at", { ascending: false }),
-      db.from("pv_qc_tasks").select("*"),
-      db.from("pv_qc_reviews").select("*"),
-      db
+    const [entries, tasks, reviews, staff] = await Promise.all([
+      fetchAllPages((from, to) => db.from("pv_qc_entries").select("*")
+        .order("created_at", { ascending: false }).order("id").range(from, to)),
+      fetchAllPages((from, to) => db.from("pv_qc_tasks").select("*").order("id").range(from, to)),
+      fetchAllPages((from, to) => db.from("pv_qc_reviews").select("*").order("id").range(from, to)),
+      fetchAllPages((from, to) => db
         .from("profiles")
         .select("id,full_name,role")
         .eq("organization_id", organizationId)
-        .in("role", ["FIELD_ASSOCIATE", "PV_COORDINATOR", "PV_MANAGER"]),
+        .in("role", ["FIELD_ASSOCIATE", "PV_COORDINATOR", "PV_MANAGER"])
+        .order("id").range(from, to)),
     ]);
-    for (const r of responses) if (r.error) throw new Error(r.error.message);
-    return {
-      entries: responses[0].data ?? [],
-      tasks: responses[1].data ?? [],
-      reviews: responses[2].data ?? [],
-      staff: responses[3].data ?? [],
-    };
+    return { entries, tasks, reviews, staff };
   },
   async act(action: "REGISTER" | "SAMPLE_REPORTS" | "SAMPLE_JOURNAL" | "REVIEW", input: Json = {}) {
     const { data, error } = await db.rpc("pv_qc_action", { p_action: action, p_input: input });

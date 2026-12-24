@@ -38,6 +38,7 @@ import { AuditTimeline } from "@/components/pv/audit-timeline";
 import { PharmaDemoGuide } from "@/components/pv/pharma-demo-guide";
 import { PsurForecastCard } from "@/components/pv/psur-forecast-card";
 import { RegulatoryDeadlinesCard } from "@/components/pv/regulatory-deadlines-card";
+import { ManagerDashboard } from "@/components/pv/manager-dashboard";
 import { Button } from "@/components/ui/button";
 import { ROLE_LABELS, useAuth } from "@/lib/auth";
 import { isAssignedToUser } from "@/lib/assignee";
@@ -102,7 +103,7 @@ export function RoleDashboard() {
     case "PV_COORDINATOR":
       return <CoordinatorDashboard />;
     case "PV_MANAGER":
-      return <AdminDashboard />;
+      return <ManagerDashboard />;
     case "REVIEW_OFFICER":
       return <ReviewOfficerDashboard />;
     case "EVALUATOR":
@@ -179,54 +180,12 @@ function CoordinatorDashboard() {
   );
 }
 
-function AdminDashboard() {
-  const { user } = useAuth();
-  const auditQuery = usePvQuery(
-    ["audit", "recent"],
-    () => auditApi.list({ limit: 8 }),
-    () => demoAudit,
-  );
-  return (
-    <>
-      <PageHeader
-        title="PV Manager overview"
-        description={`${user?.name ?? "PV Manager"}, oversee your safety team's cases, reporting and review activity.`}
-      />
-      <div className="space-y-4 p-6">
-        <PharmaDemoGuide />
-        <Section
-          title="Safety operations"
-          description="Review reporting activity, audit records and team priorities."
-        >
-          <div className="flex flex-wrap gap-2">
-            <Button asChild>
-              <Link to="/oversight">Operational overview</Link>
-            </Button>
-            <Button asChild variant="outline">
-              <Link to="/audit">Full audit trail</Link>
-            </Button>
-            <Button asChild variant="outline">
-              <Link to="/cases">All cases</Link>
-            </Button>
-          </div>
-        </Section>
-        <RegulatoryDeadlinesCard />
-        <Section title="Recent audit activity">
-          <QueryBoundary query={auditQuery}>
-            {(events) => <AuditTimeline events={events} dense />}
-          </QueryBoundary>
-        </Section>
-      </div>
-    </>
-  );
-}
-
 /**
  * The Administrator's dashboard — deliberately scoped to match the
  * Administrator's trimmed sidebar (Intelligent Intake + the three
  * processing tools, nothing else): a snapshot of what's moved through
  * line-list/E2B(R3) and PSUR processing, not the full operational
- * surface PV_MANAGER sees in AdminDashboard above.
+ * surface available to the PV Manager.
  */
 /**
  * NAFDAC's three assessor dashboards.
