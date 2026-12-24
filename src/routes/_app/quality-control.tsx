@@ -1,5 +1,5 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
-import { useState } from "react";
+import { createFileRoute, Link, useRouterState } from "@tanstack/react-router";
+import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Download, ShieldCheck } from "lucide-react";
@@ -35,6 +35,7 @@ export const Route = createFileRoute("/_app/quality-control")({
 const selectClass = "h-9 w-full rounded-md border border-input bg-background px-3 text-sm";
 function QualityControlPage() {
   const { user } = useAuth();
+  const hash = useRouterState({ select: (state) => state.location.hash });
   const client = useQueryClient();
   const query = useQuery({
     queryKey: ["quality-control", user?.organizationId],
@@ -66,6 +67,15 @@ function QualityControlPage() {
     }
   }
   const data = query.data;
+  useEffect(() => {
+    const anchor = hash.replace(/^#/, "");
+    if (!data || !anchor.startsWith("qc-task-")) return;
+    const task = document.getElementById(anchor);
+    if (task) {
+      task.scrollIntoView({ block: "center" });
+      task.focus({ preventScroll: true });
+    }
+  }, [data, hash]);
   const coverage = data ? routineCoverage(data) : null;
   const queues = data ? journalQueues(data) : [];
   const staffName = (id: string) => data?.staff.find((s) => s.id === id)?.full_name || id;
@@ -384,7 +394,7 @@ function ReviewCard({
 }) {
   const review = data.reviews.find((r) => r.task_id === task.id);
   return (
-    <article className="panel space-y-3 p-4">
+    <article id={`qc-task-${task.id}`} tabIndex={-1} className="panel space-y-3 p-4">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <h3 className="text-sm font-semibold">{entry.reference}</h3>

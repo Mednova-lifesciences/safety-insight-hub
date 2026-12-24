@@ -1,4 +1,5 @@
 import "./optical-dashboard.css";
+import "./manager-dashboard.css";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import {
   Activity,
@@ -21,6 +22,8 @@ import {
   MessageCircle,
   MessageSquare,
   Newspaper,
+  PanelLeftClose,
+  PanelLeftOpen,
   Pill,
   Radar,
   Settings,
@@ -28,7 +31,7 @@ import {
   ShieldCheck,
   Timer,
 } from "lucide-react";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { ROLE_LABELS, useAuth, type Permission, type Role } from "@/lib/auth";
 import { signInPathForRole } from "@/lib/auth-portal";
 import { useDataSource } from "@/lib/data-source";
@@ -266,42 +269,75 @@ export function AppShell({ children }: { children: ReactNode }) {
   const navigate = useNavigate();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const { backendConnected, demoData, setDemoData } = useDataSource();
+  const [managerCompact, setManagerCompact] = useState(() => {
+    try { return window.localStorage.getItem("pv-manager-sidebar-compact") === "true"; }
+    catch { return false; }
+  });
   const notificationsQuery = usePvQuery(
     ["notifications", user?.role ?? "none"],
     () => notificationsApi.list(user?.role ?? null),
-    () => demoNotifications,
+    () => user?.role === "PV_MANAGER" ? [] : demoNotifications,
   );
   const unread = notificationsQuery.data?.data.filter((n) => !n.read).length ?? 0;
 
   if (!user) return null;
+  const manager = user.role === "PV_MANAGER";
+  const compact = manager && managerCompact;
+  function toggleManagerSidebar() {
+    const next = !managerCompact;
+    setManagerCompact(next);
+    try { window.localStorage.setItem("pv-manager-sidebar-compact", String(next)); }
+    catch { /* The sidebar still toggles when storage is unavailable. */ }
+  }
 
   const opticalDashboard =
     (pathname === "/dashboard" || pathname === "/line-list") &&
     (user.role === "REVIEW_OFFICER" || user.role === "EVALUATOR" || user.role === "PEER_REVIEWER");
 
   return (
-    <div className={cn("flex min-h-screen bg-background", opticalDashboard && "optical-workspace")}>
-      <aside className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground lg:flex">
+    <div className={cn("flex min-h-screen bg-background", opticalDashboard && "optical-workspace", manager && "pv-manager-shell")}>
+      <aside
+        id={manager ? "manager-navigation" : undefined}
+        data-collapsed={manager ? compact : undefined}
+        className={cn(
+          "sticky top-0 hidden h-screen shrink-0 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground lg:flex",
+          manager && "manager-sidebar transition-[width] duration-200 ease-out motion-reduce:transition-none",
+          compact ? "w-[4.5rem]" : "w-60",
+        )}
+      >
         <Link
           to="/dashboard"
-          className="flex items-center gap-2 border-b border-sidebar-border px-4 py-4"
+          aria-label={manager ? "PV Assist dashboard" : undefined}
+          className={cn("flex items-center gap-2 border-b border-sidebar-border px-4 py-4", compact && "justify-center px-0")}
         >
-          <ShieldCheck className="size-5 text-sidebar-primary" />
-          <div className="leading-tight">
-            <p className="text-sm font-semibold text-sidebar-accent-foreground">MedNova</p>
-            <p className="text-[11px] tracking-wide text-sidebar-foreground/70">PV ASSIST</p>
-          </div>
+          {manager ? (
+            <>
+              <span className="manager-brand-icon grid size-9 shrink-0 place-items-center rounded-lg"><ShieldCheck className="size-5" /></span>
+              {!compact && <span className="text-base font-bold tracking-tight">PV Assist</span>}
+            </>
+          ) : (
+            <>
+              <ShieldCheck className="size-5 text-sidebar-primary" />
+              <div className="leading-tight">
+                <p className="text-sm font-semibold text-sidebar-accent-foreground">MedNova</p>
+                <p className="text-[11px] tracking-wide text-sidebar-foreground/70">PV ASSIST</p>
+              </div>
+            </>
+          )}
         </Link>
+        {manager && !compact && (
+          <p title={user.organisation} className="mx-3 mt-3 truncate rounded-lg border border-blue-100 bg-blue-50 px-3 py-2 text-xs font-semibold">{user.organisation}</p>
+        )}
 
-        <nav className="flex-1 overflow-y-auto px-2 py-3">
+        <nav aria-label={manager ? "Workspace navigation" : undefined} className="flex-1 overflow-y-auto px-2 py-3">
           {NAV.map((group) => {
             const items = group.items.filter(
               (i) => (!i.permission || can(i.permission)) && !i.hiddenForRoles?.includes(user.role),
             );
             if (items.length === 0) return null;
             return (
-              <div key={group.label} className="mb-4">
-                <p className="px-2 pb-1 text-[10px] font-semibold tracking-[0.12em] text-sidebar-foreground/50 uppercase">
+              <div key={group.label} className={cn("mb-4", manager && "manager-nav-group")}>
+                <p className={cn("px-2 pb-1 text-[10px] font-semibold tracking-[0.12em] text-sidebar-foreground/50 uppercase", compact && "sr-only")}>
                   {group.label}
                 </p>
                 <ul className="space-y-0.5">
@@ -312,18 +348,20 @@ export function AppShell({ children }: { children: ReactNode }) {
                         <Link
                           to={item.to}
                           aria-current={active ? "page" : undefined}
+                          title={compact ? item.roleLabels?.[user.role] ?? item.label : undefined}
                           className={cn(
                             "flex items-center gap-2.5 rounded-md px-2 py-1.5 text-sm transition-colors",
+                            manager && "manager-sidebar-link",
                             active
                               ? "bg-sidebar-accent text-sidebar-accent-foreground"
                               : "text-sidebar-foreground/85 hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground",
                           )}
                         >
                           <item.icon className="size-4 shrink-0" />
-                          <span className="truncate">
+                          <span className={compact ? "sr-only" : "truncate"}>
                             {item.roleLabels?.[user.role] ?? item.label}
                           </span>
-                          {item.to === "/notifications" && unread > 0 ? (
+                          {item.to === "/notifications" && unread > 0 && !compact ? (
                             <span className="mono-num ml-auto rounded bg-sidebar-primary px-1.5 text-[11px] text-sidebar-primary-foreground">
                               {unread}
                             </span>
@@ -338,14 +376,24 @@ export function AppShell({ children }: { children: ReactNode }) {
           })}
         </nav>
 
-        <div className="border-t border-sidebar-border px-3 py-3 text-[11px] text-sidebar-foreground/70">
+        {!manager && <div className="border-t border-sidebar-border px-3 py-3 text-[11px] text-sidebar-foreground/70">
           <p className="font-medium text-sidebar-accent-foreground">AI assists. Rules validate.</p>
           <p>Humans decide. Every action is audited.</p>
-        </div>
+        </div>}
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="sticky top-0 z-30 flex flex-wrap items-center gap-3 border-b border-border bg-card/95 px-4 py-2.5 backdrop-blur">
+          {manager && (
+            <Button variant="outline" size="icon" className="hidden lg:inline-flex"
+              aria-controls="manager-navigation" aria-expanded={!compact}
+              aria-label={compact ? "Expand sidebar" : "Collapse sidebar"}
+              title={compact ? "Expand sidebar" : "Collapse sidebar"}
+              onClick={toggleManagerSidebar}>
+              {compact ? <PanelLeftOpen /> : <PanelLeftClose />}
+            </Button>
+          )}
+          {manager && pathname === "/dashboard" && <p className="hidden max-w-64 truncate text-sm text-muted-foreground lg:block">{user.organisation} / Overview</p>}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button variant="ghost" size="sm" className="lg:hidden" aria-label="Open navigation">

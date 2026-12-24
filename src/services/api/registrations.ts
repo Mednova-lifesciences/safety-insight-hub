@@ -2,6 +2,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { newId, recordAudit, toJson } from "./db";
 import { daysBetween } from "./regulatory-clock";
 import { isMissingTable } from "./branches";
+import { fetchAllPages } from "./pagination";
 
 /**
  * Register of NAFDAC product registrations (pv_registrations): number,
@@ -70,10 +71,12 @@ const describe = (r: RegistrationInput) =>
 
 export const registrations = {
   list: async (): Promise<Registration[]> => {
-    const { data, error } = await supabase.from("pv_registrations").select("id,data");
-    if (isMissingTable(error)) throw new RegistrationsNotSetUpError();
-    if (error) throw new Error(error.message);
-    return (data ?? []).map(fromRow).sort((a, b) => a.productName.localeCompare(b.productName));
+    const rows = await fetchAllPages(async (from, to) => {
+      const result = await supabase.from("pv_registrations").select("id,data").order("id").range(from, to);
+      if (isMissingTable(result.error)) throw new RegistrationsNotSetUpError();
+      return result;
+    });
+    return rows.map(fromRow).sort((a, b) => a.productName.localeCompare(b.productName));
   },
 
   create: async (input: RegistrationInput): Promise<Registration> => {
