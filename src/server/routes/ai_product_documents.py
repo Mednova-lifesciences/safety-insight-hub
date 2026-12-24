@@ -9,7 +9,7 @@ import logging
 import os
 import secrets
 import uuid
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Optional
 
 import httpx
@@ -24,6 +24,7 @@ from ..ai.embedding_chunks import embedding_chunks
 from ..ai.document_proposals import build_proposals, extraction_instructions, SCHEMA_VERSION, MASTER_TARGETS, master_table_instructions, canonical_document_text, ROW_WIDTHS
 from ..ai.product_document_evidence import unpack_fields, field_evidence
 from ..ai.client import is_ai_configured, structured_completion
+from .monitoring import MonitorRequest, MonitoringSyncResponse, SyncSourceStatus, run_monitoring
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -445,11 +446,11 @@ async def _persist_field_evidence(context: dict, fields: dict, text: str, model,
     return count
 
 
-async def _set_job(job_id: str, payload: dict) -> None:
+async def _set_job(job: dict, payload: dict) -> None:
     await _rest(
         "PATCH",
         "/rest/v1/pv_product_document_jobs",
-        params={"id": f"eq.{job_id}"},
+        params={"id": f"eq.{job['id']}", "worker_id": f"eq.{job['worker_id']}", "status": "eq.RUNNING"},
         json_body=payload,
     )
 
@@ -518,6 +519,53 @@ async def process_next(x_worker_secret: Optional[str] = Header(default=None)) ->
         return schedule_result
 
     return await _process_document_job(job)
+
+
+class ScheduledWorkRequest(BaseModel):
+    ticket: uuid.UUID
+
+
+@router.post("/worker/scheduled", status_code=202)
+async def process_scheduled_work(request: ScheduledWorkRequest, tasks: BackgroundTasks) -> dict:
+    response = await _rest("POST", "/rest/v1/rpc/claim_scheduled_pv_work",
+                           json_body={"p_ticket": str(request.ticket)})
+    claim = response.json()
+    if claim is None:
+        raise HTTPException(401, "Scheduled work ticket is invalid or expired.")
+    job = claim["job"]
+    if job is None:
+        return {"status": "NO_WORK"}
+    handler = _process_document_job if claim["kind"] == "DOCUMENT" else _process_scheduled_literature
+    tasks.add_task(handler, job)
+    return {"status": "ACCEPTED"}
+
+
+async def _process_scheduled_literature(job: dict) -> None:
+    end = date.fromisoformat(job["week_start"]) - timedelta(days=1)
+    start = end - timedelta(days=13)
+    request = MonitorRequest(
+        product_id=job["product_id"], product=job["product_name"][:300],
+        sources=["pubmed", "europepmc"], from_date=start.isoformat(), to_date=end.isoformat(),
+    )
+    started = datetime.now(timezone.utc).isoformat()
+    try:
+        response = await run_monitoring(request, job["organization_id"])
+        success = all(any(row.source == source and row.status == "OPERATIONAL"
+                          for row in response.source_status) for source in ("PubMed", "Europe PMC"))
+    except Exception:
+        logger.exception("Scheduled literature retrieval failed for product %s", job["product_id"])
+        response = MonitoringSyncResponse(
+            evidence=[], source_status=[SyncSourceStatus(source=source, status="ERROR")
+                                       for source in ("PubMed", "Europe PMC")],
+            search_query=request.product, run_started_at=started,
+            run_completed_at=datetime.now(timezone.utc).isoformat(),
+            product_id=request.product_id, from_date=request.from_date, to_date=request.to_date,
+        )
+        success = False
+    await _rest("POST", "/rest/v1/rpc/finish_scheduled_literature", json_body={
+        "p_lease": job["lease_id"], "p_success": success,
+        "p_result": {"productName": request.product, "response": response.model_dump(), "scheduled": True},
+    })
 
 
 async def _process_document_job(job: dict) -> dict:
@@ -617,7 +665,7 @@ async def _process_document_job(job: dict) -> dict:
             await _index_saved_text(job, text)
 
         await _set_job(
-            job_id,
+            job,
             {
                 "status": "COMPLETED",
                 "completed_at": datetime.now(timezone.utc).isoformat(),
@@ -631,7 +679,7 @@ async def _process_document_job(job: dict) -> dict:
     except Exception as error:
         logger.exception("Product document job failed: %s", job_id)
         await _set_job(
-            job_id,
+            job,
             {
                 "status": "FAILED",
                 "updated_at": datetime.now(timezone.utc).isoformat(),
@@ -725,12 +773,13 @@ async def _process_enrichment_job(job: dict) -> dict:
         payload, model, prompt = await _structured_extract(extraction["category"], extraction["extracted_text"])
         count = await _publish_field_proposals(job, extraction["id"], payload, extraction["extracted_text"],
             extraction["category"], extraction.get("extraction_status") == "COMPLETED")
-        await _set_job(job["id"], {"status": "COMPLETED", "completed_at": datetime.now(timezone.utc).isoformat(),
+        await _set_job(job, {"status": "COMPLETED", "completed_at": datetime.now(timezone.utc).isoformat(),
             "error_code": None, "error_message": None, "data": {"schema_version": SCHEMA_VERSION, "proposal_count": count}})
         return {"job_id": job["id"], "status": "COMPLETED", "proposal_count": count}
     except Exception as error:
         logger.exception("Document field enrichment failed for job %s", job["id"])
-        await _set_job(job["id"], {"status": "FAILED", "error_code": type(error).__name__, "error_message": str(error)[:1000]})
+        await _set_job(job, {"status": "FAILED", "updated_at": datetime.now(timezone.utc).isoformat(),
+                            "error_code": type(error).__name__, "error_message": str(error)[:1000]})
         return {"job_id": job["id"], "status": "FAILED"}
 
 
