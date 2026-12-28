@@ -2,7 +2,7 @@ import { Link, createFileRoute } from "@tanstack/react-router";
 import { ArrowLeft, Plus, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { cases as casesApi } from "@/services/api/cases";
+import { cases as casesApi, uncodedReactions, unassessedPairs } from "@/services/api/cases";
 import { audit as auditApi } from "@/services/api/audit";
 import { newId } from "@/services/api/db";
 import { demoAudit, demoCaseDetails } from "@/services/demo/dataset";
@@ -36,13 +36,14 @@ import {
 } from "@/components/pv/primitives";
 import { SeriousnessAssist } from "@/components/pv/seriousness-assist";
 import { CodingWorkspace } from "@/components/pv/coding-workspace";
+import { CausalityAssessment } from "@/components/pv/causality-assessment";
 import { AuditTimeline } from "@/components/pv/audit-timeline";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { useAuth, usePermission, useRole } from "@/lib/auth";
+import { usePermission, useRole } from "@/lib/auth";
 import {
   WORKFLOW_LABELS,
   WORKFLOW_STEPS,
@@ -255,15 +256,15 @@ function FollowUpTab({
  * mirrors how case-management tools like Argus/Vault Safety route a
  * reviewer's attention per stage (triage lands on the seriousness call,
  * coding lands on the coding workspace, QC/closed land on the audit trail
- * to verify what happened). There's no 1:1 tab per step since the tabs are
- * data-entity views, not stage views, so REVIEW and REGULATORY_READY fall
- * back to the full case-data overview.
+ * to verify what happened). Review lands on causality, which it must
+ * complete. REGULATORY_READY has no tab of its own, so it falls back to the
+ * full case-data overview.
  */
 const WORKFLOW_STEP_TAB: Record<WorkflowStep, string> = {
   INTAKE: "overview",
   TRIAGE: "seriousness",
   CODING: "coding",
-  REVIEW: "overview",
+  REVIEW: "causality",
   QC: "audit",
   REGULATORY_READY: "overview",
   CLOSED: "audit",
@@ -277,15 +278,20 @@ function tabForStep(step: WorkflowStep, canCode: boolean): string {
 function AdvanceWorkflow({
   caseId,
   currentStep,
+  uncoded,
+  unassessed,
   onChanged,
 }: {
   caseId: string;
+  /** Reported reactions still without an accepted dictionary code. */
+  uncoded: string[];
+  /** Suspect drug and reaction pairs still without a causality judgement. */
+  unassessed: string[];
   currentStep: WorkflowStep;
   onChanged: (nextStep: WorkflowStep) => void;
 }) {
   const canEdit = usePermission("case.edit");
   const role = useRole();
-  const { verifyPassword } = useAuth();
   const [reason, setReason] = useState("");
   const [closurePassword, setClosurePassword] = useState("");
   const [advancing, setAdvancing] = useState(false);
@@ -305,6 +311,14 @@ function AdvanceWorkflow({
   const nextStep = idx >= 0 && idx < roleCapIdx ? WORKFLOW_STEPS[idx + 1] : null;
   // Closing a case is gated behind a manager authorization password.
   const requiresClosurePassword = nextStep === "CLOSED";
+  const needsCoding =
+    !!nextStep &&
+    WORKFLOW_STEPS.indexOf(nextStep) > WORKFLOW_STEPS.indexOf("CODING") &&
+    uncoded.length > 0;
+  const needsCausality =
+    !!nextStep &&
+    WORKFLOW_STEPS.indexOf(nextStep) > WORKFLOW_STEPS.indexOf("REVIEW") &&
+    unassessed.length > 0;
 
   if (!nextStep) {
     if (role === "FIELD_ASSOCIATE" && idx >= roleCapIdx && idx < WORKFLOW_STEPS.length - 1) {
@@ -337,6 +351,18 @@ function AdvanceWorkflow({
         onChange={(e) => setReason(e.target.value)}
         placeholder={`Why is this case moving to ${WORKFLOW_LABELS[nextStep]}? e.g. "Triage complete, assigning to coding."`}
       />
+      {needsCoding ? (
+        <p role="status" className="text-sm text-warning">
+          Code every reaction before moving this case past Coding. Still to code:{" "}
+          {uncoded.join(", ")}.
+        </p>
+      ) : null}
+      {needsCausality ? (
+        <p role="status" className="text-sm text-warning">
+          Assess causality before moving this case past Review. Still to assess:{" "}
+          {unassessed.join(", ")}.
+        </p>
+      ) : null}
       {requiresClosurePassword ? (
         <div className="max-w-xs space-y-1.5">
           <Label htmlFor="closure-password">Manager authorization password</Label>
@@ -357,20 +383,17 @@ function AdvanceWorkflow({
         size="sm"
         disabled={
           advancing ||
+          needsCoding ||
+          needsCausality ||
           reason.trim().length === 0 ||
           (requiresClosurePassword && closurePassword.length === 0)
         }
         onClick={async () => {
-          if (requiresClosurePassword) {
-            const ok = await verifyPassword(closurePassword);
-            if (!ok) {
-              toast.error("Incorrect password — the case was not closed.");
-              return;
-            }
-          }
           setAdvancing(true);
           try {
-            await casesApi.advanceWorkflow(caseId, nextStep, reason.trim());
+            if (requiresClosurePassword)
+              await casesApi.close(caseId, reason.trim(), closurePassword);
+            else await casesApi.advanceWorkflow(caseId, currentStep, nextStep, reason.trim());
             toast.success(`Case moved to ${WORKFLOW_LABELS[nextStep]}.`);
             setReason("");
             setClosurePassword("");
@@ -379,7 +402,7 @@ function AdvanceWorkflow({
             toast.error(
               isNotConfigured(err)
                 ? "Service temporarily unavailable — the case was not moved."
-                : "Could not advance the case.",
+                : err instanceof Error ? err.message : "Could not advance the case.",
             );
           } finally {
             setAdvancing(false);
@@ -411,6 +434,37 @@ const OUTCOME_OPTIONS: CaseOutcome[] = [
  */
 function CaseEditForm({ c, onSubmitted }: { c: CaseDetail; onSubmitted: () => void }) {
   const [editing, setEditing] = useState(false);
+  if (!editing) {
+    return (
+      <Button size="sm" variant="outline" onClick={() => setEditing(true)}>
+        Edit case &amp; resubmit
+      </Button>
+    );
+  }
+  // Mounted on opening, so the fields always start from the current case.
+  return (
+    <CaseEditFields
+      c={c}
+      onCancel={() => setEditing(false)}
+      onSubmitted={() => {
+        setEditing(false);
+        onSubmitted();
+      }}
+    />
+  );
+}
+
+function CaseEditFields({
+  c,
+  onCancel,
+  onSubmitted,
+}: {
+  c: CaseDetail;
+  onCancel: () => void;
+  onSubmitted: () => void;
+}) {
+  // The version these fields were filled from, not the latest one fetched.
+  const [openedVersion] = useState(c.version);
   const product = c.suspectProducts[0];
   const reaction = c.reactions[0];
 
@@ -437,14 +491,6 @@ function CaseEditForm({ c, onSubmitted }: { c: CaseDetail; onSubmitted: () => vo
   const [narrative, setNarrative] = useState(c.narrative);
   const [reason, setReason] = useState("");
   const [saving, setSaving] = useState(false);
-
-  if (!editing) {
-    return (
-      <Button size="sm" variant="outline" onClick={() => setEditing(true)}>
-        Edit case &amp; resubmit
-      </Button>
-    );
-  }
 
   async function submit() {
     setSaving(true);
@@ -481,16 +527,15 @@ function CaseEditForm({ c, onSubmitted }: { c: CaseDetail; onSubmitted: () => vo
           narrative,
         },
         reason.trim(),
+        openedVersion,
       );
       toast.success("Case updated and resubmitted to Intake.");
-      setEditing(false);
-      setReason("");
       onSubmitted();
     } catch (err) {
       toast.error(
         isNotConfigured(err)
           ? "Service temporarily unavailable — the case was not updated."
-          : "Could not update the case.",
+          : err instanceof Error ? err.message : "Could not update the case.",
       );
     } finally {
       setSaving(false);
@@ -633,7 +678,7 @@ function CaseEditForm({ c, onSubmitted }: { c: CaseDetail; onSubmitted: () => vo
         <Button size="sm" disabled={saving || reason.trim().length === 0} onClick={submit}>
           Save & resubmit to Intake
         </Button>
-        <Button size="sm" variant="ghost" onClick={() => setEditing(false)}>
+        <Button size="sm" variant="ghost" onClick={onCancel}>
           Cancel
         </Button>
       </div>
@@ -661,13 +706,14 @@ function NarrativeSection({
 }) {
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState(c.narrative);
+  const [openedVersion, setOpenedVersion] = useState(c.version);
   const [drafted, setDrafted] = useState(false);
   const [saving, setSaving] = useState(false);
 
   async function save() {
     setSaving(true);
     try {
-      await casesApi.updateNarrative(c.id, text.trim());
+      await casesApi.updateNarrative(c.id, text.trim(), openedVersion);
       toast.success("Narrative saved.");
       setEditing(false);
       setDrafted(false);
@@ -676,7 +722,7 @@ function NarrativeSection({
       toast.error(
         isNotConfigured(err)
           ? "Service temporarily unavailable — the narrative was not saved."
-          : "Could not save the narrative.",
+          : err instanceof Error ? err.message : "Could not save the narrative.",
       );
     } finally {
       setSaving(false);
@@ -693,6 +739,7 @@ function NarrativeSection({
             variant="outline"
             onClick={() => {
               setText(c.narrative);
+              setOpenedVersion(c.version);
               setEditing(true);
             }}
           >
@@ -752,31 +799,37 @@ function NarrativeSection({
 
 function DynamicFieldsSection({
   caseId,
+  version,
   fields,
   editable,
   onSaved,
 }: {
   caseId: string;
+  version: string | undefined;
   fields: DynamicField[];
   editable: boolean;
   onSaved: () => void;
 }) {
   const [draft, setDraft] = useState<DynamicField[]>(fields);
+  const [openedVersion, setOpenedVersion] = useState(version);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
 
   // Stay in sync with a refetched case (e.g. another tab's change), but
   // never clobber edits still in progress on this page.
   useEffect(() => {
-    if (!dirty) setDraft(fields);
-  }, [fields, dirty]);
+    if (!dirty) {
+      setDraft(fields);
+      setOpenedVersion(version);
+    }
+  }, [fields, version, dirty]);
 
   if (draft.length === 0 && !editable) return null;
 
   async function save() {
     setSaving(true);
     try {
-      await casesApi.updateDynamicFields(caseId, draft);
+      await casesApi.updateDynamicFields(caseId, draft, openedVersion);
       toast.success("Additional fields saved.");
       setDirty(false);
       onSaved();
@@ -986,6 +1039,12 @@ function CaseDetailPage() {
                 <AdvanceWorkflow
                   caseId={c.id}
                   currentStep={c.workflowStep}
+                  uncoded={uncodedReactions(c)}
+                  unassessed={
+                    c.suspectProducts.length === 0
+                      ? ["no suspect drug recorded"]
+                      : unassessedPairs(c).map((p) => `${p.product} and ${p.reaction}`)
+                  }
                   onChanged={(nextStep) => {
                     query.refetch();
                     auditQuery.refetch();
@@ -995,12 +1054,13 @@ function CaseDetailPage() {
               </Section>
 
               <Tabs value={tab} onValueChange={setActiveTab}>
-                <TabsList>
+                <TabsList className="h-auto flex-wrap justify-start">
                   <TabsTrigger value="overview">Case data</TabsTrigger>
                   <TabsTrigger value="seriousness">Seriousness</TabsTrigger>
                   <TabsTrigger value="coding" disabled={!canCode}>
                     Coding
                   </TabsTrigger>
+                  <TabsTrigger value="causality">Causality</TabsTrigger>
                   <TabsTrigger value="followup">Follow-up</TabsTrigger>
                   <TabsTrigger value="audit">Audit trail</TabsTrigger>
                 </TabsList>
@@ -1169,6 +1229,7 @@ function CaseDetailPage() {
 
                   <DynamicFieldsSection
                     caseId={c.id}
+                    version={c.version}
                     fields={c.dynamicFields ?? []}
                     editable={canEditThisCase || role !== "FIELD_ASSOCIATE"}
                     onSaved={() => query.refetch()}
@@ -1181,6 +1242,13 @@ function CaseDetailPage() {
 
                 <TabsContent value="coding" className="mt-4">
                   <CodingWorkspace caseDetail={c} />
+                </TabsContent>
+
+                <TabsContent value="causality" className="mt-4">
+                  <CausalityAssessment
+                    c={c}
+                    onSaved={() => Promise.all([query.refetch(), auditQuery.refetch()])}
+                  />
                 </TabsContent>
 
                 <TabsContent value="followup" className="mt-4">

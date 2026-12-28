@@ -7,6 +7,8 @@ import type { ForwardInput } from "./holder-forwarding";
 import type {
   CaseDetail,
   CaseSummary,
+  CausalityCategory,
+  CausalityRecord,
   DynamicField,
   FollowUpRequest,
   HolderForward,
@@ -222,6 +224,84 @@ export function buildCaseDetail(
   };
 }
 
+export const CASE_CHANGED =
+  "Someone else changed this case while you had it open. Nothing was saved. Reload the page and make your change again.";
+
+/** Refuses an edit made on a copy of the case that is no longer current. */
+function assertCurrent(detail: CaseDetail, openedVersion: string | undefined) {
+  if (openedVersion && detail.version !== openedVersion) throw new Error(CASE_CHANGED);
+}
+
+/** Writes a case only if it is still the version that was read, and returns
+ *  the new version. */
+export async function saveCase(detail: CaseDetail): Promise<string> {
+  const { version, ...data } = detail;
+  if (!version) throw new Error(CASE_CHANGED);
+  const { data: saved, error } = await supabase
+    .from("pv_cases")
+    .update({ data: toJson(data), updated_at: new Date().toISOString() })
+    .eq("id", detail.id)
+    .eq("updated_at", version)
+    .select("updated_at")
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  if (!saved) throw new Error(CASE_CHANGED);
+  return saved.updated_at;
+}
+
+/** Reported reactions that have no accepted dictionary code. The database
+ *  applies the same rule (case_reactions_coded) when a case leaves Coding. */
+export function uncodedReactions(c: Pick<CaseDetail, "reactions">): string[] {
+  return c.reactions
+    .filter((r) => {
+      const code = r.codedTerm?.code?.trim();
+      return !code || code === "AI-SUGGESTED";
+    })
+    .map((r) => r.reportedTerm);
+}
+
+export const CAUSALITY_LABELS: Record<CausalityCategory, string> = {
+  CERTAIN: "Certain",
+  PROBABLE: "Probable / likely",
+  POSSIBLE: "Possible",
+  UNLIKELY: "Unlikely",
+  CONDITIONAL: "Conditional / unclassified",
+  UNASSESSABLE: "Unassessable / unclassifiable",
+};
+
+export interface CausalityPair {
+  product: string;
+  reaction: string;
+}
+
+/** Every distinct suspect drug and reaction that needs a causality judgement. */
+export function causalityPairs(
+  c: Pick<CaseDetail, "suspectProducts" | "reactions">,
+): CausalityPair[] {
+  const pairs = new Map<string, CausalityPair>();
+  for (const p of c.suspectProducts)
+    for (const r of c.reactions) {
+      const pair = { product: p.reportedName ?? "", reaction: r.reportedTerm ?? "" };
+      pairs.set(JSON.stringify(pair), pair);
+    }
+  return [...pairs.values()];
+}
+
+export function causalityFor(
+  c: Pick<CaseDetail, "causality">,
+  pair: CausalityPair,
+): CausalityRecord | undefined {
+  return c.causality?.find((a) => a.product === pair.product && a.reaction === pair.reaction);
+}
+
+/** Pairs still to assess. The database applies the same rule
+ *  (case_causality_assessed) when a case leaves Review. */
+export function unassessedPairs(
+  c: Pick<CaseDetail, "suspectProducts" | "reactions" | "causality">,
+): CausalityPair[] {
+  return causalityPairs(c).filter((pair) => !causalityFor(c, pair));
+}
+
 export const cases = {
   list: async (filters: CaseFilters = {}): Promise<CaseSummary[]> => {
     const rows = await allCases();
@@ -259,7 +339,7 @@ export const cases = {
   get: async (caseId: string): Promise<CaseDetail> => {
     const { data, error } = await supabase
       .from("pv_cases")
-      .select("data")
+      .select("data,updated_at")
       .eq("id", caseId)
       .maybeSingle();
     if (error) throw new Error(error.message);
@@ -268,6 +348,7 @@ export const cases = {
     const { data: fus } = await supabase.from("pv_follow_ups").select("data").eq("case_id", caseId);
     return {
       ...detail,
+      version: data.updated_at,
       followUpRequests: (fus ?? []).map((r) => r.data as unknown as FollowUpRequest),
     };
   },
@@ -307,22 +388,21 @@ export const cases = {
     return { caseId, workflowStep: "INTAKE" };
   },
 
+  /** Moves a case one step on. Closing goes through `close` instead. */
   advanceWorkflow: async (
     caseId: string,
+    from: WorkflowStep,
     step: WorkflowStep,
     reason: string,
   ): Promise<CaseDetail> => {
     const detail = await cases.get(caseId);
+    if (detail.workflowStep !== from) throw new Error(CASE_CHANGED);
     const next: CaseDetail = {
       ...detail,
       workflowStep: step,
       workflowState: stepStates(step),
     };
-    const { error } = await supabase
-      .from("pv_cases")
-      .update({ data: toJson(next), updated_at: new Date().toISOString() })
-      .eq("id", caseId);
-    if (error) throw new Error(error.message);
+    const version = await saveCase(next);
     await recordAudit({
       action: "WORKFLOW_ADVANCED",
       entity: "Case",
@@ -331,7 +411,46 @@ export const cases = {
       newValue: step,
       reason,
     });
-    return next;
+    return { ...next, version };
+  },
+
+  /** Closes a case. The database checks the manager's password and writes
+   *  the audit entry, so neither depends on the browser. */
+  close: async (caseId: string, reason: string, password: string): Promise<void> => {
+    const { data, error } = await supabase.rpc("pv_close_case", {
+      p_case: caseId,
+      p_reason: reason,
+      p_password: password,
+    });
+    if (error) throw new Error(error.message);
+    const result = (data as { status?: string } | null)?.status;
+    if (result === "CLOSED") return;
+    throw new Error(
+      result === "TOO_MANY_ATTEMPTS"
+        ? "Too many incorrect passwords. Wait 15 minutes, then try again. The case was not closed."
+        : "Incorrect password — the case was not closed.",
+    );
+  },
+
+  /** Records one WHO-UMC judgement. The database checks the role and step,
+   *  names the assessor and writes the audit event. */
+  assessCausality: async (
+    caseId: string,
+    pair: CausalityPair,
+    category: CausalityCategory,
+    rationale: string,
+    openedVersion: string | undefined,
+  ): Promise<void> => {
+    if (!openedVersion) throw new Error(CASE_CHANGED);
+    const { error } = await supabase.rpc("pv_assess_causality", {
+      p_case: caseId,
+      p_product: pair.product,
+      p_reaction: pair.reaction,
+      p_category: category,
+      p_rationale: rationale,
+      p_version: openedVersion,
+    });
+    if (error) throw new Error(error.message);
   },
 
   /**
@@ -506,16 +625,23 @@ export const cases = {
       narrative: string;
     },
     reason: string,
+    openedVersion?: string,
   ): Promise<CaseDetail> => {
     const detail = await cases.get(caseId);
+    assertCurrent(detail, openedVersion);
     const updatedProduct = {
       ...(detail.suspectProducts[0] ?? { reportedName: "" }),
       ...patch.product,
     };
+    // A dictionary code belongs to the words it was accepted for.
+    if (updatedProduct.reportedName !== detail.suspectProducts[0]?.reportedName)
+      updatedProduct.codedTerm = null;
     const updatedReaction = {
       ...(detail.reactions[0] ?? { reportedTerm: "", outcome: "UNKNOWN" as const }),
       ...patch.reaction,
     };
+    if (updatedReaction.reportedTerm !== detail.reactions[0]?.reportedTerm)
+      updatedReaction.codedTerm = null;
     const next: CaseDetail = {
       ...detail,
       patient: { ...detail.patient, ...patch.patient },
@@ -528,11 +654,9 @@ export const cases = {
       workflowStep: "INTAKE",
       workflowState: stepStates("INTAKE"),
     };
-    const { error } = await supabase
-      .from("pv_cases")
-      .update({ data: toJson(next), updated_at: new Date().toISOString() })
-      .eq("id", caseId);
-    if (error) throw new Error(error.message);
+    // The facts changed, so causality is judged again at the next Review.
+    delete next.causality;
+    const version = await saveCase(next);
     await recordAudit({
       action: "CASE_UPDATED_RESUBMITTED",
       entity: "Case",
@@ -541,7 +665,7 @@ export const cases = {
       newValue: "INTAKE",
       reason,
     });
-    return next;
+    return { ...next, version };
   },
 
   /**
@@ -571,11 +695,7 @@ export const cases = {
       ...detail,
       holderForwards: [...(detail.holderForwards ?? []), forward],
     };
-    const { error } = await supabase
-      .from("pv_cases")
-      .update({ data: toJson(next), updated_at: new Date().toISOString() })
-      .eq("id", caseId);
-    if (error) throw new Error(error.message);
+    const version = await saveCase(next);
     await recordAudit({
       action: "CASE_FORWARDED_TO_HOLDER",
       entity: "Case",
@@ -584,18 +704,19 @@ export const cases = {
       reason:
         forward.note ?? "Third-party product report passed to its marketing authorisation holder",
     });
-    return next;
+    return { ...next, version };
   },
 
   /** Replaces the narrative only; the workflow step is unchanged. */
-  updateNarrative: async (caseId: string, narrative: string): Promise<CaseDetail> => {
+  updateNarrative: async (
+    caseId: string,
+    narrative: string,
+    openedVersion?: string,
+  ): Promise<CaseDetail> => {
     const detail = await cases.get(caseId);
+    assertCurrent(detail, openedVersion);
     const next: CaseDetail = { ...detail, narrative };
-    const { error } = await supabase
-      .from("pv_cases")
-      .update({ data: toJson(next), updated_at: new Date().toISOString() })
-      .eq("id", caseId);
-    if (error) throw new Error(error.message);
+    const version = await saveCase(next);
     await recordAudit({
       action: "CASE_NARRATIVE_UPDATED",
       entity: "Case",
@@ -603,20 +724,18 @@ export const cases = {
       previousValue: detail.narrative || "(empty)",
       newValue: narrative,
     });
-    return next;
+    return { ...next, version };
   },
 
   updateDynamicFields: async (
     caseId: string,
     dynamicFields: DynamicField[],
+    openedVersion?: string,
   ): Promise<CaseDetail> => {
     const detail = await cases.get(caseId);
+    assertCurrent(detail, openedVersion);
     const next: CaseDetail = { ...detail, dynamicFields };
-    const { error } = await supabase
-      .from("pv_cases")
-      .update({ data: toJson(next), updated_at: new Date().toISOString() })
-      .eq("id", caseId);
-    if (error) throw new Error(error.message);
+    const version = await saveCase(next);
     await recordAudit({
       action: "CASE_DYNAMIC_FIELDS_UPDATED",
       entity: "Case",
@@ -624,6 +743,6 @@ export const cases = {
       previousValue: `${detail.dynamicFields?.length ?? 0} field(s)`,
       newValue: `${dynamicFields.length} field(s)`,
     });
-    return next;
+    return { ...next, version };
   },
 };

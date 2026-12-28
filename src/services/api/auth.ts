@@ -60,16 +60,35 @@ export interface AuthResponse {
   };
 }
 
+/** The account exists but its email address has to be confirmed first. */
+export interface ConfirmationRequired {
+  confirmation_required: true;
+  email: string;
+}
+
+export const needsConfirmation = (
+  r: AuthResponse | ConfirmationRequired,
+): r is ConfirmationRequired => "confirmation_required" in r;
+
 export const auth = {
   /**
    * Sign up with email and password
    * Creates a new organization for the first user (PV_MANAGER role)
    */
-  async signup(request: SignupRequest): Promise<AuthResponse> {
-    const response = await apiRequest<AuthResponse>("/api/auth/signup", {
-      method: "POST",
-      body: request,
-    });
+  async signup(request: SignupRequest): Promise<AuthResponse | ConfirmationRequired> {
+    let response: AuthResponse | ConfirmationRequired;
+    try {
+      response = await apiRequest<AuthResponse | ConfirmationRequired>("/api/auth/signup", {
+        method: "POST",
+        body: request,
+      });
+    } catch (err) {
+      // The backend's sentence, not "POST /api/auth/signup failed (400)".
+      const detail =
+        err instanceof ApiError ? (err.detail as { detail?: unknown } | null)?.detail : undefined;
+      throw typeof detail === "string" ? new Error(detail) : err;
+    }
+    if (needsConfirmation(response)) return response;
     // Store token on signup
     if (response?.access_token) {
       setStoredToken(response.access_token);

@@ -7,7 +7,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { auth as apiAuth, type AuthResponse } from "@/services/api/auth";
+import { auth as apiAuth, needsConfirmation, type AuthResponse } from "@/services/api/auth";
 import { getStoredToken, setStoredToken, isApiConfigured } from "@/services/api/client";
 import { supabase, verificationClient } from "@/integrations/supabase/client";
 
@@ -288,7 +288,13 @@ interface AuthState {
    *  where to send them, and whether they came in through the right
    *  door — context state is not readable synchronously here. */
   signIn: (email: string, password: string, mockRole?: Role) => Promise<CurrentUser>;
-  signUp: (email: string, password: string, name: string, opts: SignUpOptions) => Promise<void>;
+  /** Says whether the person must confirm their email before signing in. */
+  signUp: (
+    email: string,
+    password: string,
+    name: string,
+    opts: SignUpOptions,
+  ) => Promise<{ confirmationRequired: boolean }>;
   signOut: () => void;
   can: (permission: Permission) => boolean;
   /** Re-checks the current user's password against the real backend
@@ -685,6 +691,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             ? { organization_name: opts.orgName }
             : { org_code: opts.orgCode, role: opts.role }),
         });
+        if (needsConfirmation(response)) return { confirmationRequired: true };
         await syncSupabaseSession(response);
         const currentUser = buildCurrentUser(response);
         window.localStorage.setItem(STORAGE_KEY, JSON.stringify(currentUser));
@@ -715,6 +722,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setUser(next);
         setStatus("authenticated");
       }
+      return { confirmationRequired: false };
     },
     [],
   );

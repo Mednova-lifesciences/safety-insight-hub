@@ -1371,6 +1371,21 @@ export type Database = {
         Args: { p_document_id: string; p_version_id: string };
         Returns: undefined;
       };
+      pv_assess_causality: {
+        Args: {
+          p_case: string;
+          p_product: string;
+          p_reaction: string;
+          p_category: string;
+          p_rationale: string;
+          p_version: string;
+        };
+        Returns: undefined;
+      };
+      pv_close_case: {
+        Args: { p_case: string; p_reason: string; p_password: string };
+        Returns: Json;
+      };
       pv_create_case: { Args: { p_data: Json }; Returns: string };
       pv_find_drug_terms: {
         Args: { p_name: string };

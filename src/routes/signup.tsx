@@ -2,7 +2,7 @@ import { AuthLayout } from "@/components/pv/auth-layout";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { toast } from "sonner";
-import { Building2, Copy, KeyRound, ShieldCheck, UserPlus } from "lucide-react";
+import { Building2, Copy, KeyRound, MailCheck, ShieldCheck, UserPlus } from "lucide-react";
 import { ROLE_LABELS, useAuth, useCurrentUser } from "@/lib/auth";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -52,6 +52,7 @@ function SignupPage() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [justCreatedOrg, setJustCreatedOrg] = useState(false);
+  const [confirmEmail, setConfirmEmail] = useState<string | null>(null);
 
   const user = useCurrentUser();
 
@@ -60,7 +61,7 @@ function SignupPage() {
     setError(null);
     setSubmitting(true);
     try {
-      await signUp(
+      const { confirmationRequired } = await signUp(
         email.trim(),
         password,
         name.trim(),
@@ -68,7 +69,9 @@ function SignupPage() {
           ? { mode, orgName: orgName.trim() }
           : { mode, orgCode: orgCode.trim(), role: "FIELD_ASSOCIATE" },
       );
-      if (mode === "CREATE_ORG") {
+      if (confirmationRequired) {
+        setConfirmEmail(email.trim());
+      } else if (mode === "CREATE_ORG") {
         setJustCreatedOrg(true);
       } else {
         navigate({ to: "/dashboard", replace: true });
@@ -78,6 +81,29 @@ function SignupPage() {
     } finally {
       setSubmitting(false);
     }
+  }
+
+  if (confirmEmail) {
+    return (
+      <AuthLayout>
+        <div className="space-y-3" role="status">
+          <MailCheck className="size-8 text-primary" />
+          <h1 className="text-lg font-semibold">Check your email</h1>
+          <p className="text-sm text-muted-foreground">
+            We sent a confirmation link to{" "}
+            <span className="font-medium text-foreground">{confirmEmail}</span>. Open it, then sign
+            in with the password you just chose.
+          </p>
+          <p className="text-sm text-muted-foreground">
+            Nothing there? Check your spam folder. If you already have an account with this address,
+            sign in instead, or use “Forgot password?” on the sign-in page.
+          </p>
+          <Button asChild className="w-full">
+            <Link to="/auth">Go to sign in</Link>
+          </Button>
+        </div>
+      </AuthLayout>
+    );
   }
 
   if (justCreatedOrg && user) {

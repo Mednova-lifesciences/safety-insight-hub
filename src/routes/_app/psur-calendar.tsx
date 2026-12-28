@@ -15,6 +15,7 @@ import {
 import { PermissionGate } from "@/components/pv/permission-gate";
 import { PageHeader, Paged, QueryBoundary, Section, StatusPill } from "@/components/pv/primitives";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -50,6 +51,12 @@ import {
   type CalendarEntry,
   type CalendarStatus,
 } from "@/services/psur/own-brand-calendar";
+import {
+  MIN_OUTSIDE_REASON,
+  draftForPeriod,
+  draftProblem,
+  submissionBlock,
+} from "@/services/psur/submission-readiness";
 import type { CaseSummary } from "@/types/pv";
 import { ProductDocumentsButton } from "@/components/pv/product-documents-dialog";
 import { supabase } from "@/integrations/supabase/client";
@@ -295,15 +302,20 @@ function ScheduleDialog({ drug, onSaved }: { drug: CatalogDrug; onSaved: () => v
 
 function RecordSubmissionDialog({
   entry,
+  drafts,
   onSaved,
 }: {
   entry: CalendarEntry & { nextDlp: string };
+  drafts: PsurDraft[];
   onSaved: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [submittedOn, setSubmittedOn] = useState(todayIso());
+  const [outside, setOutside] = useState({ confirmed: false, reason: "" });
   const { drug, nextDlp } = entry;
+  const problem = draftProblem(draftForPeriod(drafts, drug.id, nextDlp));
+  const blocked = submissionBlock(problem, outside);
 
   async function save() {
     if (!submittedOn || submittedOn > todayIso() || submittedOn < nextDlp) {
@@ -312,6 +324,10 @@ function RecordSubmissionDialog({
     }
     setSaving(true);
     try {
+      // The drafts on this page may be old; decide on the current ones.
+      const current = draftProblem(draftForPeriod(await psurDrafts.list(), drug.id, nextDlp));
+      const stillBlocked = submissionBlock(current, outside);
+      if (stillBlocked) throw new Error(stillBlocked);
       const psur = { ...drug.psur, lastDlp: nextDlp, lastSubmittedOn: submittedOn };
       if (entry.fromManualPeriod) {
         delete psur.intervalMonths;
@@ -324,7 +340,9 @@ function RecordSubmissionDialog({
           action: "PSUR_SUBMISSION_RECORDED",
           previousValue: `last DLP ${drug.psur?.lastDlp ?? "—"}`,
           newValue: `PSUR with DLP ${nextDlp} submitted ${submittedOn}`,
-          reason: `PSUR for ${drug.name} recorded as submitted`,
+          reason: current
+            ? `Prepared outside PV Assist: ${outside.reason.trim()}`
+            : `PSUR for ${drug.name} recorded as submitted`,
         },
       );
       toast.success(`Recorded: ${drug.name} PSUR (DLP ${nextDlp}) submitted.`);
@@ -365,8 +383,34 @@ function RecordSubmissionDialog({
             onChange={(e) => setSubmittedOn(e.target.value)}
           />
         </div>
+        {problem ? (
+          <div className="space-y-3 rounded-md border border-warning/40 bg-warning-soft p-3 text-sm">
+            <p role="status">{problem}</p>
+            <label className="flex items-start gap-2">
+              <Checkbox
+                checked={outside.confirmed}
+                onCheckedChange={(v) => setOutside((o) => ({ ...o, confirmed: v === true }))}
+              />
+              <span>This PSUR was prepared outside PV Assist and has been submitted.</span>
+            </label>
+            {outside.confirmed ? (
+              <div className="space-y-1.5">
+                <Label htmlFor="outsideReason">
+                  How it was prepared and where the submitted copy is kept
+                </Label>
+                <Input
+                  id="outsideReason"
+                  value={outside.reason}
+                  minLength={MIN_OUTSIDE_REASON}
+                  onChange={(e) => setOutside((o) => ({ ...o, reason: e.target.value }))}
+                />
+                <p className="text-xs text-muted-foreground">Recorded in the audit trail.</p>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
         <DialogFooter>
-          <Button onClick={save} disabled={saving}>
+          <Button onClick={save} disabled={saving || blocked !== null}>
             {saving ? "Saving…" : "Record submission"}
           </Button>
         </DialogFooter>
@@ -472,7 +516,7 @@ function CalendarTable({
                     <td className="px-3 py-2">
                       <p className="font-medium">{e.drug.name}</p>
                       {e.drug.psurScheduleSource === "ILLUSTRATIVE" ? (
-                        <p className="text-xs font-medium text-warning-foreground">
+                        <p className="text-xs font-medium text-warning">
                           Illustrative demo schedule — verify before use
                         </p>
                       ) : null}
@@ -536,6 +580,7 @@ function CalendarTable({
                         {canRecord && e.nextDlp && e.nextDlp <= today ? (
                           <RecordSubmissionDialog
                             entry={e as CalendarEntry & { nextDlp: string }}
+                            drafts={drafts}
                             onSaved={onSaved}
                           />
                         ) : null}
@@ -665,7 +710,7 @@ function PsurCalendarPage() {
                   onSaved={refresh}
                 />
                 {entries.some((entry) => entry.drug.psurScheduleSource === "ILLUSTRATIVE") ? (
-                  <p className="rounded-md border border-warning/40 bg-warning-soft px-4 py-3 text-sm text-warning-foreground">
+                  <p className="rounded-md border border-warning/40 bg-warning-soft px-4 py-3 text-sm text-warning">
                     Illustrative demo schedules are shown for presentation only. Confirm each
                     product&apos;s IBD, interval, and prior DLP before using these dates for
                     regulatory work.
