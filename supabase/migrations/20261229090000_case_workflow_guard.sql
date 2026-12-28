@@ -44,6 +44,11 @@ begin
   -- corrected case is judged again.
   if new_step='INTAKE' then new.data:=new.data-'causality'; end if;
   if auth.uid() is null then return new; end if;
+  -- The closing and assessing flags below are matched on the case id.
+  if coalesce(btrim(new.id),'')='' then
+    raise exception 'A case needs an id.' using errcode='23514'; end if;
+  if tg_op='UPDATE' and new.id is distinct from old.id then
+    raise exception 'A case id cannot be changed.' using errcode='42501'; end if;
 
   if tg_op='INSERT' then
     if new_step<>'INTAKE' then
@@ -54,7 +59,7 @@ begin
   old_step:=coalesce(old.data->>'workflowStep','INTAKE');
   -- Set only by pv_assess_causality, for this transaction and this case.
   if new_step<>'INTAKE' and new.data->'causality' is distinct from old.data->'causality'
-      and coalesce(current_setting('pv.assessing_case',true),'')<>new.id then
+      and nullif(current_setting('pv.assessing_case',true),'') is distinct from old.id then
     raise exception 'Causality is recorded through the assessment form.' using errcode='42501'; end if;
   if new_step=old_step then return new; end if;
   o:=array_position(steps,old_step); n:=array_position(steps,new_step);
@@ -81,7 +86,7 @@ begin
   if n>array_position(steps,'REVIEW') and not public.case_causality_assessed(new.data) then
     raise exception 'Assess causality for every suspect drug and reaction before moving this case past Review.' using errcode='23514'; end if;
   -- Set only by pv_close_case, for this transaction and this case.
-  if new_step='CLOSED' and coalesce(current_setting('pv.closing_case',true),'')<>new.id then
+  if new_step='CLOSED' and nullif(current_setting('pv.closing_case',true),'') is distinct from old.id then
     raise exception 'Closing a case requires the manager''s password.' using errcode='42501'; end if;
   return new;
 end $$;

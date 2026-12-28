@@ -143,6 +143,25 @@ await assert.rejects(
   /start at Intake/,
 );
 
+// The id cannot be changed or blanked to match an unset closing or assessing flag.
+key = await seed("REGULATORY_READY");
+await as(2);
+for (const patch of ['{"workflowStep":"CLOSED"}', '{"causality":[]}'])
+  for (const newId of ["", "renamed"])
+    await assert.rejects(
+      db.query("update pv_cases set id=$2,data=data||$3::jsonb where id=$1", [key, newId, patch]),
+      /needs an id|id cannot be changed/,
+    );
+await as(1);
+await assert.rejects(
+  db.query("update pv_cases set id='',data=data||'{\"workflowStep\":\"CLOSED\"}' where id=$1", [key]),
+  /needs an id|id cannot be changed/,
+);
+await assert.rejects(
+  db.query("insert into pv_cases(id,data) values('','{\"workflowStep\":\"INTAKE\"}')"),
+  /needs an id/,
+);
+
 // Each write changes the version, so a stale save matches no row.
 key = await seed("INTAKE");
 await as(2);
