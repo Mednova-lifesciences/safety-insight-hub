@@ -3,6 +3,7 @@ import type { ApprovedExternalEvidence, PsurDraft } from "./drafts";
 import type { DraftSectionId } from "./template";
 
 const TECHNICAL = /\b(surfactants?|cataly\w*|soil|wastewater|demulsif\w*|nanofiber\w*|fabrication|electrolyte|concrete|fertiliz\w*|quantum|corrosion|dust|hydrogen evolution)\b/i;
+const BARE_SALT = /^(?:(?:di)?hydrochloride|hydrobromide|besylate|besilate|mesylate|mesilate|maleate|fumarate|tartrate|succinate|phosphate|sulfate|sulphate|acetate|citrate|nitrate|sodium|potassium|calcium|magnesium|\w*hydrate)$/i;
 const CLINICAL = /\b(patients?|clinical trial|human subjects|drug safety|adverse reactions?|poisoning|occupational exposure|toxicity in humans)\b/i;
 
 /** Also screens historical runs created before backend relevance filtering was enabled. */
@@ -20,6 +21,8 @@ export function isScreenableEvidence(record: EvidenceRecord): boolean {
       !isCentralApproval(record) && !record.signal_id && !record.signal_reference) {
     const reason = record.match_reason?.match(/(?:active substance|ingredient)s? matched:\s*([^.]*)/i)?.[1];
     const identifiers = (reason || record.matched_identifier || "").split(/[,;]+/).map(term => term.trim().toLowerCase().replace(/\s+(hydrochloride|hydrobromide)$/, "")).filter(term => term.length >= 4);
+    // Runs saved before salts were ignored matched other medicines on "Hydrochloride" alone.
+    if (identifiers.length && identifiers.every(term => BARE_SALT.test(term))) return false;
     if (identifiers.length && !identifiers.some(term => record.title.toLowerCase().includes(term)) &&
         !/\b(overdose|toxic\w*|poison\w*|antihistamin\w*|adverse|misuse|drug safety|drug utilization|drug utilisation|pharmacovigilance)\b/i.test(record.title)) return false;
   }

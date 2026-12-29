@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import html
 import logging
 import re
 import uuid
@@ -16,7 +17,7 @@ from pydantic import BaseModel, Field, HttpUrl
 
 from ..dependencies import AuthenticatedUser, get_current_user
 from ..db import get_supabase_client
-from ..product_search import (build_product_search_query, classify_product_match, load_product_search_profile, is_device_profile, qualified_search_terms)
+from ..product_search import (build_product_search_query, classify_product_match, load_product_search_profile, is_device_profile, product_brands, product_ingredients, qualified_search_terms)
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -165,9 +166,54 @@ def _query_term(product: str, synonyms: list[str]) -> str:
     return " OR ".join(f'"{term}"' if " " in term else term for term in unique)
 
 
-async def _pubmed_search(product: str, synonyms: list[str], from_date: Optional[str], to_date: Optional[str]) -> tuple[list[EvidenceRecord], SyncSourceStatus]:
+_SAFETY_TITLE_WORDS = ("adverse","safety","toxicity","toxic","overdose","poisoning","side effects","induced","associated","hypersensitivity","pharmacovigilance")
+
+
+def _literature_query(brands: list[str], ingredients: list[str], field: str) -> str:
+    """Articles about the substance, not every article that mentions it.
+
+    Only the newest records are retrieved, so passing mentions would crowd out
+    the relevant ones: the substance must be in the title, or in the abstract of
+    an article whose title is about safety. A brand counts in a title, or
+    beside its substance; alone in an abstract it is often an ordinary word.
+    """
+    def quoted(terms: list[str]) -> list[str]:
+        return ['"' + term.replace('"', "") + '"' for term in terms]
+    pubmed = field == "pubmed"
+    def title(terms: list[str]) -> str:
+        return "(" + " OR ".join(f"{t}[Title]" if pubmed else f"TITLE:{t}" for t in quoted(terms)) + ")"
+    def abstract(terms: list[str]) -> str:
+        return "(" + " OR ".join(f"{t}[Title/Abstract]" if pubmed else f"TITLE_ABS:{t}" for t in quoted(terms)) + ")"
+    parts = [title(ingredients), f"({abstract(ingredients)} AND {title(list(_SAFETY_TITLE_WORDS))})"]
+    if brands:
+        parts.append(f"({abstract(brands)} AND {abstract(ingredients)})")
+    return " OR ".join(parts)
+
+
+_MARKUP = re.compile(r"</?(?:i|b|u|em|strong|sub|sup|span|p|br|sc|h[1-6]|jats:[a-z-]+)(?:\s[^<>]*)?/?>", re.I)
+
+
+def _plain_text(value: Optional[str]) -> Optional[str]:
+    """Europe PMC returns formatting tags, sometimes escaped, inside titles."""
+    if not value:
+        return value
+    return re.sub(r"\s+", " ", _MARKUP.sub("", html.unescape(html.unescape(value)))).strip()
+
+
+def _limited(found: object, returned: int) -> Optional[str]:
+    """Says so when a source holds more matches than were retrieved."""
+    try:
+        total = int(str(found))
+    except ValueError:
+        return None
+    if total <= returned:
+        return None
+    return f"{total} records match; only {returned} were retrieved. Use a shorter date range to see the rest."
+
+
+async def _pubmed_search(product: str, synonyms: list[str], from_date: Optional[str], to_date: Optional[str], *, query: Optional[str] = None) -> tuple[list[EvidenceRecord], SyncSourceStatus]:
     started = datetime.now(timezone.utc).isoformat()
-    term = " OR ".join(f'"{term}"[Title/Abstract]' for term in qualified_search_terms([product, *synonyms])) or _query_term(product, synonyms)
+    term = query or " OR ".join(f'"{term}"[Title/Abstract]' for term in qualified_search_terms([product, *synonyms])) or _query_term(product, synonyms)
     params: dict[str, str] = {
         "db": "pubmed",
         "term": term,
@@ -186,7 +232,8 @@ async def _pubmed_search(product: str, synonyms: list[str], from_date: Optional[
         async with httpx.AsyncClient(timeout=SOURCE_HTTP_TIMEOUT, headers=headers) as client:
             search = await client.get("https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi", params=params)
             search.raise_for_status()
-            ids = search.json().get("esearchresult", {}).get("idlist", [])
+            found = search.json().get("esearchresult", {})
+            ids = found.get("idlist", [])
             if not ids:
                 return [], SyncSourceStatus(source="PubMed", status="OPERATIONAL", last_successful_retrieval=datetime.now(timezone.utc).isoformat(), records_retrieved=0, new_records=0)
             fetch = await client.get(
@@ -256,7 +303,7 @@ async def _pubmed_search(product: str, synonyms: list[str], from_date: Optional[
                 extraction_status="ABSTRACT_AVAILABLE" if abstract else "METADATA_ONLY",
                 duplicate_fingerprint=_fingerprint("PubMed", pmid or None, url, title),
             ))
-        return records, SyncSourceStatus(source="PubMed", status="OPERATIONAL", last_successful_retrieval=retrieved, records_retrieved=len(records), new_records=len(records))
+        return records, SyncSourceStatus(source="PubMed", status="OPERATIONAL", last_successful_retrieval=retrieved, records_retrieved=len(records), new_records=len(records), message=_limited(found.get("count"), len(ids)))
     except httpx.HTTPError as exc:
         logger.warning("PubMed retrieval failed: %s", exc)
         return [], SyncSourceStatus(source="PubMed", status="TEMPORARILY_UNAVAILABLE", last_successful_retrieval=None, records_retrieved=0, message="PubMed could not be reached; no records were retrieved.")
@@ -266,8 +313,8 @@ async def _pubmed_search(product: str, synonyms: list[str], from_date: Optional[
 
 
 async def _europepmc_search(product: str, synonyms: list[str], from_date: Optional[str], to_date: Optional[str],
-                            *, timeout: httpx.Timeout = SOURCE_HTTP_TIMEOUT) -> tuple[list[EvidenceRecord], SyncSourceStatus]:
-    term = _query_term(product, synonyms)
+                            *, timeout: httpx.Timeout = SOURCE_HTTP_TIMEOUT, query: Optional[str] = None) -> tuple[list[EvidenceRecord], SyncSourceStatus]:
+    term = query or _query_term(product, synonyms)
     query = term
     if from_date or to_date:
         first = from_date or "2000-01-01"
@@ -290,6 +337,8 @@ async def _europepmc_search(product: str, synonyms: list[str], from_date: Option
             url = item.get("fullTextUrlList", {}).get("fullTextUrl", [{}])[0].get("url") if item.get("fullTextUrlList") else None
             url = url or (f"https://europepmc.org/article/MED/{pmid}" if pmid else (f"https://europepmc.org/article/PMC/{pmcid}" if pmcid else "https://europepmc.org/"))
             fingerprint = _fingerprint("EuropePMC", pmid or pmcid or None, url, title)
+            title = _plain_text(title) or title
+            abstract = _plain_text(abstract)
             records.append(EvidenceRecord(
                 internal_id=f"europepmc:{pmid or pmcid or fingerprint}",
                 source_name="Europe PMC",
@@ -315,7 +364,7 @@ async def _europepmc_search(product: str, synonyms: list[str], from_date: Option
                 extraction_status="FULL_TEXT_AVAILABLE" if pmcid else ("ABSTRACT_AVAILABLE" if abstract else "METADATA_ONLY"),
                 duplicate_fingerprint=fingerprint,
             ))
-        return records, SyncSourceStatus(source="Europe PMC", status="OPERATIONAL", last_successful_retrieval=retrieved, records_retrieved=len(records), new_records=len(records))
+        return records, SyncSourceStatus(source="Europe PMC", status="OPERATIONAL", last_successful_retrieval=retrieved, records_retrieved=len(records), new_records=len(records), message=_limited(payload.get("hitCount"), len(records)))
     except httpx.HTTPError:
         return [], SyncSourceStatus(source="Europe PMC", status="TEMPORARILY_UNAVAILABLE", records_retrieved=0, message="Europe PMC could not be reached; no records were retrieved.")
     except Exception:
@@ -328,10 +377,13 @@ def _fda_query(product: str, synonyms: list[str], fields: list[str], date_field:
     query = " OR ".join(f'{field}:"{term.replace(chr(34), "")}"' for term in terms for field in fields)
     if not query:
         query = f'{fields[0]}:"{product.replace(chr(34), "")}"'
+    # openFDA uses only the last term of an OR list that is not in brackets, so
+    # every other ingredient of a combination product was silently dropped.
+    query = f"({query})"
     if from_date or to_date:
         start = (from_date or "1900-01-01").replace("-", "")
         end = (to_date or datetime.now(timezone.utc).date().isoformat()).replace("-", "")
-        query = f"({query}) AND {date_field}:[{start} TO {end}]"
+        query = f"{query} AND {date_field}:[{start} TO {end}]"
     return query
 
 
@@ -916,6 +968,7 @@ async def _persist_external_evidence(db, organization_id: str, product_id: Optio
             method="POST",
             data=batch,
             ignore_conflicts_on="organization_id,duplicate_fingerprint",
+            select="id,duplicate_fingerprint",
         )
         created = {row["duplicate_fingerprint"] for row in saved}
         collisions = [row["duplicate_fingerprint"] for row in batch
@@ -995,14 +1048,26 @@ async def run_monitoring(
             return qualified_search_terms([*plan.get("primaryTerms", []), *plan.get("tier2", [])])
         return effective_synonyms
 
+    # A medicine is searched by its substance. The brand alone returns other
+    # companies' products and, when it is an ordinary word, unrelated records.
+    ingredients = product_ingredients(profile_snapshot) if profile_snapshot and not is_device_profile(profile_snapshot) else []
+    brands = [
+        term for term in (product_brands(profile_snapshot) if ingredients else [])
+        if term.lower() not in {name.lower() for name in ingredients}
+    ]
+    def literature_query(field: str) -> Optional[str]:
+        return _literature_query(brands, ingredients, field) if ingredients else None
+    def substance_terms(source: str) -> tuple[str, list[str]]:
+        return (ingredients[0], ingredients[1:]) if ingredients else (effective_product, source_terms(source))
+
     europe_pmc_timeout = httpx.Timeout(30.0, connect=8.0) if background else SOURCE_HTTP_TIMEOUT
     source_searches = [
-        ("pubmed", "PubMed", lambda: _pubmed_search(effective_product, source_terms("pubmed"), request.from_date, request.to_date)),
-        ("europepmc", "Europe PMC", lambda: _europepmc_search(effective_product, source_terms("europepmc"), request.from_date, request.to_date, timeout=europe_pmc_timeout)),
-        ("openfda_drug", "FDA FAERS", lambda: _openfda_search(effective_product, source_terms("openfda_drug"), device=False, from_date=request.from_date, to_date=request.to_date)),
+        ("pubmed", "PubMed", lambda: _pubmed_search(effective_product, source_terms("pubmed"), request.from_date, request.to_date, query=literature_query("pubmed"))),
+        ("europepmc", "Europe PMC", lambda: _europepmc_search(effective_product, source_terms("europepmc"), request.from_date, request.to_date, timeout=europe_pmc_timeout, query=literature_query("europepmc"))),
+        ("openfda_drug", "FDA FAERS", lambda: _openfda_search(*substance_terms("openfda_drug"), device=False, from_date=request.from_date, to_date=request.to_date)),
         ("openfda_device", "FDA MAUDE", lambda: _openfda_search(effective_product, source_terms("openfda_device"), device=True, from_date=request.from_date, to_date=request.to_date)),
-        ("clinicaltrials", "ClinicalTrials.gov", lambda: _clinicaltrials_search(effective_product, source_terms("clinicaltrials"))),
-        ("fda_recalls", "FDA Drug Recalls", lambda: _openfda_recall_search(effective_product, source_terms("fda_recalls"), request.from_date, request.to_date)),
+        ("clinicaltrials", "ClinicalTrials.gov", lambda: _clinicaltrials_search(*substance_terms("clinicaltrials"))),
+        ("fda_recalls", "FDA Drug Recalls", lambda: _openfda_recall_search(*substance_terms("fda_recalls"), request.from_date, request.to_date)),
         ("nafdac", "NAFDAC", lambda: _nafdac_page_search(effective_product, source_terms("nafdac"))),
         ("ema", "EMA", lambda: _ema_search(effective_product, source_terms("ema"))),
         ("mhra", "MHRA", lambda: _mhra_search(effective_product, source_terms("mhra"))),

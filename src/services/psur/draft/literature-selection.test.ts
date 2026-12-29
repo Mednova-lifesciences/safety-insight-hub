@@ -68,3 +68,17 @@ describe("central decision consistency", () => {
     expect(evidenceSection({...evidence,publication_date:"20250131"},draft,"2026-12-19")).toBe("S14");
   });
 });
+
+describe("records matched on a salt name alone", () => {
+  const record = (matched: string, title: string) =>
+    ({
+      title,
+      source_type: "SCIENTIFIC_LITERATURE",
+      match_class: "STRONG_POTENTIAL",
+      match_reason: `Active substance matched: ${matched}. Requires clinical review.`,
+    }) as EvidenceRecord;
+  it("hides them from runs saved before salts were ignored", () => {
+    expect(isScreenableEvidence(record("Hydrochloride", "Mitoxantrone hydrochloride in patients"))).toBe(false);
+    expect(isScreenableEvidence(record("Cetirizine hydrochloride", "Cetirizine hydrochloride in patients"))).toBe(true);
+  });
+});

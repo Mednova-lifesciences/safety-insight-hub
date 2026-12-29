@@ -135,3 +135,23 @@ def test_fda_field_search_and_dates_and_errors():
     failure = httpx.Response(404, json={"error":{"code":"NOT_FOUND","message":"Missing endpoint"}}, request=req)
     assert _fda_failure("FDA", httpx.HTTPStatusError("404", request=req, response=no_matches)).status == "OPERATIONAL"
     assert _fda_failure("FDA", httpx.HTTPStatusError("404", request=req, response=failure)).status == "TEMPORARILY_UNAVAILABLE"
+
+
+def test_literature_query_targets_the_substance_not_passing_mentions():
+    from src.server.routes.monitoring import _literature_query
+    query = _literature_query(["Relief"], ["Ibuprofen"], "pubmed")
+    assert '"Ibuprofen"[Title]' in query
+    assert '("Relief"[Title/Abstract]) AND ("Ibuprofen"[Title/Abstract])' in query
+
+
+def test_source_markup_and_truncation_are_plain():
+    from src.server.routes.monitoring import _limited, _plain_text
+    assert _plain_text("Metformin in &lt;i&gt;nde1&lt;/i&gt; <span class=\"word\">fish</span>, p &lt; 0.05") == "Metformin in nde1 fish, p < 0.05"
+    assert _limited("3412", 25).startswith("3412 records match; only 25")
+    assert _limited("25", 25) is None
+
+
+def test_fda_query_brackets_every_term_without_a_date_range():
+    from src.server.routes.monitoring import _fda_query
+    query = _fda_query("Diphenhydramine", ["Sodium citrate"], ["product_description"], "report_date", None, None)
+    assert query == '(product_description:"Diphenhydramine" OR product_description:"Sodium citrate")'
