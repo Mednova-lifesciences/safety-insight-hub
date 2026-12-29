@@ -37,6 +37,7 @@ import {
   RegistrationsNotSetUpError,
   allAlerts,
   registrationAlerts,
+  catalogDifference,
   registrations as registrationsApi,
   validateRegistration,
   type AlertLevel,
@@ -542,9 +543,9 @@ function RegistrationsPage() {
           <>
             {hasCatalogRegistrations ? (
               <p className="rounded-md border border-info/30 bg-info/5 px-4 py-3 text-sm text-muted-foreground">
-                Catalog-derived Oxus registrations are shown because the registration register still
-                has not synced. Dates link to the source catalog record; these display-only rows are
-                read-only.
+                Rows marked “From Drug Catalog” come from the drug&apos;s catalog entry or an
+                approved document, and are counted in the alerts. To record a renewal, variation or
+                commitment, add the registration to the register.
               </p>
             ) : null}
             <Section
@@ -635,6 +636,12 @@ function RegistrationsPage() {
                                 </td>
                                 <td className="px-3 py-2 whitespace-nowrap">
                                   <ValidityPill r={r} today={today} />
+                                  {catalogDifference(r, catalogQuery.data?.data ?? []) ? (
+                                    <p className="mt-1 text-xs text-warning">
+                                      Drug Catalog has{" "}
+                                      {catalogDifference(r, catalogQuery.data?.data ?? [])}
+                                    </p>
+                                  ) : null}
                                 </td>
                                 <td className="px-3 py-2 text-xs">
                                   {r.variations.length
@@ -659,7 +666,7 @@ function RegistrationsPage() {
                                       </a>
                                     ) : (
                                       <span className="text-xs text-muted-foreground">
-                                        Catalog data
+                                        From Drug Catalog
                                       </span>
                                     )
                                   ) : (

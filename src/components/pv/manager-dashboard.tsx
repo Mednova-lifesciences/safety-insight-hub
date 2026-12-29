@@ -8,7 +8,7 @@ import { useAuth } from "@/lib/auth";
 import { cases as casesApi } from "@/services/api/cases";
 import { products as productsApi } from "@/services/api/products";
 import { qualityControl } from "@/services/api/quality-control";
-import { registrations } from "@/services/api/registrations";
+import { registrations, withCatalogRegistrations } from "@/services/api/registrations";
 import { todayIso } from "@/services/api/regulatory-clock";
 import { buildManagerDashboard, managerWeek, type ManagerDeadline, type QueueItem } from "@/services/pv-manager-dashboard";
 
@@ -103,7 +103,7 @@ export function ManagerDashboard() {
   const [deadlineView, setDeadlineView] = useState<"upcoming" | "overdue">("upcoming");
   const [limit, setLimit] = useState(8);
   const queueRef = useRef<HTMLElement>(null);
-  const model = useMemo(() => buildManagerDashboard(cases.data ?? [], catalog.data ?? [], qc.data, register.data ?? [], today),
+  const model = useMemo(() => buildManagerDashboard(cases.data ?? [], catalog.data ?? [], qc.data, withCatalogRegistrations(register.data ?? [], catalog.data ?? []), today),
     [cases.data, catalog.data, qc.data, register.data, today]);
   const sources = [
     { label: "Case register", query: cases }, { label: "Drug catalog", query: catalog },

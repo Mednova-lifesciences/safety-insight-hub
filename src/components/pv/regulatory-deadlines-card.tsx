@@ -7,6 +7,7 @@ import { demoProducts } from "@/services/demo/dataset";
 import {
   allAlerts,
   registrations as registrationsApi,
+  withCatalogRegistrations,
   type AlertLevel,
 } from "@/services/api/registrations";
 import { buildCalendar } from "@/services/psur/own-brand-calendar";
@@ -42,7 +43,10 @@ export function RegulatoryDeadlinesCard() {
   );
 
   const items: Item[] = [
-    ...allAlerts(regQuery.data ?? [], today).map((a) => ({
+    ...allAlerts(
+      withCatalogRegistrations(regQuery.data ?? [], catalogQuery.data?.data ?? []),
+      today,
+    ).map((a) => ({
       key: a.key,
       level: a.level,
       daysLeft: a.daysLeft,
