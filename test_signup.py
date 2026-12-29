@@ -138,3 +138,46 @@ def test_bad_invitation_creates_no_account(monkeypatch):
     with pytest.raises(HTTPException) as error:
         _run(monkeypatch, world, mode="JOIN_ORG", org_code="bad")
     assert "invitation" in error.value.detail and world.redeemed == []
+
+
+@pytest.mark.parametrize("password", ["123456", "12345678", "aaaaaaaa", "Password123"])
+def test_weak_password_is_refused_before_anything_is_created(monkeypatch, password):
+    world = _World({"id": "u1", "identities": [{}]})
+    with pytest.raises(HTTPException) as error:
+        _run(monkeypatch, world, password=password)
+    assert error.value.status_code == 400
+    assert not world.organizations and not world.profiles
+
+
+def _sign_in(monkeypatch, reply):
+    class _Client:
+        def __init__(self, **_):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_):
+            return False
+
+        async def post(self, *_, **__):
+            if isinstance(reply, Exception):
+                raise reply
+            return reply
+
+    monkeypatch.setattr(auth.httpx, "AsyncClient", _Client)
+    with pytest.raises(HTTPException) as error:
+        asyncio.run(auth.sign_in(auth.SignInRequest(email="a@example.com", password="x")))
+    return error.value
+
+
+def test_wrong_password_and_lost_connection_read_differently(monkeypatch):
+    wrong = _sign_in(monkeypatch, _Response(400, {"error_code": "invalid_credentials"}))
+    assert (wrong.status_code, wrong.detail) == (401, "Incorrect email or password.")
+    for reply in (auth.httpx.ConnectTimeout("x"), _Response(502, {})):
+        lost = _sign_in(monkeypatch, reply)
+        assert lost.status_code == 503
+        assert "not rejected" in lost.detail
+    assert _sign_in(monkeypatch, _Response(429, {})).status_code == 429
+    unconfirmed = _sign_in(monkeypatch, _Response(400, {"error_code": "email_not_confirmed"}))
+    assert "Confirm your email" in unconfirmed.detail

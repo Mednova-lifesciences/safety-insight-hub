@@ -7,6 +7,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { passwordProblem } from "@/lib/password-rules";
 import { auth as apiAuth, needsConfirmation, type AuthResponse } from "@/services/api/auth";
 import { getStoredToken, setStoredToken, isApiConfigured } from "@/services/api/client";
 import { supabase, verificationClient } from "@/integrations/supabase/client";
@@ -823,6 +824,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           "Passwords cannot be changed in demo mode — no backend is connected to change them on.",
         );
       }
+      const problem = passwordProblem(newPassword);
+      if (problem) throw new Error(problem);
       const ok = await verifyPassword(currentPassword);
       if (!ok) throw new Error("Current password is incorrect");
       const { error } = await supabase.auth.updateUser({ password: newPassword });

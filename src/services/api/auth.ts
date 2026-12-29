@@ -70,6 +70,18 @@ export const needsConfirmation = (
   r: AuthResponse | ConfirmationRequired,
 ): r is ConfirmationRequired => "confirmation_required" in r;
 
+/** The backend's own sentence, not "POST /api/auth/signin failed (401)". */
+function readable(err: unknown): unknown {
+  if (err instanceof ApiError) {
+    const detail = (err.detail as { detail?: unknown } | null)?.detail;
+    if (typeof detail === "string") return new Error(detail);
+    if (err.status >= 500) return new Error(UNREACHABLE);
+  }
+  // What fetch throws when there is no connection at all.
+  return err instanceof TypeError ? new Error(UNREACHABLE) : err;
+}
+const UNREACHABLE = "We couldn't reach the server. Check your connection and try again.";
+
 export const auth = {
   /**
    * Sign up with email and password
@@ -83,10 +95,7 @@ export const auth = {
         body: request,
       });
     } catch (err) {
-      // The backend's sentence, not "POST /api/auth/signup failed (400)".
-      const detail =
-        err instanceof ApiError ? (err.detail as { detail?: unknown } | null)?.detail : undefined;
-      throw typeof detail === "string" ? new Error(detail) : err;
+      throw readable(err);
     }
     if (needsConfirmation(response)) return response;
     // Store token on signup
@@ -105,6 +114,8 @@ export const auth = {
       sameOrigin: true,
       method: "POST",
       body: request,
+    }).catch((err: unknown) => {
+      throw readable(err);
     });
     // Store token on signin
     if (response?.access_token) {

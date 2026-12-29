@@ -145,6 +145,24 @@ _SIGNUP_ERRORS = {
 }
 
 
+# Kept in step with passwordProblem in src/lib/password-rules.ts.
+_COMMON_PASSWORDS = {
+    "password", "passw0rd", "password1", "password12", "password123", "qwertyui",
+    "qwertyuiop", "qwerty123", "abcd1234", "abc12345", "admin123", "welcome1",
+    "welcome123", "letmein1", "iloveyou", "changeme",
+}
+
+
+def _password_problem(password: str) -> Optional[str]:
+    if len(password) < 8:
+        return "Use a password of at least 8 characters."
+    if password.isdigit():
+        return "Use letters as well as numbers in the password."
+    if len(set(password)) == 1 or password.lower() in _COMMON_PASSWORDS:
+        return "That password is too easy to guess. Choose another."
+    return None
+
+
 def _confirmation_required(email: str) -> dict:
     """Same answer whether the account is new or the address was already
     registered, so sign-up cannot be used to find out who has an account."""
@@ -183,6 +201,8 @@ async def sign_up(request: SignUpRequest):
     org_code = (request.org_code or "").strip()
     user_id: Optional[str] = None
     created_organization_id: Optional[str] = None
+    if problem := _password_problem(request.password):
+        raise HTTPException(status_code=400, detail=problem)
 
     try:
         invite = None
@@ -288,6 +308,9 @@ async def sign_up(request: SignUpRequest):
             detail="Sign up could not be completed. Please try again.",
         ) from e
 
+_SIGN_IN_UNAVAILABLE = "Sign-in is temporarily unavailable. Your password was not rejected. Try again in a moment."
+
+
 @router.post("/signin")
 async def sign_in(request: SignInRequest):
     """
@@ -296,7 +319,7 @@ async def sign_in(request: SignInRequest):
     """
     logger.info("AUTH: signin endpoint reached")
     try:
-        async with httpx.AsyncClient() as client:
+        async with httpx.AsyncClient(timeout=20) as client:
             logger.info("AUTH: Supabase authentication attempted")
             response = await client.post(
                 f"{SUPABASE_URL}/auth/v1/token?grant_type=password",
@@ -310,6 +333,9 @@ async def sign_in(request: SignInRequest):
                 }
             )
         
+        if response.status_code >= 500:
+            logger.error("AUTH: Supabase unavailable, status=%s", response.status_code)
+            raise HTTPException(status_code=503, detail=_SIGN_IN_UNAVAILABLE)
         if response.status_code >= 400:
             error_payload = response.json()
             logger.warning(
@@ -318,10 +344,14 @@ async def sign_in(request: SignInRequest):
                 error_payload.get("error_code"),
                 error_payload.get("error"),
             )
-            error_detail = error_payload.get("error_description", "Invalid credentials")
+            if response.status_code == 429:
+                raise HTTPException(
+                    status_code=429, detail="Too many attempts. Try again in a few minutes.")
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
-                detail=error_detail
+                detail="Confirm your email address first, using the link we sent you."
+                if error_payload.get("error_code") == "email_not_confirmed"
+                else "Incorrect email or password.",
             )
         
         data = response.json()
@@ -349,11 +379,10 @@ async def sign_in(request: SignInRequest):
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"Sign in error: {str(e)}")
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Authentication failed"
-        )
+        # A dropped connection or a fault on our side says nothing about the
+        # password, so it must not read as a wrong one.
+        logger.error("Sign in error: %s", type(e).__name__)
+        raise HTTPException(status_code=503, detail=_SIGN_IN_UNAVAILABLE)
 
 @router.get("/me")
 async def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(security)):
