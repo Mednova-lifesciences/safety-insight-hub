@@ -64,13 +64,108 @@ def is_device_profile(search_profile: dict) -> bool:
     )
 
 
+# Salt and ester names. Alone they name no medicine: "Hydrochloride" matches
+# hundreds of unrelated drugs, so they are never searched or matched alone.
+_SALT_SUFFIXES = (
+    "hydrochloride", "dihydrochloride", "hydrobromide", "besylate", "besilate", "mesylate",
+    "mesilate", "tosylate", "maleate", "fumarate", "tartrate", "bitartrate", "succinate",
+    "phosphate", "diphosphate", "sulfate", "sulphate", "acetate", "citrate", "nitrate",
+    "gluconate", "lactate", "stearate", "sodium", "disodium", "potassium", "calcium",
+    "magnesium", "monohydrate", "dihydrate", "trihydrate", "hcl",
+)
+_NOT_AN_IDENTITY = {
+    *_SALT_SUFFIXES, "chloride", "bromide", "iodide", "carbonate", "bicarbonate", "oxide",
+    "hydroxide", "ammonium", "aluminium", "aluminum", "ferrous", "ferric", "zinc", "lithium",
+    "anhydrous", "hemihydrate", "salt", "base", "acid", "none", "not stated", "not applicable",
+}
+_SALT_ENDING = re.compile(r"\s+(?:" + "|".join(_SALT_SUFFIXES) + r")$", re.I)
+
+# The same substance under its international and its United States name.
+_NAME_PAIRS = (
+    ("paracetamol", "acetaminophen"), ("salbutamol", "albuterol"),
+    ("adrenaline", "epinephrine"), ("noradrenaline", "norepinephrine"),
+    ("isoprenaline", "isoproterenol"), ("glibenclamide", "glyburide"),
+    ("pethidine", "meperidine"), ("rifampicin", "rifampin"), ("aciclovir", "acyclovir"),
+    ("ciclosporin", "cyclosporine"), ("chlorphenamine", "chlorpheniramine"),
+    ("furosemide", "frusemide"), ("amoxicillin", "amoxycillin"),
+)
+_OTHER_NAME = {**dict(_NAME_PAIRS), **{b: a for a, b in _NAME_PAIRS}}
+
+
 def qualified_search_terms(values: Iterable[str | None]) -> list[str]:
     # Bare short brand acronyms match unrelated scientific/device vocabulary.
-    return [term for term in _unique(values) if len(re.sub(r"[^a-zA-Z0-9]", "", term)) >= 4]
+    return [
+        term for term in _unique(values)
+        if len(re.sub(r"[^a-zA-Z0-9]", "", term)) >= 4 and term.lower() not in _NOT_AN_IDENTITY
+    ]
+
+
+def with_base_substances(values: Iterable[str | None]) -> list[str]:
+    """Adds each substance without its salt ("Amlodipine besylate" -> "Amlodipine")
+    and its other accepted name ("Paracetamol" -> "acetaminophen")."""
+    output: list[str] = []
+    for term in _unique(values):
+        output.append(term)
+        base = term
+        while _SALT_ENDING.search(base):
+            base = _SALT_ENDING.sub("", base).strip()
+            if base.lower() not in _NOT_AN_IDENTITY:
+                output.append(base)
+        other = _OTHER_NAME.get(base.lower())
+        if other:
+            output.append(other)
+    return _unique(output)
+
+
+def product_ingredients(search_profile: dict) -> list[str]:
+    """Every name the product's active substances are searched and matched by."""
+    profile = search_profile.get("profile") or {}
+    catalog = search_profile.get("catalog") or {}
+    return qualified_search_terms(with_base_substances([
+        profile.get("inn"), profile.get("genericName"),
+        *(profile.get("activeIngredients") or []),
+        *(profile.get("combinationIngredients") or []),
+        *(profile.get("saltForms") or []),
+        *(profile.get("synonyms") or []),
+        *re.split(r"[;,]+", str(catalog.get("activeIngredient") or "")),
+    ]))
+
+
+def product_brands(search_profile: dict) -> list[str]:
+    profile = search_profile.get("profile") or {}
+    catalog = search_profile.get("catalog") or {}
+    return qualified_search_terms([
+        catalog.get("name"), profile.get("registeredName"), *(profile.get("brandNames") or []),
+    ])
 
 
 def _identity_hit(term: str, text: str) -> bool:
     return bool(re.search(r"(?<!\w)" + re.escape(term.lower()) + r"(?!\w)", text))
+
+
+def _brand_hit(term: str, text: str) -> bool:
+    """A brand is written with a capital, so "pain relief" is not the brand "Relief"."""
+    return any(
+        match.group(0) == term or not match.group(0)[0].islower()
+        for match in re.finditer(r"(?<!\w)" + re.escape(term) + r"(?!\w)", text, re.I)
+    )
+
+
+# Title-only screens. Laboratory, manufacturing and animal work about the right
+# substance stays visible but is not presented as a strong clinical match.
+_LABORATORY = re.compile(
+    r"\b(spectro\w+|\w*chromatograph\w*|u?hplc|lc-ms\w*|ftir|simultaneous (?:estimation|determination|quantification|analysis)"
+    r"|formulation|quality[- ]by[- ]design|process parameters|compression properties|eutectic|dosage form"
+    r"|machine learning model\w*|orally disintegrating|\w*nanoparticles?|niosom\w*|cubosom\w*|\w*gels?|synthesis|isolate)\b", re.I)
+_LABORATORY_BUT_RELEVANT = re.compile(
+    r"\b(impurit\w*|\w*nitroso\w*|nitrosamine\w*|ndma|genotoxic|carcinogen\w*|contaminat\w*|substandard|falsified|counterfeit"
+    r"|adverse|toxicit\w*|poison\w*|safety|bioequivalence|pharmacokinetic\w*|patients?|volunteers|participants|clinical)\b", re.I)
+_NONCLINICAL = re.compile(
+    r"\b(rats?|mice|mouse|murine|zebrafish|beagle|porcine|slice cultures|in[ -]vitro|cell lines?"
+    r"|(?:cancer|carcinoma|melanoma|tumou?r|hepg2|hela|cardiac) cells)\b", re.I)
+_VETERINARY = re.compile(
+    r"\b(veterinary|equine|horses?|colt|foal|feline|cats|canine|dogs?|bovine|cattle|calves|sows?|pigs|piglets|swine"
+    r"|poultry|broilers?|chickens|sheep|goats|feed additive)\b", re.I)
 
 
 def classify_product_match(search_profile: dict, evidence: dict) -> dict:
@@ -78,15 +173,9 @@ def classify_product_match(search_profile: dict, evidence: dict) -> dict:
     catalog = search_profile.get("catalog") or {}
     text = " ".join(str(evidence.get(field) or "") for field in ("title", "abstract", "content")).lower()
     device = is_device_profile(search_profile)
-    brands = qualified_search_terms([catalog.get("name"), profile.get("registeredName"), * (profile.get("brandNames") or [])])
-    ingredients = qualified_search_terms([
-        profile.get("inn"), profile.get("genericName"),
-        *(profile.get("activeIngredients") or []),
-        *(profile.get("combinationIngredients") or []),
-        *(profile.get("saltForms") or []),
-        *(profile.get("synonyms") or []),
-        *re.split(r"[;,]+", str(catalog.get("activeIngredient") or "")),
-    ])
+    raw_text = " ".join(str(evidence.get(field) or "") for field in ("title", "abstract", "content"))
+    brands = product_brands(search_profile)
+    ingredients = product_ingredients(search_profile)
     models = qualified_search_terms([*(profile.get("modelNumbers") or []), *(profile.get("catalogueNumbers") or [])])
     verified = qualified_search_terms([
         row.get("value") for row in search_profile.get("identifiers") or []
@@ -97,14 +186,21 @@ def classify_product_match(search_profile: dict, evidence: dict) -> dict:
         return {"matchClass": kind, "confidence": confidence, "reason": reason, "matchedIdentifier": identifier}
     if not device and "maude" in str(evidence.get("source_name") or "").lower():
         return result("IRRELEVANT", 0.0, "Device reports are not applicable to this medicinal product.")
-    for term in [*brands, *models, *verified]:
+    names = {term.lower() for term in [*brands, *ingredients]}
+    for term in [*models, *[term for term in verified if term.lower() not in names]]:
         if _identity_hit(term, text):
             return result("EXACT_PRODUCT", 0.95, f"Verified product identity matched: {term}.", term)
-    ingredients = qualified_search_terms([*ingredients, *[
-        re.sub(r"\s+(?:hydrochloride|hydrobromide)$", "", term, flags=re.I)
-        for term in ingredients if re.search(r"\s+(?:hydrochloride|hydrobromide)$", term, re.I)
-    ]])
     hits = [term for term in ingredients if _identity_hit(term, text)]
+    brand = next((term for term in brands if _brand_hit(term, raw_text)), None)
+    if brand and (device or (hits and brand.lower() not in {term.lower() for term in ingredients})):
+        return result("EXACT_PRODUCT", 0.95, f"Verified product identity matched: {brand}.", brand)
+    if brand and not hits:
+        # The same brand name can belong to another medicine, or be an ordinary word.
+        return result("RELATED_PRODUCT", 0.6, (
+            f"The name {brand} appears, but the active substance does not; it may be a different product."
+            if ingredients else
+            f"The name {brand} appears, but no active substance is recorded for this drug, so the match cannot be confirmed."
+        ), brand)
     if hits:
         # A chemical name alone is not evidence about human medicines. Preserve
         # potentially relevant pharmacological/toxicological literature for review.
@@ -122,14 +218,16 @@ def classify_product_match(search_profile: dict, evidence: dict) -> dict:
             return result("IRRELEVANT", 0.15, "Chemical name only in a non-medicinal technical context.", hits[0])
         if scientific and not clinical:
             return result("UNCERTAIN", 0.5, "Ingredient found without a clear clinical or toxicological context.", hits[0])
-        if scientific and re.search(r"\b(veterinary|equine|horse|horses|colt|foal|feline|bovine|cattle)\b", title):
+        if scientific and _VETERINARY.search(title):
             return result("UNCERTAIN", 0.4, "Veterinary report; relevance to this human medicinal product has not been established.", hits[0])
         route = str(profile.get("route") or catalog.get("route") or "").lower()
         oral_product = "oral" in route or (not route and re.search(r"\bsyrup\b", str(catalog.get("name") or "").lower()))
         if scientific and oral_product and re.search(r"\b(topical|percutaneous|dermal|transdermal|ophthalmic|skin accumulation)\b", title):
             return result("RELATED_PRODUCT", 0.6, "Ingredient matched in a different administration route; contextual evidence, not direct evidence for this oral product.", hits[0])
-        if scientific and re.search(r"\b(rats|mice|murine|beagle|porcine|slice cultures|in[ -]vitro)\b", title):
+        if scientific and _NONCLINICAL.search(title):
             return result("RELATED_PRODUCT", 0.6, "Nonclinical ingredient evidence; assess applicability before drawing conclusions about human product risk.", hits[0])
+        if scientific and _LABORATORY.search(title) and not _LABORATORY_BUT_RELEVANT.search(title):
+            return result("RELATED_PRODUCT", 0.6, "Laboratory or manufacturing study of the ingredient; contextual evidence, not clinical safety evidence.", hits[0])
         return result("STRONG_POTENTIAL", 0.82, f"Active substance matched: {', '.join(hits)}. Requires clinical review.", hits[0])
     manufacturer = str(profile.get("manufacturer") or catalog.get("holder") or "").strip()
     if manufacturer and _identity_hit(manufacturer, text):
@@ -159,10 +257,7 @@ def build_product_search_query(product_id: str, search_profile: dict, source: st
     inn = profile.get("inn") or ""
     generic_name = profile.get("genericName") or ""
     active = profile.get("activeIngredients") or re.split(r"[;,]+", str(catalog.get("activeIngredient") or ""))
-    active = _unique([*active, *[
-        re.sub(r"\s+(?:hydrochloride|hydrobromide)$", "", term, flags=re.I)
-        for term in active if re.search(r"\s+(?:hydrochloride|hydrobromide)$", term, re.I)
-    ]])
+    active = with_base_substances(active)
     salts = profile.get("saltForms") or []
     combinations = profile.get("combinationIngredients") or []
     synonyms = profile.get("synonyms") or []

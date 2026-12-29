@@ -3,6 +3,7 @@ import { newId, recordAudit, toJson } from "./db";
 import { daysBetween } from "./regulatory-clock";
 import { isMissingTable } from "./branches";
 import { fetchAllPages } from "./pagination";
+import type { CatalogDrug } from "./products";
 
 /**
  * Register of NAFDAC product registrations (pv_registrations): number,
@@ -68,6 +69,70 @@ function fromRow(row: { id: string; data: unknown }): Registration {
 
 const describe = (r: RegistrationInput) =>
   `${r.productName} ${r.registrationNumber}, expires ${r.expiryDate ?? "—"}${r.renewalSubmittedOn ? `, renewal filed ${r.renewalSubmittedOn}` : ""}`;
+
+const key = (value: string | undefined) => (value ?? "").trim().toLowerCase();
+
+const isFor = (r: Registration, drug: CatalogDrug) =>
+  r.productId ? r.productId === drug.id : key(r.productName) === key(drug.name);
+
+/**
+ * The register, plus a read-only row for each own-brand drug whose catalogue
+ * entry holds a registration number (typed in, or approved from a NAFDAC
+ * certificate) that the register does not have yet. Without it, an approved
+ * certificate would give no expiry alert. A saved entry always wins.
+ */
+export function withCatalogRegistrations(
+  saved: Registration[],
+  catalog: CatalogDrug[],
+): Registration[] {
+  const derived = catalog
+    .filter((drug) => {
+      const number = key(drug.nafdacRegistrationNumber);
+      return (
+        !!drug.ownBrand &&
+        !!number &&
+        !saved.some(
+          (r) =>
+            key(r.registrationNumber) === number || (r.status === "ACTIVE" && isFor(r, drug)),
+        )
+      );
+    })
+    .map(
+      (drug): Registration => ({
+        id: `catalog-${drug.id}`,
+        productName: drug.name,
+        productId: drug.id,
+        registrationNumber: drug.nafdacRegistrationNumber!.trim(),
+        holder: drug.holder,
+        issueDate: drug.approvalDate,
+        expiryDate: drug.expiryDate,
+        status: "ACTIVE",
+        variations: [],
+        commitments: [],
+        sourceUrl: drug.sourceUrl,
+        displaySource: "CATALOG",
+      }),
+    );
+  return derived.length
+    ? [...saved, ...derived].sort((a, b) => a.productName.localeCompare(b.productName))
+    : saved;
+}
+
+/** What the catalogue says differently from a saved entry, e.g. after a
+ *  renewed certificate was approved. Undefined when they agree. */
+export function catalogDifference(r: Registration, catalog: CatalogDrug[]): string | undefined {
+  if (r.displaySource === "CATALOG" || r.status !== "ACTIVE") return undefined;
+  const drug = catalog.find((d) => isFor(r, d));
+  if (!drug) return undefined;
+  const parts: string[] = [];
+  if (
+    drug.nafdacRegistrationNumber &&
+    key(drug.nafdacRegistrationNumber) !== key(r.registrationNumber)
+  )
+    parts.push(`number ${drug.nafdacRegistrationNumber}`);
+  if (drug.expiryDate && drug.expiryDate !== r.expiryDate) parts.push(`expiry ${drug.expiryDate}`);
+  return parts.length ? parts.join(", ") : undefined;
+}
 
 export const registrations = {
   list: async (): Promise<Registration[]> => {

@@ -224,6 +224,26 @@ export interface CaseDetail extends CaseSummary {
   reportedSeriousnessCriteria: string[];
   followUpRequests: FollowUpRequest[];
   workflowState: Record<WorkflowStep, WorkflowStepState>;
+  /** WHO-UMC judgements, one per suspect drug and reaction. Written only by
+   *  the database (pv_assess_causality) and cleared when a case is resubmitted. */
+  causality?: CausalityRecord[] | undefined;
+  /** The row's updated_at when it was read. Never stored in the case data;
+   *  a save made against an older version is refused. */
+  version?: string | undefined;
+}
+
+/** The WHO-UMC causality categories. */
+export type CausalityCategory =
+  "CERTAIN" | "PROBABLE" | "POSSIBLE" | "UNLIKELY" | "CONDITIONAL" | "UNASSESSABLE";
+
+export interface CausalityRecord {
+  /** The reported names, so changed wording needs a new assessment. */
+  product: string;
+  reaction: string;
+  category: CausalityCategory;
+  rationale: string;
+  assessedBy: string;
+  assessedAt: string;
 }
 
 export type WorkflowStepState = "COMPLETED" | "CURRENT" | "BLOCKED" | "ACTION_REQUIRED" | "PENDING";

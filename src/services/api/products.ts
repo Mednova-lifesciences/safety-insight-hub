@@ -60,6 +60,41 @@ export interface CatalogDrugInput {
   psur?: PsurSchedule | undefined;
 }
 
+const same = (a: string | undefined, b: string | undefined) => {
+  const clean = (v: string | undefined) => (v ?? "").toLowerCase().replace(/\s+/g, "");
+  // A detail one entry leaves out cannot tell the two drugs apart.
+  return !clean(a) || !clean(b) || clean(a) === clean(b);
+};
+
+/** The catalog entry `input` repeats: same name, with no different strength
+ *  or dosage form. Amoxil 250 mg and Amoxil 500 mg are separate drugs. */
+export function findDuplicateDrug<T extends Pick<CatalogDrug, "id" | "name" | "strength" | "dosageForm">>(
+  catalog: T[],
+  input: Pick<CatalogDrugInput, "name" | "strength" | "dosageForm">,
+  ownId?: string,
+): T | undefined {
+  return catalog.find(
+    (d) =>
+      d.id !== ownId &&
+      !!d.name.trim() &&
+      !!input.name.trim() &&
+      same(d.name, input.name) &&
+      same(d.strength, input.strength) &&
+      same(d.dosageForm, input.dosageForm),
+  );
+}
+
+async function refuseDuplicate(
+  input: Pick<CatalogDrugInput, "name" | "strength" | "dosageForm">,
+  ownId?: string,
+) {
+  const match = findDuplicateDrug(await products.list(), input, ownId);
+  if (match)
+    throw new Error(
+      `${[match.name, match.strength, match.dosageForm].filter(Boolean).join(" ")} is already in the catalog. Edit that entry, or enter a different strength or dosage form.`,
+    );
+}
+
 function describeHolder(d: {
   name: string;
   holder?: string | undefined;
@@ -84,6 +119,7 @@ export const products = {
   },
 
   create: async (input: CatalogDrugInput): Promise<CatalogDrug> => {
+    await refuseDuplicate(input);
     const drug: CatalogDrug = { id: newId("drug"), ...input };
     const { error } = await supabase
       .from("pv_products")
@@ -117,6 +153,13 @@ export const products = {
     const before = fromRow(existing);
     const { id: _id, ...beforeData } = before;
     const merged = { ...beforeData, ...input };
+    // Only when the identity changes, so an older duplicate can still be edited.
+    if (
+      merged.name !== before.name ||
+      merged.strength !== before.strength ||
+      merged.dosageForm !== before.dosageForm
+    )
+      await refuseDuplicate(merged, id);
     const { data: saved, error } = await supabase
       .from("pv_products")
       .update({ data: toJson(merged), updated_at: new Date().toISOString() })
@@ -139,25 +182,26 @@ export const products = {
     return { id, ...merged };
   },
 
-  /** Inserts every row not already present (case-insensitive name match),
+  /** Inserts every row not already present (see findDuplicateDrug),
    *  skipping the rest as duplicates. Returns counts for the upload
    *  summary — never throws for individual duplicate rows. */
   bulkCreate: async (
     rows: CatalogDrugInput[],
     filename: string,
   ): Promise<{ created: number; skipped: number }> => {
-    const existing = await products.list();
-    const existingNames = new Set(existing.map((d) => d.name.trim().toLowerCase()));
+    const known: Pick<CatalogDrug, "id" | "name" | "strength" | "dosageForm">[] =
+      await products.list();
     const toInsert: { id: string; data: Json }[] = [];
     let skipped = 0;
     for (const row of rows) {
       const name = row.name.trim();
-      if (!name || existingNames.has(name.toLowerCase())) {
+      if (!name || findDuplicateDrug(known, { ...row, name })) {
         skipped += 1;
         continue;
       }
-      existingNames.add(name.toLowerCase());
-      toInsert.push({ id: newId("drug"), data: toJson({ ...row, name }) });
+      const id = newId("drug");
+      known.push({ id, name, strength: row.strength, dosageForm: row.dosageForm });
+      toInsert.push({ id, data: toJson({ ...row, name }) });
     }
     if (toInsert.length > 0) {
       const { error } = await supabase.from("pv_products").insert(toInsert);

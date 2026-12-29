@@ -15,6 +15,7 @@ import {
   User,
   XCircle,
 } from "lucide-react";
+import { MIN_PASSWORD_LENGTH, passwordProblem } from "@/lib/password-rules";
 import { ROLE_LABELS, useAuth, useCurrentUser, type ProfileDetails } from "@/lib/auth";
 import { issueOrganizationInvite, revokeOrganizationInvites } from "@/services/api/organizations";
 import { whatsapp, type RequiredQuestion } from "@/services/api/whatsapp";
@@ -273,7 +274,7 @@ function ChangePasswordSection() {
   const [confirm, setConfirm] = useState("");
   const [saving, setSaving] = useState(false);
 
-  const valid = current.length > 0 && next.length >= 6 && next === confirm;
+  const valid = current.length > 0 && !passwordProblem(next) && next === confirm;
 
   return (
     <Section title="Change password" description="You'll need your current password to confirm.">
@@ -297,6 +298,9 @@ function ChangePasswordSection() {
             value={next}
             onChange={(e) => setNext(e.target.value)}
           />
+          <p className={`text-xs ${next && passwordProblem(next) ? "text-destructive" : "text-muted-foreground"}`}>
+            {(next && passwordProblem(next)) || `At least ${MIN_PASSWORD_LENGTH} characters, not only numbers.`}
+          </p>
         </div>
         <div className="space-y-1.5">
           <Label htmlFor="confirm-password">Confirm new password</Label>

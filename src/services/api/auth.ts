@@ -60,16 +60,44 @@ export interface AuthResponse {
   };
 }
 
+/** The account exists but its email address has to be confirmed first. */
+export interface ConfirmationRequired {
+  confirmation_required: true;
+  email: string;
+}
+
+export const needsConfirmation = (
+  r: AuthResponse | ConfirmationRequired,
+): r is ConfirmationRequired => "confirmation_required" in r;
+
+/** The backend's own sentence, not "POST /api/auth/signin failed (401)". */
+function readable(err: unknown): unknown {
+  if (err instanceof ApiError) {
+    const detail = (err.detail as { detail?: unknown } | null)?.detail;
+    if (typeof detail === "string") return new Error(detail);
+    if (err.status >= 500) return new Error(UNREACHABLE);
+  }
+  // What fetch throws when there is no connection at all.
+  return err instanceof TypeError ? new Error(UNREACHABLE) : err;
+}
+const UNREACHABLE = "We couldn't reach the server. Check your connection and try again.";
+
 export const auth = {
   /**
    * Sign up with email and password
    * Creates a new organization for the first user (PV_MANAGER role)
    */
-  async signup(request: SignupRequest): Promise<AuthResponse> {
-    const response = await apiRequest<AuthResponse>("/api/auth/signup", {
-      method: "POST",
-      body: request,
-    });
+  async signup(request: SignupRequest): Promise<AuthResponse | ConfirmationRequired> {
+    let response: AuthResponse | ConfirmationRequired;
+    try {
+      response = await apiRequest<AuthResponse | ConfirmationRequired>("/api/auth/signup", {
+        method: "POST",
+        body: request,
+      });
+    } catch (err) {
+      throw readable(err);
+    }
+    if (needsConfirmation(response)) return response;
     // Store token on signup
     if (response?.access_token) {
       setStoredToken(response.access_token);
@@ -86,6 +114,8 @@ export const auth = {
       sameOrigin: true,
       method: "POST",
       body: request,
+    }).catch((err: unknown) => {
+      throw readable(err);
     });
     // Store token on signin
     if (response?.access_token) {

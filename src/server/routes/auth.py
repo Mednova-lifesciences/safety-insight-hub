@@ -133,37 +133,93 @@ async def _load_profile_async(user_id: str, email: str) -> tuple[UserProfile, Op
         organization,
     )
 
+# What the person sees when Supabase refuses the account itself. Anything not
+# listed gets the generic message; Supabase's own text is never passed through.
+_SIGNUP_ERRORS = {
+    "weak_password": "Choose a stronger password.",
+    "email_address_invalid": "Enter a valid email address.",
+    "validation_failed": "Check the email address and password, then try again.",
+    "signup_disabled": "New accounts are not being accepted right now.",
+    "over_email_send_rate_limit": "Too many sign-up emails were sent recently. Try again later.",
+    "over_request_rate_limit": "Too many attempts. Try again in a few minutes.",
+}
+
+
+# Kept in step with passwordProblem in src/lib/password-rules.ts.
+_COMMON_PASSWORDS = {
+    "password", "passw0rd", "password1", "password12", "password123", "qwertyui",
+    "qwertyuiop", "qwerty123", "abcd1234", "abc12345", "admin123", "welcome1",
+    "welcome123", "letmein1", "iloveyou", "changeme",
+}
+
+
+def _password_problem(password: str) -> Optional[str]:
+    if len(password) < 8:
+        return "Use a password of at least 8 characters."
+    if password.isdigit():
+        return "Use letters as well as numbers in the password."
+    if len(set(password)) == 1 or password.lower() in _COMMON_PASSWORDS:
+        return "That password is too easy to guess. Choose another."
+    return None
+
+
+def _confirmation_required(email: str) -> dict:
+    """Same answer whether the account is new or the address was already
+    registered, so sign-up cannot be used to find out who has an account."""
+    return {"confirmation_required": True, "email": email}
+
+
+async def _undo_signup(db, user_id: str, organization_id: Optional[str]) -> None:
+    """Remove what a failed sign-up created, so the person can try again.
+    Never touches an account that has a profile."""
+    try:
+        if await db.query("profiles", filters={"id": user_id}, select="id"):
+            return
+        if organization_id:
+            await db.query("organizations", method="DELETE", filters={"id": organization_id})
+        async with httpx.AsyncClient(timeout=15) as client:
+            response = await client.delete(
+                f"{SUPABASE_URL}/auth/v1/admin/users/{user_id}",
+                headers={"apikey": SUPABASE_SERVICE_ROLE_KEY,
+                         "Authorization": f"Bearer {SUPABASE_SERVICE_ROLE_KEY}"},
+            )
+        if response.status_code >= 400:
+            logger.error("Sign up cleanup: account removal returned %s", response.status_code)
+    except Exception as e:
+        logger.error("Sign up cleanup failed: %s", type(e).__name__)
+
+
 @router.post("/signup")
 async def sign_up(request: SignUpRequest):
-    """Create a new organization or redeem an email-bound, one-use invitation."""
-    try:
-        db = get_supabase_client()
+    """Create a new organization or redeem an email-bound, one-use invitation.
 
-        if request.mode == "JOIN_ORG":
-            if not request.org_code or not request.org_code.strip():
+    The account is created first and the organization second: an account
+    Supabase refuses must not leave an ownerless organization behind."""
+    db = get_supabase_client()
+    email = request.email.strip()
+    joining = request.mode == "JOIN_ORG"
+    org_code = (request.org_code or "").strip()
+    user_id: Optional[str] = None
+    created_organization_id: Optional[str] = None
+    if problem := _password_problem(request.password):
+        raise HTTPException(status_code=400, detail=problem)
+
+    try:
+        invite = None
+        if joining:
+            if not org_code:
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
                     detail="An organization code is required to join an existing organization",
                 )
             invite = await db.query(
                 "rpc/check_organization_invite", method="POST",
-                data={"p_token": request.org_code.strip(), "p_email": request.email},
+                data={"p_token": org_code, "p_email": email},
             )
             if not invite:
                 raise HTTPException(status_code=400, detail="Invalid, expired, or already used invitation")
-            matches = await db.query("organizations", filters={"id": invite["organization_id"]}, select="id,name,slug")
-            if not matches:
-                raise HTTPException(status_code=400, detail="Invalid invitation")
-            organization = matches[0]
-            new_member_role = invite["role"]
-        else:
-            organization = await _create_organization_with_unique_codes(
-                db, request.organization_name or f"{request.email}'s Organization"
-            )
-            new_member_role = "PV_MANAGER"
 
-        async with httpx.AsyncClient() as client:
-            # Create auth user
+        async with httpx.AsyncClient(timeout=30) as client:
             auth_response = await client.post(
                 f"{SUPABASE_URL}/auth/v1/signup",
                 headers={
@@ -171,75 +227,89 @@ async def sign_up(request: SignUpRequest):
                     "Content-Type": "application/json"
                 },
                 json={
-                    "email": request.email,
+                    "email": email,
                     "password": request.password,
                     "data": {"name": request.name},
                 }
             )
 
         if auth_response.status_code >= 400:
+            try:
+                code = auth_response.json().get("error_code")
+            except ValueError:
+                code = None
+            logger.warning("Sign up refused: status=%s code=%s", auth_response.status_code, code)
+            if code in ("user_already_exists", "email_exists"):
+                return _confirmation_required(email)
             raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Failed to create user"
+                status_code=429 if auth_response.status_code == 429 else 400,
+                detail=_SIGNUP_ERRORS.get(code, "The account could not be created. Please try again."),
             )
 
+        # With email confirmation on, Supabase returns the user itself and no
+        # session. With it off, it returns a session holding the user.
         auth_data = auth_response.json()
-        user_id = auth_data.get("user", {}).get("id")
+        auth_user = auth_data.get("user") or auth_data
         access_token = auth_data.get("access_token")
+        # An address that is already registered comes back as a made-up user
+        # with no identities. Nothing was created and nothing should be.
+        if not auth_user.get("id") or auth_user.get("identities") == []:
+            return _confirmation_required(email)
+        user_id = auth_user["id"]
 
-        if not user_id:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="User creation failed"
-            )
+        # Signing up again before confirming returns the same account, which
+        # is already set up. Supabase has re-sent the link.
+        if await db.query("profiles", filters={"id": user_id}, select="id"):
+            return _confirmation_required(email)
 
-        if request.mode == "JOIN_ORG":
+        if joining:
             redeemed = await db.query(
                 "rpc/redeem_organization_invite", method="POST",
-                data={"p_token": request.org_code.strip(), "p_email": request.email,
+                data={"p_token": org_code, "p_email": email,
                       "p_user_id": user_id, "p_name": request.name},
             )
-            new_member_role = redeemed["role"]
+            role = redeemed["role"]
+            organization = (await db.query(
+                "organizations", filters={"id": redeemed["organization_id"]}, select="id,name,slug"))[0]
         else:
+            organization = await _create_organization_with_unique_codes(
+                db, (request.organization_name or "").strip() or f"{email}'s Organization"
+            )
+            created_organization_id = organization["id"]
+            role = "PV_MANAGER"
             await db.query(
                 "profiles", method="POST",
                 data={"id": user_id, "organization_id": organization["id"],
-                      "full_name": request.name, "email": request.email, "role": new_member_role},
+                      "full_name": request.name, "email": email, "role": role},
             )
-        profile = UserProfile(
-            user_id=user_id,
-            email=request.email,
-            organization_id=organization["id"],
-            role=new_member_role,
-        )
 
-        # The invite code is a credential — only ever return it to the
-        # person creating the organization, never to someone joining it.
-        organization_payload = dict(organization)
-        organization_payload.pop("invite_code", None)
+        if not access_token:
+            return _confirmation_required(email)
 
         return AuthResponse(
             access_token=access_token,
             refresh_token=auth_data.get("refresh_token"),
-            user={
-                "id": user_id,
-                "email": request.email,
-                "user_metadata": {
-                    "name": request.name
-                }
-            },
-            profile=profile,
-            organization=organization_payload,
+            user={"id": user_id, "email": email, "user_metadata": {"name": request.name}},
+            profile=UserProfile(
+                user_id=user_id, email=email, organization_id=organization["id"], role=role,
+            ),
+            # The invite code is a credential and is never returned here.
+            organization={k: v for k, v in organization.items() if k != "invite_code"},
         )
 
-    except HTTPException:
-        raise
     except Exception as e:
+        if user_id:
+            await _undo_signup(db, user_id, created_organization_id)
+        if isinstance(e, HTTPException):
+            raise
         logger.error("Sign up failed: %s", type(e).__name__)
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Sign up failed"
-        )
+            detail="Sign up could not be completed. Please try again.",
+        ) from e
+
+_SIGN_IN_UNAVAILABLE = "Sign-in is temporarily unavailable. Your password was not rejected. Try again in a moment."
+
 
 @router.post("/signin")
 async def sign_in(request: SignInRequest):
@@ -249,7 +319,7 @@ async def sign_in(request: SignInRequest):
     """
     logger.info("AUTH: signin endpoint reached")
     try:
-        async with httpx.AsyncClient() as client:
+        async with httpx.AsyncClient(timeout=20) as client:
             logger.info("AUTH: Supabase authentication attempted")
             response = await client.post(
                 f"{SUPABASE_URL}/auth/v1/token?grant_type=password",
@@ -263,6 +333,9 @@ async def sign_in(request: SignInRequest):
                 }
             )
         
+        if response.status_code >= 500:
+            logger.error("AUTH: Supabase unavailable, status=%s", response.status_code)
+            raise HTTPException(status_code=503, detail=_SIGN_IN_UNAVAILABLE)
         if response.status_code >= 400:
             error_payload = response.json()
             logger.warning(
@@ -271,10 +344,14 @@ async def sign_in(request: SignInRequest):
                 error_payload.get("error_code"),
                 error_payload.get("error"),
             )
-            error_detail = error_payload.get("error_description", "Invalid credentials")
+            if response.status_code == 429:
+                raise HTTPException(
+                    status_code=429, detail="Too many attempts. Try again in a few minutes.")
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
-                detail=error_detail
+                detail="Confirm your email address first, using the link we sent you."
+                if error_payload.get("error_code") == "email_not_confirmed"
+                else "Incorrect email or password.",
             )
         
         data = response.json()
@@ -302,11 +379,10 @@ async def sign_in(request: SignInRequest):
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"Sign in error: {str(e)}")
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Authentication failed"
-        )
+        # A dropped connection or a fault on our side says nothing about the
+        # password, so it must not read as a wrong one.
+        logger.error("Sign in error: %s", type(e).__name__)
+        raise HTTPException(status_code=503, detail=_SIGN_IN_UNAVAILABLE)
 
 @router.get("/me")
 async def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(security)):

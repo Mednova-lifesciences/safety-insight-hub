@@ -1,3 +1,4 @@
+import { MIN_PASSWORD_LENGTH, passwordProblem } from "@/lib/password-rules";
 import { AuthLayout } from "@/components/pv/auth-layout";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
@@ -68,7 +69,7 @@ function ResetPasswordPage() {
     };
   }, []);
 
-  const valid = password.length >= 6 && password === confirm;
+  const valid = !passwordProblem(password) && password === confirm;
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -118,6 +119,9 @@ function ResetPasswordPage() {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
               />
+              <p className={`text-xs ${password && passwordProblem(password) ? "text-destructive" : "text-muted-foreground"}`}>
+                {(password && passwordProblem(password)) || `At least ${MIN_PASSWORD_LENGTH} characters, not only numbers.`}
+              </p>
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="confirm-password">Confirm new password</Label>

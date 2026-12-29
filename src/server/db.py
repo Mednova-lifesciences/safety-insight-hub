@@ -10,6 +10,10 @@ from datetime import datetime
 SUPABASE_URL = os.getenv("SUPABASE_URL", "").rstrip("/")
 SUPABASE_SERVICE_ROLE_KEY = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "") or os.getenv("SERVICE_ROLE_KEY", "")
 
+# httpx gives up after 5 seconds by default, which is too short for saving a
+# batch of literature records: the whole monitoring run was lost.
+REQUEST_TIMEOUT = httpx.Timeout(45.0, connect=10.0)
+
 class SupabaseClient:
     def __init__(self):
         self.url = SUPABASE_URL
@@ -50,14 +54,14 @@ class SupabaseClient:
         if select:
             params["select"] = select
         
-        async with httpx.AsyncClient() as client:
+        async with httpx.AsyncClient(timeout=REQUEST_TIMEOUT) as client:
             if method == "GET":
                 response = await client.get(endpoint, headers=self.headers, params=params)
             elif method == "POST":
                 if ignore_conflicts_on:
                     headers = {**self.headers, "Prefer": "return=representation,resolution=ignore-duplicates"}
                     response = await client.post(endpoint, headers=headers, json=data,
-                                                 params={"on_conflict": ignore_conflicts_on})
+                                                 params={"on_conflict": ignore_conflicts_on, **params})
                 else:
                     response = await client.post(endpoint, headers=self.headers, json=data)
             elif method == "PATCH":

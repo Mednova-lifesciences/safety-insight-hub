@@ -1,4 +1,4 @@
-from src.server.product_search import build_product_search_query, classify_product_match
+from src.server.product_search import build_product_search_query, classify_product_match, product_ingredients
 
 
 def pharma_profile():
@@ -56,8 +56,12 @@ def test_device_query_contains_model_and_catalogue_not_pharmaceutical_fields():
 
 def test_exact_product_match_and_manufacturer_uncertainty():
     profile = pharma_profile()
-    exact = classify_product_match(profile, {"title": "TestBrand 10 mg safety study", "abstract": "TestBrand", "publisher": "Journal"})
+    exact = classify_product_match(profile, {"title": "TestBrand 10 mg safety study", "abstract": "TestBrand (testingredient)", "publisher": "Journal"})
     assert exact["matchClass"] == "EXACT_PRODUCT"
+
+    # Another medicine can carry the same brand name, so the name alone is not exact.
+    name_only = classify_product_match(profile, {"title": "TestBrand 10 mg safety study", "publisher": "Journal"})
+    assert name_only["matchClass"] == "RELATED_PRODUCT"
 
     uncertain = classify_product_match(profile, {"title": "Safety notice from Test Manufacturer", "abstract": "Manufacturer-wide guidance", "publisher": "Manufacturer"})
     assert uncertain["matchClass"] == "UNCERTAIN"
@@ -101,3 +105,47 @@ def test_live_sygen_search_distinguishes_veterinary_route_and_nonclinical_contex
     assert classify("Diphenhydramine overdose in patients")["matchClass"] == "STRONG_POTENTIAL"
     topical_product = {"catalog": {**profile["catalog"], "route": "Topical"}}
     assert classify_product_match(topical_product, {"title": "Topical diphenhydramine safety in patients", "source_type": "SCIENTIFIC_LITERATURE"})["matchClass"] == "STRONG_POTENTIAL"
+
+
+def _literature(profile, title, abstract="", source_type="SCIENTIFIC_LITERATURE"):
+    return classify_product_match(profile, {"title": title, "abstract": abstract, "source_type": source_type})["matchClass"]
+
+
+def test_a_salt_name_alone_never_matches_another_medicine():
+    profile = {
+        "catalog": {"name": "Zentacor", "activeIngredient": "Cetirizine hydrochloride"},
+        "profile": {"activeIngredients": ["Cetirizine hydrochloride"], "saltForms": ["Hydrochloride"]},
+    }
+    assert "Hydrochloride" not in product_ingredients(profile)
+    assert _literature(profile, "FDA drug recall: Verapamil Hydrochloride Injection", source_type="RECALL_FSN") == "IRRELEVANT"
+    assert _literature(profile, "Mitoxantrone hydrochloride injection in gastric cancer patients") == "IRRELEVANT"
+    assert _literature(profile, "Cetirizine-induced dystonia in patients") == "STRONG_POTENTIAL"
+
+
+def test_salts_and_international_names_are_searched_by_substance():
+    def names(ingredient):
+        return [term.lower() for term in product_ingredients({"catalog": {"activeIngredient": ingredient}})]
+    assert "amlodipine" in names("Amlodipine besylate")
+    assert "dexamethasone" in names("Dexamethasone sodium phosphate")
+    assert "acetaminophen" in names("Paracetamol")
+    assert names("Sodium citrate") == ["sodium citrate"]
+    assert names("Ammonium chloride") == ["ammonium chloride"]
+
+
+def test_an_ordinary_word_brand_needs_its_substance():
+    profile = {"catalog": {"name": "Relief", "activeIngredient": "Ibuprofen"}}
+    assert _literature(profile, "Capsaicin patch for pain", "Patients reported relief.") == "IRRELEVANT"
+    assert _literature(profile, "Acupuncture for Pain Relief") == "RELATED_PRODUCT"
+    assert _literature(profile, "Relief (ibuprofen) and renal failure in patients") == "EXACT_PRODUCT"
+    assert _literature(profile, "Ibuprofen for back pain", "Patients reported relief.") == "STRONG_POTENTIAL"
+
+
+def test_laboratory_and_animal_studies_are_not_strong_matches():
+    profile = {"catalog": {"name": "Glucomet", "activeIngredient": "Metformin hydrochloride"}}
+    abstract = "Drug treatment"
+    assert _literature(profile, "Simultaneous estimation of metformin in tablet dosage form", abstract) == "RELATED_PRODUCT"
+    assert _literature(profile, "Effects of metformin on zebrafish", abstract) == "RELATED_PRODUCT"
+    assert _literature(profile, "Metformin in dogs after surgery", abstract) == "UNCERTAIN"
+    # Quality defects matter to safety even when the method is chromatography.
+    assert _literature(profile, "LC-MS determination of NDMA impurity in metformin", abstract) == "STRONG_POTENTIAL"
+    assert _literature(profile, "Bioequivalence of two metformin formulations", abstract) == "STRONG_POTENTIAL"

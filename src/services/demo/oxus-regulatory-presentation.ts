@@ -1,5 +1,5 @@
 import type { CatalogDrug } from "@/services/api/products";
-import type { Registration } from "@/services/api/registrations";
+import { withCatalogRegistrations, type Registration } from "@/services/api/registrations";
 import { addMonthsIso } from "@/services/psur/own-brand-calendar";
 
 const OXUS_REGISTRATIONS = new Set([
@@ -23,7 +23,7 @@ export function registrationsForDisplay(
     (product) =>
       product.nafdacRegistrationNumber && OXUS_REGISTRATIONS.has(product.nafdacRegistrationNumber),
   );
-  if (oxusProducts.length === 0) return saved;
+  if (oxusProducts.length === 0) return withCatalogRegistrations(saved, catalog);
 
   const activeByNumber = new Map(
     saved
@@ -74,7 +74,9 @@ export function registrationsForDisplay(
         : registration,
     );
 
-  return [...current, ...retired].sort((a, b) => a.productName.localeCompare(b.productName));
+  return withCatalogRegistrations([...current, ...retired], catalog).sort((a, b) =>
+    a.productName.localeCompare(b.productName),
+  );
 }
 
 interface DraftSchedule {
